@@ -3523,3 +3523,33 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .day-slot.ocupado span{color:#f87171}
   .dot.livre{background:#2dd4bf}.dot.ocupado{background:#f87171}
 }
+
+/* v54 — topo mobile 1 linha + grade do dia sem sobreposição */
+.guest-times,#timeGroups{display:block;width:100%;max-width:100%}
+.day-period{display:block;width:100%;max-width:100%;margin:0 0 .9rem}
+.day-period .time-label{display:block;position:static;margin:0 0 .45rem;text-align:left}
+.day-period .day-slot-grid{display:grid;width:100%;margin:0}
+.day-slot-legend{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .55rem;width:100%}
+section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
+.nav-burger{color:var(--ink);align-items:center;justify-content:center}
+.nav-burger svg{display:block;flex:0 0 auto}
+@media(max-width:860px){
+  .topbar{flex-wrap:nowrap!important;flex-direction:row!important;align-items:center!important;gap:.45rem;padding:.5rem .65rem;min-height:60px}
+  .topbar .brand{flex:0 1 auto;min-width:0;gap:.4rem;font-size:.98rem;white-space:nowrap}
+  .topbar .brand>span:last-child{display:block!important;white-space:nowrap}
+  .topbar .brand-mark{width:34px;height:34px;flex:0 0 34px}
+  #mainNav,.topbar nav{order:initial!important;flex:0 0 auto!important;width:auto!important;margin-left:auto;display:flex;align-items:center;gap:.4rem;overflow:visible!important;padding:0}
+  .nav-actions{display:flex;align-items:center;gap:.4rem;margin:0}
+  .topbar .nav-cta,.topbar .nav-enter{min-height:44px;padding:.5rem .7rem;font-size:.94rem}
+  .nav-burger{display:inline-flex!important;width:44px;height:44px;min-width:44px;flex:0 0 44px;padding:0}
+  main{padding-top:1rem}
+}
+@media(max-width:400px){
+  .topbar{gap:.35rem;padding:.5rem .55rem}
+  .topbar .brand{font-size:.92rem;gap:.35rem}
+  .topbar .brand-mark{width:32px;height:32px;flex-basis:32px}
+  .topbar .nav-cta,.topbar .nav-enter{padding:.5rem .62rem;font-size:.9rem}
+  #mainNav,.topbar nav{gap:.35rem}
+  .nav-actions{gap:.35rem}
+  .day-slot-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}

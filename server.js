@@ -19,6 +19,11 @@ const MP_WEBHOOK_LEGACY_PATH = '/api/webhooks/mercadopago';
 const MP_CHECKOUT_PREFERENCE_VERSION = '20261222-no-payer-v1';
 const hasCurrentMpCheckout = (payment) => Boolean(payment && payment.initPoint && payment.checkoutPreferenceVersion === MP_CHECKOUT_PREFERENCE_VERSION);
 const paymentWithCurrentCheckout = (payment) => hasCurrentMpCheckout(payment) ? payment : { ...payment, initPoint: null, preferenceId: null, checkoutCreatedAt: null };
+// Contas a Receber só nasce quando o cliente realmente vai ao checkout
+// (preferência Mercado Pago gerada no Continuar pagamento) ou em
+// agendamento manual da recepção. Visualizar plano/pré-pagamento, cotação
+// e pedido criado sem checkout NÃO geram fluxo no caixa.
+const paymentReachedCheckout = (payment) => Boolean(payment && (payment.manual || payment.checkoutCreatedAt || payment.preferenceId || payment.initPoint || payment.mpPaymentId));
 // Segredo de assinatura do webhook (painel de desenvolvedor do Mercado Pago).
 // Sem ele, o webhook segue em modo compatível (registrado em auditoria);
 // com ele, assinatura inválida/ausente é rejeitada com 401.
@@ -726,6 +731,10 @@ async function expireHolds() {
   for (const a of await store.all('appointments')) {
     if (a.status === 'held' && new Date(a.holdExpiresAt) <= now) {
       await store.update('appointments', a.id, { status: 'expired' });
+      // Expirar limpa o pendente falso do A Receber (pago nunca é tocado).
+      for (const pay of (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status === 'pending')) {
+        await store.update('payments', pay.id, { status: 'expired', cancelledAt: nowIso(), cancelReason: 'hold_expired', initPoint: null, preferenceId: null });
+      }
       await audit(null, 'hold_expired', a.id);
     }
   }
@@ -1704,15 +1713,8 @@ app.post('/api/plans/purchase' , requireAuth(['cliente']), wrap(async (req, res)
     description: `Plano ${plan.name} PSI Social (${plan.credits} consultas)`, externalReference: up.id, createdAt: nowIso(),
   });
   await audit(req.user, 'plan_purchase_started', plan.id);
-  await sendTemplateEmail(req.user.email, 'Contratação de plano recebida — PSI Social', 'Plano aguardando pagamento', [
-    `Olá, ${req.user.name.split(' ')[0]}.`,
-    `Recebemos a contratação do plano ${plan.name} (${plan.credits} créditos).`,
-    'Os créditos são liberados somente após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
-  ], 'plan_pending', up.id);
-  await notifyAdmin('Plano com pagamento pendente — PSI Social', 'Pagamento de plano pendente', [
-    `Cliente: ${req.user.name} (${req.user.email}).`,
-    `Plano: ${plan.name} (${plan.credits} créditos), aguardando confirmação.`,
-  ], 'admin_plan_pending', up.id);
+  // Sem e-mail/aviso/A Receber aqui: pedido só vira cobrança quando o
+  // checkout é gerado no Continuar pagamento (createMpCheckoutForPayment).
   res.status(201).json({ userPlan: up, payment, message: 'Créditos liberados após a confirmação do pagamento. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente; confira o total final antes de pagar.' });
 }));
 
@@ -1840,6 +1842,13 @@ async function createMpCheckoutForPayment(actor, payment) {
     checkoutPreferenceVersion: MP_CHECKOUT_PREFERENCE_VERSION,
   });
   await audit(actor, 'mercado_pago_checkout_created', `${payment.id}:preference=${body.id}:mode=${mpTokenMode()}`);
+  if (payment.userPlanId && !payment.checkoutCreatedAt) {
+    const buyer = await store.get('users', payment.userId).catch(() => null);
+    await notifyAdmin('Plano no checkout — PSI Social', 'Pagamento de plano no checkout', [
+      buyer ? `Cliente: ${buyer.name} (${buyer.email}).` : '',
+      `${payment.description || 'Plano PSI Social'}: cliente foi ao checkout, aguardando confirmação do pagamento.`,
+    ], 'admin_plan_pending', payment.userPlanId).catch(() => null);
+  }
   return { ok: true, initPoint, preferenceId: body.id, mercadoPagoMode: mpTokenMode(), payment: updatedPayment };
 }
 app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_geral']), wrap(async (req, res) => {
@@ -4219,7 +4228,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const canFinanceRole = canAdminGeral || canAdministrativo;
   const normalizedUsers = users.map(withNormalizedRoles);
   const paid = payments.filter(p => p.status === 'paid' && !isTestPayment(p));
-  const pending = payments.filter(p => p.status === 'pending' && !isTestPayment(p));
+  const pending = payments.filter(p => p.status === 'pending' && !isTestPayment(p) && paymentReachedCheckout(p));
   const testPayments = payments.filter(isTestPayment);
   const now = new Date();
   const todayKey = clinicDayKey(now);
@@ -4243,7 +4252,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   for (const pay of payments) {
     if (isTestPayment(pay)) continue;
     if (pay.status === 'paid') paidByClient.set(pay.userId, (paidByClient.get(pay.userId) || 0) + pay.amount);
-    if (pay.status === 'pending') pendingByClient.set(pay.userId, (pendingByClient.get(pay.userId) || 0) + pay.amount);
+    if (pay.status === 'pending' && paymentReachedCheckout(pay)) pendingByClient.set(pay.userId, (pendingByClient.get(pay.userId) || 0) + pay.amount);
   }
   for (const a of appointments) {
     if (['confirmed','held'].includes(a.status) && new Date(a.slot) > now) {

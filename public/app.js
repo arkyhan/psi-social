@@ -541,7 +541,7 @@ function renderNav() {
   }
   nav.innerHTML = `<span class="nav-links" id="navLinks">${links.map(link).join('')}</span>`
     + `<span class="nav-actions">${actions}</span>`
-    + '<button type="button" class="nav-burger" id="navBurger" aria-label="Abrir menu" aria-expanded="false" aria-controls="navLinks"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></button>';
+    + '<button type="button" class="nav-burger" id="navBurger" aria-label="Abrir menu" aria-expanded="false" aria-controls="navLinks"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>';
   nav.classList.remove('nav-open');
   document.getElementById('navBurger')?.addEventListener('click', () => {
     const open = nav.classList.toggle('nav-open');
@@ -1088,8 +1088,8 @@ async function guestBooking() {
       };
       const freeCount = schedule.filter(x => x.status === 'livre').length;
       timesEl.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
-        <p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div>
-        <p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div>
+        <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
+        <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
         ${freeCount ? '' : `<p class="muted">Nenhum horário livre neste dia.${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
       timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
         guestBookingState.slot = btn.dataset.guestSlot;
@@ -2334,8 +2334,8 @@ async function clientDashboard() {
     };
     const next = out.nextAvailableDate;
     box.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
-      <p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div>
-      <p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div>
+      <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
+      <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
       <p class="muted small">Horário de Brasília.</p>
       ${slots.length ? '' : `<div class="empty-state"><strong>Sem horários livres neste dia</strong>
         <p class="muted">${REASON_TEXT[out.reason] || 'Escolha outra data no calendário.'}</p>
