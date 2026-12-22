@@ -4337,11 +4337,26 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const dateOf = (prefix) => (parseDateKey(req.query[prefix + 'Date']) ? req.query[prefix + 'Date'] : '');
 
   let appointmentsList = canSeeAppointments ? [...appointments].sort((a, b) => a.slot.localeCompare(b.slot)) : [];
+  let appointmentsFilter = null;
   if (scoped && view === 'appointments') {
+    // Padrão (v57): só o dia atual. Nunca a lista inteira: o período é
+    // hoje, próximos 7/30 dias ou data/período escolhido, sempre paginado.
     const q = qOf('appointments'); const st = statusOf('appointments'); const dt = dateOf('appointments');
+    const psychId = cleanText(req.query.appointmentsPsychologistId || '', 80);
+    let range = cleanText(req.query.appointmentsRange || '', 20).toLowerCase();
+    let from = parseDateKey(req.query.appointmentsFrom) ? req.query.appointmentsFrom : '';
+    let to = parseDateKey(req.query.appointmentsTo) ? req.query.appointmentsTo : '';
+    if (dt && !range) { range = 'custom'; from = dt; to = dt; }
+    if (!['today', 'next7', 'next30', 'custom'].includes(range)) range = 'today';
+    if (range === 'today') { from = todayKey; to = todayKey; }
+    else if (range === 'next7') { from = todayKey; to = addDaysToKey(todayKey, 6); }
+    else if (range === 'next30') { from = todayKey; to = addDaysToKey(todayKey, 29); }
+    else { if (!from) from = todayKey; if (!to) to = from; if (to < from) [from, to] = [to, from]; }
+    appointmentsList = appointmentsList.filter(a => { const k = clinicDayKey(a.slot); return k >= from && k <= to; });
     if (st) appointmentsList = appointmentsList.filter(a => a.status === st);
-    if (dt) appointmentsList = appointmentsList.filter(a => clinicDayKey(a.slot) === dt);
-    if (q) appointmentsList = appointmentsList.filter(a => matchesQuery(q, [a.clientName, a.service, a.psychologistName, a.clientEmail]));
+    if (psychId) appointmentsList = appointmentsList.filter(a => a.psychologistId === psychId);
+    if (q) appointmentsList = appointmentsList.filter(a => matchesQuery(q, [a.clientName, a.service, a.psychologistName, a.clientEmail, a.clientPhone]));
+    appointmentsFilter = { range, from, to, today: todayKey };
   }
   const appointmentsResult = listPage('appointments', appointmentsList, 20);
 
@@ -4601,6 +4616,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     staff: staffForView,
     clients: inView('clients') ? clientsResult.items : [],
     appointments: inView('appointments') ? appointmentsResult.items : [],
+    appointmentsFilter,
     payments: inView('finance') ? paymentsResult.items : [],
     userPlans: inView('finance') ? userPlansResult.items : [],
     financeEntries: inView('finance') ? financeEntriesResult.items : [],

@@ -3994,7 +3994,7 @@ function openManualScheduleModal(patient) {
 }
 
 let adminState = { tab: 'overview', teamQ: '', teamRole: '', teamStatus: '', teamPage: 1, editingStaffId: null, staffFormOpen: false, marketingFormOpen: false, settingsFormOpen: false, emailFormOpen: false, expandedClientId: null, clientDetail: null, clientEditOpen: false,
-  agendaQ: '', agendaStatus: '', agendaDate: '', agendaPage: 1, clientQ: '', clientOrigin: '', clientStatus: '', clientPage: 1,
+  agendaQ: '', agendaStatus: '', agendaDate: '', agendaRange: 'today', agendaFrom: '', agendaTo: '', agendaPsychologist: '', agendaPage: 1, clientQ: '', clientOrigin: '', clientStatus: '', clientPage: 1,
   auditQ: '', auditPage: 1, marketingQ: '', marketingStatus: '', marketingPage: 1,
   financeQ: '', financeStatus: '', paymentsPage: 1, plansPage: 1, entriesPage: 1, refundsPage: 1,
   financeTab: 'summary', financeEntryOpen: false, entriesQ: '', entriesType: 'expense', entriesStatus: '',
@@ -4233,7 +4233,9 @@ function adminOverviewQuery(tab) {
   if (tab === 'appointments') {
     set('appointmentsPage', adminState.agendaPage); set('appointmentsLimit', 20);
     set('appointmentsQ', adminState.agendaQ); set('appointmentsStatus', adminState.agendaStatus);
-    set('appointmentsDate', adminState.agendaDate);
+    set('appointmentsRange', adminState.agendaRange || 'today');
+    if (adminState.agendaRange === 'custom') { set('appointmentsFrom', adminState.agendaFrom); set('appointmentsTo', adminState.agendaTo); }
+    set('appointmentsPsychologistId', adminState.agendaPsychologist);
   } else if (tab === 'clients') {
     set('clientsPage', adminState.clientPage); set('clientsLimit', 25); set('clientsQ', adminState.clientQ);
     set('clientsOrigin', adminState.clientOrigin); set('clientsStatus', adminState.clientStatus);
@@ -4484,7 +4486,15 @@ function adminOverview(data) {
 function adminAppointments(data) {
   const list = data.appointments || [];
   const psychs = (data.staff || []).filter(u => hasRoleUi('psicologo', u));
-  const hasFilters = adminState.agendaStatus || adminState.agendaDate;
+  const range = adminState.agendaRange || 'today';
+  const filter = data.appointmentsFilter || {};
+  const total = data.pagination?.appointments?.total ?? list.length;
+  const periodLabel = range === 'today' ? `Hoje · ${fmtDateOnly(filter.from || dayKey(new Date().toISOString()))}`
+    : range === 'next7' ? `Próximos 7 dias · ${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`
+    : range === 'next30' ? `Próximos 30 dias · ${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`
+    : filter.from === filter.to ? fmtDateOnly(filter.from) : `${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`;
+  const hasFilters = adminState.agendaStatus || adminState.agendaPsychologist;
+  const chip = (value, label) => `<button type="button" class="chip agenda-range-chip ${range === value ? 'selected' : ''}" aria-pressed="${range === value}" onclick="setAgendaRange('${value}')">${label}</button>`;
   const rows = list.map(a => `<article class="simple-row">
     <div class="simple-row-main">
       <strong>${fmtDate(a.slot)} · ${esc(a.clientName)}</strong>
@@ -4514,17 +4524,26 @@ function adminAppointments(data) {
     </template>
   </article>`).join('');
   return `<section class="ux-section" aria-label="Agendamentos">
-  <div class="toolbar card ux-toolbar compact-toolbar">
-    <label class="toolbar-search">Buscar<input id="agendaQ" type="search" value="${esc(adminState.agendaQ)}" placeholder="Paciente ou profissional" onkeydown="if(event.key==='Enter')applyAgendaFilters()"></label>
+  <div class="toolbar card ux-toolbar compact-toolbar agenda-toolbar">
+    <div class="agenda-range" role="group" aria-label="Período dos agendamentos">
+      ${chip('today', 'Hoje')}${chip('next7', 'Próximos 7 dias')}${chip('next30', 'Próximos 30 dias')}${chip('custom', 'Escolher data')}
+    </div>
+    ${range === 'custom' ? `<div class="agenda-custom-range">
+      <label>De<input id="agendaFrom" type="date" value="${esc(adminState.agendaFrom || filter.from || '')}"></label>
+      <label>Até<input id="agendaTo" type="date" value="${esc(adminState.agendaTo || filter.to || '')}"></label>
+      <button class="btn primary" type="button" onclick="applyAgendaFilters()">Ver período</button>
+    </div>` : ''}
+    <label class="toolbar-search">Buscar paciente<input id="agendaQ" type="search" value="${esc(adminState.agendaQ)}" placeholder="Nome do paciente" autocomplete="off" onkeydown="if(event.key==='Enter')applyAgendaFilters()"></label>
     <button class="btn" type="button" onclick="toggleFilterBox('agendaFilterExtra', this)" aria-expanded="${hasFilters ? 'true' : 'false'}">Filtrar${hasFilters ? ' •' : ''}</button>
     <button class="btn primary" type="button" onclick="applyAgendaFilters()">Buscar</button>
     <div id="agendaFilterExtra" class="filter-extra" ${hasFilters ? '' : 'hidden'}>
       <label>Status<select id="agendaStatus"><option value="">Todos</option>${['confirmed','held','completed','no_show','cancelled','expired'].map(st => `<option value="${st}" ${st===adminState.agendaStatus?'selected':''}>${statusLabel(st)}</option>`).join('')}</select></label>
-      <label>Data<input id="agendaDate" type="date" value="${esc(adminState.agendaDate)}"></label>
-      ${(adminState.agendaQ || hasFilters) ? '<button class="btn" type="button" onclick="clearAgendaFilters()">Limpar filtros</button>' : ''}
+      <label>Profissional<select id="agendaPsychologist"><option value="">Todas</option>${psychs.map(p => `<option value="${p.id}" ${p.id===adminState.agendaPsychologist?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${(adminState.agendaQ || hasFilters || range !== 'today') ? '<button class="btn" type="button" onclick="clearAgendaFilters()">Voltar para hoje</button>' : ''}
     </div>
+    <p class="muted small agenda-period" role="status">${esc(periodLabel)} · ${total} consulta(s) neste período</p>
   </div>
-  ${list.length ? `<div class="simple-list">${rows}</div>` : emptyState('Nenhuma consulta encontrada', 'Use “+ Novo agendamento” ou ajuste a busca.')}
+  ${list.length ? `<div class="simple-list">${rows}</div>` : emptyState('Nenhuma consulta neste período', 'Troque o período acima, ajuste a busca ou use “+ Novo agendamento”.')}
   ${paginationHtml(data.pagination?.appointments, 'adminPage', 'appointments', 'consultas')}
   </section>`;
 }
@@ -5845,8 +5864,25 @@ window.adminNewStaff = async () => { adminState.editingStaffId = null; adminStat
 window.editStaff = async (id) => { adminState.editingStaffId = id; adminState.staffFormOpen = true; await adminDashboard('team'); };
 window.cancelEditStaff = () => { adminState.editingStaffId = null; adminState.staffFormOpen = false; adminDashboard('team'); };
 window.applyTeamFilters = () => { adminState.teamQ = document.getElementById('teamQ').value; adminState.teamRole = document.getElementById('teamRole').value; adminState.teamStatus = document.getElementById('teamStatus').value; adminState.teamPage = 1; adminDashboard('team'); };
-window.applyAgendaFilters = () => { adminState.agendaQ = document.getElementById('agendaQ').value; adminState.agendaStatus = document.getElementById('agendaStatus').value; adminState.agendaDate = document.getElementById('agendaDate')?.value || ''; adminState.agendaPage = 1; adminDashboard('appointments'); };
-window.clearAgendaFilters = () => { adminState.agendaQ = ''; adminState.agendaStatus = ''; adminState.agendaDate = ''; adminState.agendaPage = 1; adminDashboard('appointments'); };
+window.setAgendaRange = (range) => {
+  adminState.agendaRange = ['today','next7','next30','custom'].includes(range) ? range : 'today';
+  if (adminState.agendaRange === 'custom' && !adminState.agendaFrom) {
+    adminState.agendaFrom = dayKey(new Date().toISOString());
+    adminState.agendaTo = adminState.agendaFrom;
+  }
+  adminState.agendaPage = 1; adminDashboard('appointments');
+};
+window.applyAgendaFilters = () => {
+  adminState.agendaQ = document.getElementById('agendaQ')?.value || '';
+  adminState.agendaStatus = document.getElementById('agendaStatus')?.value || '';
+  adminState.agendaPsychologist = document.getElementById('agendaPsychologist')?.value || '';
+  if (adminState.agendaRange === 'custom') {
+    adminState.agendaFrom = document.getElementById('agendaFrom')?.value || adminState.agendaFrom;
+    adminState.agendaTo = document.getElementById('agendaTo')?.value || adminState.agendaFrom;
+  }
+  adminState.agendaPage = 1; adminDashboard('appointments');
+};
+window.clearAgendaFilters = () => { adminState.agendaQ = ''; adminState.agendaStatus = ''; adminState.agendaPsychologist = ''; adminState.agendaRange = 'today'; adminState.agendaFrom = ''; adminState.agendaTo = ''; adminState.agendaPage = 1; adminDashboard('appointments'); };
 window.financeTab = (tab) => { adminState.financeTab = tab; if (tab !== 'expenses') adminState.financeEntryOpen = false; adminDashboard('finance'); };
 window.toggleFinanceEntry = (open) => { adminState.financeTab = 'expenses'; adminState.financeEntryOpen = !!open; adminDashboard('finance'); };
 window.openFinanceEntry = () => { adminState.financeTab = 'expenses'; adminState.financeEntryOpen = true; adminDashboard('finance'); };

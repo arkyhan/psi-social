@@ -3757,3 +3757,44 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
 @media(prefers-color-scheme:dark){
   .rs-select,.rs-dropdown{background:var(--surface);border-color:var(--line-strong,var(--line))}
 }
+
+/* v57: Agendamentos abre só hoje; período em chips compactos. */
+.agenda-toolbar{align-items:center}
+.agenda-range{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.45rem;min-width:0}
+.agenda-range-chip{min-height:44px;padding:.45rem .85rem}
+.agenda-custom-range{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:flex-end;gap:.6rem}
+.agenda-custom-range label{display:grid;gap:.3rem;flex:1 1 140px;min-width:0;font-weight:650}
+.agenda-custom-range .btn{min-height:48px}
+.agenda-period{flex:1 1 100%;margin:0}
+@media(max-width:640px){
+  .agenda-range{display:grid;grid-template-columns:1fr 1fr}
+  .agenda-range-chip{width:100%;padding-inline:.5rem}
+  .agenda-custom-range label{flex:1 1 42%}
+  .agenda-custom-range .btn{flex:1 1 100%}
+}
+
+/* v57b: cabeçalho de modal — título em linha inteira, descrição
+   abaixo, X no canto. Nunca quebrar palavra no meio. */
+.modal-card .action-modal-head,
+.modal-card .booking-panel-head,
+.modal-card .section-head{
+  display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;
+  gap:.25rem;width:100%;min-width:0;max-width:100%}
+.modal-card .action-modal-head{padding-right:3.2rem}
+.modal-card .booking-panel-head{position:relative;padding-right:3.6rem}
+.modal-card .action-modal-head>h2,.modal-card .booking-panel-head h2,
+.modal-card .section-head h2,.modal-card .section-head h3{
+  flex:none;width:100%;min-width:0;margin:0;line-height:1.25;
+  word-break:normal;overflow-wrap:break-word;hyphens:none}
+.modal-card .action-modal-head>p,.modal-card .booking-panel-head p,
+.modal-card .section-head p{
+  flex:none;width:100%;min-width:0;margin:0;line-height:1.45;
+  word-break:normal;overflow-wrap:break-word;hyphens:none}
+.modal-card .booking-panel-head>div{flex:none;width:100%;min-width:0}
+.modal-card .booking-panel-head .manual-close-x,
+.modal-card .booking-panel-head .modal-close-x{
+  position:absolute;top:.65rem;right:.65rem;flex:none}
+.modal-card .section-head .row-actions{flex:none}
+@media(max-width:640px){
+  .modal-card .action-modal-head h2,.modal-card .booking-panel-head h2{font-size:1.2rem}
+}
