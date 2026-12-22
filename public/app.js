@@ -3588,6 +3588,7 @@ function openManualScheduleModal(patient) {
   let chosenSlot = null;
   let submitting = false;
   let fallback = false;
+  let timesOpen = false;
   let lastPrice = Number(prices.follow) || 160;
 
   const overlay = document.createElement('div');
@@ -3601,11 +3602,11 @@ function openManualScheduleModal(patient) {
           <h2 id="manualScheduleTitle">Agendar para ${esc(patient.name || 'paciente')}</h2>
           <p class="muted small">${patient.email ? esc(patient.email) : 'Sem e-mail cadastrado'}${patient.phone ? ` · ${esc(patient.phone)}` : ''} · sessão online de 50 minutos (horário de Brasília).</p>
         </div>
-        <button type="button" class="btn" id="mpClose" data-modal-own-close aria-label="Fechar agendamento manual">Fechar</button>
+        <button type="button" class="modal-close-x manual-close-x" id="mpClose" data-modal-own-close aria-label="Fechar agendamento manual">×</button>
       </div>
-      <div class="schedule-modal-body">
-      <div class="schedule-fields">
-      <p class="schedule-label">Dados da consulta</p>
+      <div class="schedule-modal-body manual-schedule-body">
+      <section class="schedule-fields manual-step" aria-label="Dados da consulta">
+      <p class="schedule-label">1. Profissional, atendimento, valor e pagamento</p>
       <div class="form-grid manual-schedule-fields">
         <label>Psicóloga/o<select id="mpPsych">
           ${psychs.length ? psychs.map(p => `<option value="${esc(p.id)}" ${p.id === psychologistId ? 'selected' : ''}>${esc(p.name)}${p.crp ? ` · ${esc(p.crp)}` : ''}</option>`).join('') : '<option value="">Nenhuma profissional disponível</option>'}
@@ -3634,11 +3635,11 @@ function openManualScheduleModal(patient) {
             ? `Enviar e-mail para ${esc(patient.email)} <span class="muted small">(confirmação e, se gerado, o link de pagamento)</span>`
             : 'Enviar e-mail <span class="muted small">(indisponível: paciente sem e-mail cadastrado)</span>'}</span></label>
       </div>
-      </div>
-      <div id="mpScheduleArea" class="schedule-picker">
+      </section>
+      <section id="mpScheduleArea" class="schedule-picker manual-step" aria-label="Data e horário">
         <div class="schedule-layout reschedule-layout">
           <div class="schedule-calendar">
-            <p class="schedule-label" id="mpCalendarLabel">1. Escolha a data</p>
+            <p class="schedule-label" id="mpCalendarLabel">2. Escolha a data</p>
             <div class="calendar-controls">
               <button type="button" class="btn calendar-nav" id="mpCalPrev" aria-label="Mês anterior">‹</button>
               <label class="visually-hidden" for="mpCalMonth">Mês</label>
@@ -3653,16 +3654,19 @@ function openManualScheduleModal(patient) {
             <p class="muted small calendar-legend">Dias úteis · horário de Brasília.</p>
           </div>
           <div class="schedule-times">
-            <p class="schedule-label">2. Horários disponíveis</p>
-            <div id="mpTimes" aria-live="polite"><p class="muted">Carregando horários…</p></div>
+            <p class="schedule-label">3. Horários do dia</p>
+            <div class="day-times-bar manual-day-bar">
+              <p class="day-times-selected" id="mpDaySelected"></p>
+              <button type="button" class="btn primary" id="mpShowTimes">Ver horários do dia</button>
+            </div>
+            <div id="mpTimes" aria-live="polite"><p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p></div>
           </div>
         </div>
+      </section>
       </div>
-      </div>
-      <div class="reschedule-footer schedule-modal-footer">
+      <div class="reschedule-footer schedule-modal-footer manual-schedule-footer">
         <div class="booking-chosen">
-          <strong id="mpSummary">Nenhum horário escolhido</strong>
-          <span class="muted small">Confira profissional, atendimento, valor e pagamento antes de confirmar.</span>
+          <strong id="mpSummary">Escolha data e horário</strong>
           <span class="error small" id="mpError" role="alert"></span>
         </div>
         <div class="modal-actions reschedule-actions">
@@ -3701,7 +3705,7 @@ function openManualScheduleModal(patient) {
     const status = $('mpPayStatus').value;
     $('mpSummary').textContent = chosenSlot
       ? `${$('mpService').value} · ${fmtDayLong(chosenSlot)} às ${fmtTime(chosenSlot)} · ${status === 'courtesy' ? 'Cortesia' : money(currentPrice())} · ${MANUAL_PAYMENT_LABELS[status]}`
-      : 'Nenhum horário escolhido';
+      : 'Escolha data e horário';
     $('mpSubmit').disabled = submitting || !chosenSlot || !psychologistId;
   }
   function syncPaymentFields() {
@@ -3749,7 +3753,8 @@ function openManualScheduleModal(patient) {
       const reason = dayDisabledReason(key);
       const info = monthAvailability[key];
       const classes = ['calendar-day', key === selectedDay ? 'selected' : '', key === todayKey ? 'today' : '', info && info.slots ? 'has-slots' : ''].filter(Boolean).join(' ');
-      cells += `<button type="button" class="${classes}" data-mpday="${key}" ${reason ? 'disabled' : ''}
+      const hardDisabled = key < bookingWindow.minDate || key > bookingWindow.maxDate;
+      cells += `<button type="button" class="${classes}${reason && !hardDisabled ? ' no-slots' : ''}" data-mpday="${key}" ${hardDisabled ? 'disabled' : ''}
         aria-pressed="${key === selectedDay}"
         aria-label="${longDateOfKey(key)}${key === todayKey ? ' (hoje)' : ''}${reason ? ` — ${reason}` : info && info.slots ? ` — ${info.slots} horário(s) livre(s)` : ''}">${d}</button>`;
     }
@@ -3783,25 +3788,34 @@ function openManualScheduleModal(patient) {
     } catch (e) { showFallback(e.message); return; }
     const slots = out.slots || [];
     if (chosenSlot && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
-    if (!slots.length) {
-      box.innerHTML = `<div class="empty-state"><strong>Sem horários livres</strong>
-        <p class="muted">${longDateOfKey(selectedDay)} não tem horários disponíveis. Escolha outro dia no calendário.</p>
-        ${out.nextAvailableDate ? `<button type="button" class="btn primary" id="mpNextDay">Ir para ${longDateOfKey(out.nextAvailableDate)}</button>` : ''}</div>`;
-      const next = $('mpNextDay');
-      if (next) next.addEventListener('click', () => {
-        const p = parseKey(out.nextAvailableDate);
-        selectedDay = out.nextAvailableDate; chosenSlot = null;
-        setCalendarMonth(p.y, p.m);
-        loadDayTimes(); updateSummary();
-      });
-      return;
-    }
-    const group = (label, list) => list.length ? `
-      <p class="time-label">${label}</p>
-      <div class="time-grid">${list.map(x => `<button type="button" class="time-chip ${x === chosenSlot ? 'selected' : ''}" data-mpslot="${x}" aria-pressed="${x === chosenSlot}" aria-label="${fmtDayLong(x)} às ${fmtTime(x)} (horário de Brasília)">${fmtTime(x)}</button>`).join('')}</div>` : '';
-    box.innerHTML = group('Manhã', out.morning || slots.filter(x => clinicHour(x) < 12))
-      + group('Tarde', out.afternoon || slots.filter(x => clinicHour(x) >= 12))
-      + '<p class="muted small">Horário de Brasília.</p>';
+    timesOpen = true;
+    const showBtn = $('mpShowTimes');
+    if (showBtn) showBtn.textContent = 'Atualizar horários do dia';
+    const schedule = Array.isArray(out.schedule) && out.schedule.length ? out.schedule
+      : [8, 9, 10, 11, 14, 15, 16, 17].map(h => {
+          const slot = slots.find(x => clinicHour(x) === h);
+          return { slot: slot || '', hour: h, status: slot ? 'livre' : 'indisponivel' };
+        });
+    const label = { livre: 'Livre', ocupado: 'Ocupado', indisponivel: 'Indisponível' };
+    const cell = (item) => {
+      const free = item.status === 'livre' && item.slot;
+      const selected = free && item.slot === chosenSlot;
+      return `<button type="button" class="day-slot ${item.status} ${selected ? 'selected' : ''}" ${free ? `data-mpslot="${esc(item.slot)}"` : 'disabled'} aria-pressed="${selected}" aria-label="${item.hour} horas, ${label[item.status] || item.status}"><strong>${pad2(item.hour)}:00</strong><span>${label[item.status] || item.status}</span></button>`;
+    };
+    box.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
+      <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
+      <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
+      ${slots.length ? '' : `<div class="empty-state manual-no-times"><strong>Sem horários livres neste dia</strong>
+        <p class="muted">Escolha outro dia no calendário.</p>
+        ${out.nextAvailableDate ? `<button type="button" class="btn primary" id="mpNextDay">Ir para ${longDateOfKey(out.nextAvailableDate)}</button>` : ''}</div>`}
+      <p class="muted small">Horário de Brasília. Só horários livres podem ser marcados.</p>`;
+    const next = $('mpNextDay');
+    if (next) next.addEventListener('click', () => {
+      const p = parseKey(out.nextAvailableDate);
+      selectedDay = out.nextAvailableDate; chosenSlot = null;
+      setCalendarMonth(p.y, p.m);
+      updateDayBar(); loadDayTimes(); updateSummary();
+    });
     box.querySelectorAll('[data-mpslot]').forEach(b => b.addEventListener('click', () => {
       chosenSlot = b.dataset.mpslot;
       box.querySelectorAll('[data-mpslot]').forEach(x => {
@@ -3812,12 +3826,24 @@ function openManualScheduleModal(patient) {
       updateSummary();
     }));
   }
+  function updateDayBar() {
+    const el = $('mpDaySelected');
+    if (el) el.innerHTML = `Dia escolhido: <strong>${longDateOfKey(selectedDay)}</strong>`;
+    const btn = $('mpShowTimes');
+    if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
+  }
+  function resetTimes() {
+    chosenSlot = null;
+    timesOpen = false;
+    const box = $('mpTimes');
+    if (box) box.innerHTML = '<p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p>';
+    updateDayBar();
+    updateSummary();
+  }
   function selectDay(key) {
     selectedDay = key;
-    chosenSlot = null;
     renderCalendar(key);
-    loadDayTimes();
-    updateSummary();
+    resetTimes();
   }
   function showFallback(reason) {
     if (fallback) return;
@@ -3896,7 +3922,7 @@ function openManualScheduleModal(patient) {
     chosenSlot = null;
     monthAvailability = {};
     serviceOptions();
-    if (!fallback) { renderCalendar(); loadMonthAvailability(); loadDayTimes(); }
+    if (!fallback) { renderCalendar(); loadMonthAvailability(); resetTimes(); }
     updateSummary();
   });
   $('mpService').addEventListener('change', updateSummary);
@@ -3911,8 +3937,7 @@ function openManualScheduleModal(patient) {
     chosenSlot = null;
     const p = parseKey(selectedDay);
     setCalendarMonth(p.y, p.m, selectedDay);
-    loadDayTimes();
-    updateSummary();
+    resetTimes();
   });
   $('mpSubmit').addEventListener('click', async () => {
     const errorEl = $('mpError');
@@ -3960,12 +3985,12 @@ function openManualScheduleModal(patient) {
     }
   });
 
+  $('mpShowTimes')?.addEventListener('click', () => { if (!fallback) loadDayTimes(); });
   serviceOptions();
   syncPaymentFields();
   renderCalendar();
   loadMonthAvailability();
-  loadDayTimes();
-  updateSummary();
+  resetTimes();
 }
 
 let adminState = { tab: 'overview', teamQ: '', teamRole: '', teamStatus: '', teamPage: 1, editingStaffId: null, staffFormOpen: false, marketingFormOpen: false, settingsFormOpen: false, emailFormOpen: false, expandedClientId: null, clientDetail: null, clientEditOpen: false,
