@@ -118,7 +118,9 @@ function enhanceModal(overlay) {
     card.classList.add('modal-card', 'action-modal-card');
     if (!card.hasAttribute('role')) card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
-    if (!card.querySelector(':scope > .modal-close-x')) {
+    const ownClose = card.querySelector('.modal-close-x,.modal-close,[data-modal-own-close]');
+    card.querySelectorAll(':scope > .modal-close-x').forEach((el, i) => { if (ownClose && el !== ownClose) el.remove(); else if (i > 0) el.remove(); });
+    if (!ownClose) {
       const x = document.createElement('button');
       x.type = 'button'; x.className = 'modal-close-x'; x.textContent = '×';
       x.setAttribute('aria-label', 'Fechar'); x.title = 'Fechar (Esc)';
@@ -1046,7 +1048,6 @@ function openGuestQuickRegisterModal() {
   overlay.innerHTML = `<div class="modal-card action-modal-card guest-register-card" role="dialog" aria-modal="true" aria-labelledby="guestRegisterTitle">
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
-      <button type="button" class="modal-close" data-guest-close aria-label="Fechar e manter minhas escolhas">×</button>
     </div>
     <p class="guest-register-choice"><strong>${esc(guestBookingState.service)}</strong> · ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}<br><span>Com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168. Sem senha agora: após o pagamento, você recebe e-mail para definir sua senha e acessar a consulta.</span></p>
     <form id="guestQuickForm" novalidate>
@@ -1121,7 +1122,7 @@ function openGuestQuickRegisterModal() {
     }
   });
   mountModal(overlay);
-  setTimeout(() => form.elements.name.focus(), 50);
+  setTimeout(() => form.elements.name.focus({ preventScroll: true }), 50);
 }
 function showGuestPrepayment(quote) {
   const payload = guestBookingPayload();
@@ -1531,7 +1532,7 @@ function openRescheduleModal({ id, service = '', slot = '', status = '', clientN
             : 'O pagamento ou crédito já registrado continua valendo — só muda a data e o horário. O link da sessão anterior deixa de valer e o novo chega entre 24h e 2h antes.'}
             Remarcação online até 24 horas antes da consulta.</p>
         </div>
-        <button type="button" class="btn" id="rescheduleClose" aria-label="Fechar remarcação">Fechar</button>
+        <button type="button" class="btn" id="rescheduleClose" data-modal-own-close aria-label="Fechar remarcação">Fechar</button>
       </div>
       <div class="schedule-layout reschedule-layout">
         <div class="schedule-calendar">
@@ -2642,7 +2643,7 @@ window.openQuickAdd = async (presetSlot = '') => {
     <div class="booking-panel-head">
       <div><p class="eyebrow">Agenda · adicionar</p><h2 id="quickAddTitle">Adicionar alguém</h2>
       <p class="muted small">Paciente externo/manual na sua agenda. Busque quem já existe ou cadastre só com o nome (contato opcional).</p></div>
-      <button type="button" class="btn" id="qaClose" aria-label="Fechar">Fechar</button>
+      <button type="button" class="btn" id="qaClose" data-modal-own-close aria-label="Fechar">Fechar</button>
     </div>
     <form id="qaForm" class="schedule-modal-body quick-add-body" autocomplete="off">
       <fieldset><legend>1. Paciente</legend>
@@ -3413,7 +3414,7 @@ function openManualScheduleModal(patient) {
           <h2 id="manualScheduleTitle">Agendar para ${esc(patient.name || 'paciente')}</h2>
           <p class="muted small">${patient.email ? esc(patient.email) : 'Sem e-mail cadastrado'}${patient.phone ? ` · ${esc(patient.phone)}` : ''} · sessão online de 50 minutos (horário de Brasília).</p>
         </div>
-        <button type="button" class="btn" id="mpClose" aria-label="Fechar agendamento manual">Fechar</button>
+        <button type="button" class="btn" id="mpClose" data-modal-own-close aria-label="Fechar agendamento manual">Fechar</button>
       </div>
       <div class="schedule-modal-body">
       <div class="schedule-fields">
@@ -5422,7 +5423,7 @@ window.openEmployeeFiles = async (employeeId, employeeName = 'Funcionário') => 
   overlay.innerHTML = `<div class="modal-card patient-files-card" role="dialog" aria-modal="true" aria-labelledby="employeeFilesTitle">
     <div class="booking-panel-head"><div><p class="eyebrow">Ficha do funcionário</p><h2 id="employeeFilesTitle">Arquivos — ${esc(employeeName)}</h2>
     <p class="muted small">Somente administrador geral/RH. PDF, imagem ou TXT até 2 MB.</p></div>
-    <button type="button" class="btn" id="efClose">Fechar</button></div>
+    <button type="button" class="btn" id="efClose" data-modal-own-close>Fechar</button></div>
     <div id="efList"><p class="muted">Carregando arquivos…</p></div>
     <form id="efForm" class="form-grid form-panel">
       <label>Arquivo<input name="file" type="file" required accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain"></label>
@@ -5475,7 +5476,7 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
   overlay.innerHTML = `<div class="modal-card patient-files-card" role="dialog" aria-modal="true" aria-labelledby="patientFilesTitle">
     <div class="booking-panel-head"><div><p class="eyebrow">Ficha do paciente</p><h2 id="patientFilesTitle">Arquivos — ${esc(patientName)}</h2>
     <p class="muted small">Clínico: somente psicóloga/o atribuída/o. Administrativo: psicóloga/o atribuída/o ou administrador geral.</p></div>
-    <button type="button" class="btn" id="pfClose">Fechar</button></div>
+    <button type="button" class="btn" id="pfClose" data-modal-own-close>Fechar</button></div>
     <div id="pfList"><p class="muted">Carregando arquivos…</p></div>
     <form id="pfForm" class="form-grid form-panel">
       <label>Tipo<select name="category">

@@ -3292,3 +3292,44 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .who-photo img{width:112px;height:140px}
   .who-copy{flex-basis:150px}
 }
+
+/* v50 — modal cadastro rápido e ações de modal no celular.
+   Causas do print: regra antiga punha .modal-actions em coluna
+   (flex-basis virava ALTURA = botão Voltar gigante) e o X era
+   duplicado. Rodapé sempre em linha, altura normal, um X só. */
+.guest-register-card{padding:1.1rem 1.1rem 0}
+.guest-register-card .action-modal-head{flex:0 0 auto;margin-bottom:.7rem}
+.guest-register-card .guest-register-choice{flex:0 0 auto}
+.guest-register-card form{flex:1 1 auto;min-height:0}
+.guest-register-scroll{flex:1 1 auto;display:flex;flex-direction:column;gap:.85rem;
+  padding:.15rem .15rem .9rem 0;scroll-padding-top:.15rem}
+.guest-register-scroll>*{flex:0 0 auto}
+.guest-register-scroll label{line-height:1.35}
+.guest-register-scroll input{width:100%;min-width:0}
+.action-modal-card .modal-actions.guest-register-actions{
+  flex-direction:row;flex-wrap:nowrap;align-items:center;
+  margin:0 -1.1rem;padding:.75rem 1.1rem calc(.75rem + env(safe-area-inset-bottom))}
+.action-modal-card .guest-register-actions .btn{
+  height:52px;min-height:52px;max-height:52px;width:auto;padding:.6rem .8rem;line-height:1.2}
+.action-modal-card .guest-register-actions .btn:first-child{flex:0 0 92px}
+.action-modal-card .guest-register-actions .btn:last-child{flex:1 1 auto;min-width:0}
+/* Demais modais: ações em linha (quebra só se não couber), nunca
+   coluna com flex-basis virando altura gigante. */
+@media(max-width:640px){
+  .action-modal-card .modal-actions{flex-direction:row;flex-wrap:wrap;align-items:center}
+  .action-modal-card .modal-actions .btn{flex:1 1 140px;width:auto;min-height:48px}
+  .action-modal-card .modal-actions.payment-actions,
+  .action-modal-card .modal-actions.guest-register-actions{flex-wrap:nowrap}
+  .action-modal-card .payment-actions .btn{height:52px;min-height:52px;max-height:52px}
+  .action-modal-card .payment-actions .payment-back{flex:0 0 84px}
+  .action-modal-card .payment-actions .payment-continue{flex:1 1 auto;min-width:0}
+  .schedule-modal-footer .modal-actions{flex-direction:row;flex-wrap:nowrap}
+  .schedule-modal-footer .modal-actions .btn{flex:1 1 0;width:auto;min-height:48px}
+  .guest-register-card{padding:.95rem .95rem 0}
+  .action-modal-card .modal-actions.guest-register-actions{
+    margin:0 -.95rem;padding:.7rem .95rem calc(.7rem + env(safe-area-inset-bottom))}
+  .action-modal-card .guest-register-actions .btn:first-child{flex-basis:84px}
+}
+@media(prefers-color-scheme:dark){
+  .action-modal-card .modal-actions.guest-register-actions{background:var(--surface);border-top-color:var(--line-strong,var(--line))}
+}
