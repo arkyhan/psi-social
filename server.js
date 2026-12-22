@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
-const { assertProductionSecrets, sessionSecret } = require('./lib/secrets');
+const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
 
@@ -13,7 +13,19 @@ const store = createStore();
 const PORT = Number(process.env.PORT || 3000);
 const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
 const MP_TOKEN = String(process.env.MERCADO_PAGO_ACCESS_TOKEN || '').trim();
-const MP_API_BASE = String(process.env.MERCADO_PAGO_API_BASE || 'https://api.mercadopago.com').replace(/\/$/, '');
+const IS_PRODUCTION = isProductionEnv();
+const MP_API_BASE = (() => {
+  const raw = String(process.env.MERCADO_PAGO_API_BASE || 'https://api.mercadopago.com').replace(/\/$/, '');
+  try {
+    const u = new URL(raw);
+    const localStub = ['localhost','127.0.0.1','::1'].includes(u.hostname);
+    // Token nunca vai para host arbitrário: produção só API oficial;
+    // stub local apenas fora de produção (testes isolados).
+    if (u.protocol === 'https:' && u.hostname === 'api.mercadopago.com') return raw;
+    if (!IS_PRODUCTION && localStub) return raw;
+  } catch (_) {}
+  return 'https://api.mercadopago.com';
+})();
 const MP_WEBHOOK_PATH = '/api/mercado-pago/webhook';
 const MP_WEBHOOK_LEGACY_PATH = '/api/webhooks/mercadopago';
 // Preferências anteriores levavam payer (nome/e-mail) e podiam travar o
@@ -41,11 +53,11 @@ const REMINDERS_INITIAL_DELAY_SECONDS = Math.min(3600, Math.max(5, Number(proces
 const TEST_DATA_CLEANUP_CONFIRMATION = 'APAGAR DADOS DE TESTE';
 // Tabelas administrativas exportáveis no backup. Fora de propósito:
 // clinical_notes (prontuário), sessions e invites (tokens de acesso).
-const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credit_ledger', 'finance_entries', 'marketing_ideas', 'settings', 'email_queue', 'audit_log', 'schedule_change_requests', 'waitlist_entries'];
+const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credit_ledger', 'finance_entries', 'marketing_ideas', 'settings', 'schedule_change_requests', 'waitlist_entries'];
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const fmtBRL = (v) => roundMoney(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87168' };
+const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87186' };
 const SERVICES = ['Terapia', 'Ansiedade', 'Depressão', 'Infantil'];
 const HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // 50 min, pausa 12h-14h
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do servidor
@@ -172,7 +184,30 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '4mb' })); // uploads pequenos em base64 (arquivos/comprovantes até 2 MB)
+// CSRF defesa em profundidade: mutação cross-site é rejeitada mesmo se o
+// cookie um dia mudar. Webhook do Mercado Pago é a única exceção (assinado).
+app.use('/api', (req, res, next) => {
+  if (!['POST','PATCH','PUT','DELETE'].includes(req.method)) return next();
+  if ([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH].includes(req.path)) return next();
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return res.status(403).json({ error: 'Requisição bloqueada por segurança.' });
+  const origin = String(req.headers.origin || '');
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+      if (host && originHost !== host) return res.status(403).json({ error: 'Requisição bloqueada por segurança.' });
+    } catch (_) { return res.status(403).json({ error: 'Requisição bloqueada por segurança.' }); }
+  }
+  return next();
+});
+// Corpo pequeno por padrão; 4 MB só nas rotas de upload base64 (até 2 MB).
+const jsonSmall = express.json({ limit: '256kb' });
+const jsonUpload = express.json({ limit: '4mb' });
+app.use((req, res, next) => {
+  const isUpload = /\/(files|receipt)(\/|$)/.test(req.path) && ['POST','PUT','PATCH'].includes(req.method);
+  return (isUpload ? jsonUpload : jsonSmall)(req, res, next);
+});
 // Mutex em processo: instância única na Hostinger; serializa escritas da API
 // para evitar dupla reserva, crédito gasto 2x e confirmação duplicada.
 let writeQueue = Promise.resolve();
@@ -235,6 +270,7 @@ function hashPassword(password) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
   return `scrypt:${salt}:${hash}`;
 }
+const DUMMY_PASSWORD_HASH = hashPassword(crypto.randomBytes(18).toString('hex'));
 function verifyPassword(password, stored) {
   try {
     const [, salt, hash] = String(stored).split(':');
@@ -333,30 +369,39 @@ function patientIdentity(body, existing = {}) {
 }
 function publicUser(u, opts = {}) {
   if (!u) return null;
-  const { passwordHash, passwordChangeCodeHash, verificationCodeHash, notesAdmin, adminNotes, revenueSharePercent, salary, cpf, birthDate, dateOfBirth, address, addressParts, ...rest } = u;
+  // Allowlist: campo novo no banco NÃO vaza por padrão para API/cliente.
+  const rest = {
+    id: u.id, name: u.name || '', email: u.email || '', phone: u.phone || '',
+    status: u.status || 'active', active: u.active !== false && u.status !== 'archived' && u.status !== 'inactive',
+    manual: Boolean(u.manual), manualOrigin: Boolean(u.manualOrigin), guestBooking: Boolean(u.guestBooking),
+    crp: u.crp || '', bio: u.bio || '', specialties: u.specialties || [], availability: u.availability || null,
+    bookable: u.bookable !== false, createdAt: u.createdAt || null, updatedAt: u.updatedAt || null,
+    lastLoginAt: u.lastLoginAt || null, admissionDate: u.admissionDate || u.startDate || '',
+    startDate: u.startDate || u.admissionDate || '', terminationDate: u.terminationDate || '',
+    termsAcceptedAt: u.termsAcceptedAt || null,
+  };
   rest.roles = userRoles(u);
   rest.role = rest.roles[0] || normalizeRole(u.role);
   rest.roleLabel = roleLabelsFor(u).join(' + ');
   rest.roleLabels = roleLabelsFor(u);
   rest.permissions = permissionsFor(u);
-  rest.hasPassword = Boolean(passwordHash);
+  rest.hasPassword = Boolean(u.passwordHash);
   rest.mustChangePassword = Boolean(u.mustChangePassword);
-  rest.cpfMasked = maskCpf(cpf);
-  rest.hasCpf = cpfDigits(cpf).length === 11;
-  // Observações administrativas só para admin; nunca para o próprio paciente.
+  rest.cpfMasked = maskCpf(u.cpf);
+  rest.hasCpf = cpfDigits(u.cpf).length === 11;
   if (opts.admin) {
-    rest.notesAdmin = notesAdmin || '';
-    rest.adminNotes = adminNotes || notesAdmin || '';
-    rest.revenueSharePercent = revenueSharePercent ?? null;
-    rest.salary = salary ?? null;
+    rest.notesAdmin = u.notesAdmin || '';
+    rest.adminNotes = u.adminNotes || u.notesAdmin || '';
+    rest.revenueSharePercent = u.revenueSharePercent ?? null;
+    rest.salary = u.salary ?? null;
+    rest.employeeNotes = u.employeeNotes || u.notesAdmin || '';
   }
   if (opts.patientDetail) {
-    rest.cpf = formatCpf(cpf);
-    rest.birthDate = birthDate || dateOfBirth || '';
-    rest.address = address || formatAddressParts(addressParts || {});
-    rest.addressParts = addressParts || {};
+    rest.cpf = formatCpf(u.cpf);
+    rest.birthDate = u.birthDate || u.dateOfBirth || '';
+    rest.address = u.address || formatAddressParts(u.addressParts || {});
+    rest.addressParts = u.addressParts || {};
     rest.age = ageFromBirthDate(rest.birthDate);
-    rest.active = u.active !== false && u.status !== 'archived' && u.status !== 'inactive';
   }
   return rest;
 }
@@ -445,13 +490,13 @@ async function invalidateInvites(userId, reason = 'invalidated') {
 }
 async function makeInvite(actor, user, purpose = 'activation') {
   const invites = await store.all('invites');
-  for (const old of invites.filter(i => i.userId === user.id && !i.usedAt)) {
+  for (const old of invites.filter(i => i.userId === user.id && !i.usedAt && (i.purpose || 'activation') === purpose)) {
     await store.update('invites', old.id, { usedAt: nowIso(), invalidatedAt: nowIso(), invalidatedReason: 'replaced' });
   }
   // Token longo e aleatório para link de e-mail. Somente o hash fica no banco;
   // o valor puro existe apenas no e-mail enviado e nunca volta para o admin.
   const token = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + (purpose === 'password_reset' ? 1 : purpose === 'reset' ? 24 : 7 * 24) * 3600e3).toISOString();
+  const expiresAt = new Date(Date.now() + (purpose === 'password_reset' || purpose === 'reset' ? 1 : 7 * 24) * 3600e3).toISOString();
   await store.insert('invites', {
     id: uid('inv'), userId: user.id, email: user.email, role: primaryRole(user), roles: userRoles(user), purpose,
     tokenHash: sha(token), codeHash: sha(normalizeInviteCode(token)),
@@ -483,7 +528,7 @@ const fmtDateTimeBr = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone:
 function emailTemplate(title, lines, options = {}) {
   const cleanLines = lines.filter(Boolean);
   const text = [title, '', ...cleanLines, '', 'PSI Social · Clínica de psicologia online',
-    'Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.',
+    'Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.',
     `${options.ctaLabel || 'Acesse'}: ${options.ctaUrl || APP_URL}`,
     'Este é um e-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.'].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;color:#17324a;line-height:1.55;max-width:640px;margin:auto">
@@ -492,7 +537,7 @@ function emailTemplate(title, lines, options = {}) {
     ${cleanLines.map(l => `<p>${escHtml(l)}</p>`).join('')}
     <p><a href="${escHtml(options.ctaUrl || APP_URL)}" style="display:inline-block;background:#0f766e;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:bold">${escHtml(options.ctaLabel || 'Acessar a PSI Social')}</a></p>
     <hr style="border:0;border-top:1px solid #dce7ef">
-    <p style="color:#5b7186;font-size:13px">Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.<br>
+    <p style="color:#5b7186;font-size:13px">Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.<br>
     E-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.</p></div>`;
   return { text, html };
 }
@@ -508,7 +553,7 @@ async function notifyAdmin(subject, title, lines, type, relatedId = '') {
 async function sendStaffActivationEmail(user, invite) {
   if (!user || !invite || !isEmail(user.email) || user.email.endsWith('@psisocial.local')) return null;
   const reset = ['reset','password_reset'].includes(invite.purpose);
-  const validity = invite.purpose === 'password_reset' ? '1 hora' : reset ? '24 horas' : '7 dias';
+  const validity = reset ? '1 hora' : '7 dias';
   return sendTemplateEmail(
     user.email,
     reset ? 'Crie uma nova senha — PSI Social' : 'Ative sua conta de equipe — PSI Social',
@@ -617,7 +662,7 @@ function requireAuth(roles) {
 async function createSession(req, res, user) {
   const token = crypto.randomBytes(32).toString('hex');
   await store.insert('sessions', { id: uid('ses'), userId: user.id, tokenHash: sha(token), expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(), createdAt: nowIso() });
-  const secure = isHttpsRequest(req) ? '; Secure' : '';
+  const secure = (IS_PRODUCTION || isHttpsRequest(req)) ? '; Secure' : '';
   res.setHeader('Set-Cookie', `psi_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 86400}${secure}`);
 }
 const wrap = (fn) => (req, res) => fn(req, res).catch(err => { console.error(err); res.status(500).json({ error: 'Erro interno. Tente novamente.' }); });
@@ -770,6 +815,56 @@ function expireHolds() {
   expireChain = run.catch(() => null);
   return run;
 }
+// Agendador entra na mesma fila das escritas da API (sem deadlock: chamadas
+// internas de rota já estão dentro da fila e usam expireHolds direto).
+function expireHoldsFromScheduler() {
+  const run = writeQueue.then(() => expireHolds());
+  writeQueue = run.catch(() => null);
+  return run;
+}
+/* Antes de apagar operação vencida que chegou ao checkout, reconcilia no
+   Mercado Pago: aprovado no minuto 9 com webhook atrasado confirma em vez
+   de sumir. Falha de consulta adia a exclusão (retry a cada 5 min, teto
+   de 2h) para não liberar horário já pago. */
+async function reconcilePaymentBeforeExpire(payment) {
+  if (!payment || payment.status === 'paid') return 'clear';
+  if (payment.needsRefundReview) return 'defer-review';
+  if (!MP_TOKEN || !paymentReachedCheckout(payment) || payment.manual) return 'clear';
+  const nowMs = Date.now();
+  const lastTry = new Date(payment.reconcileLastAttemptAt || '').getTime();
+  if (Number.isFinite(lastTry) && nowMs - lastTry < 5 * 60e3) return 'defer';
+  const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}`);
+  if (status < 200 || status >= 300) {
+    const firstDefer = new Date(payment.reconcileDeferSince || '').getTime();
+    if (Number.isFinite(firstDefer) && nowMs - firstDefer > 2 * 3600e3) {
+      await audit(null, 'payment_reconcile_gave_up', payment.id);
+      await notifyAdmin('Reconciliação Mercado Pago falhou — PSI Social', 'Verificar pagamento', [`Não foi possível reconciliar o pagamento ${payment.id} antes da expiração. Verifique no Mercado Pago.`], 'admin_reconcile_failed', payment.id).catch(() => null);
+      return 'clear';
+    }
+    await store.update('payments', payment.id, {
+      reconcileLastAttemptAt: nowIso(),
+      reconcileDeferSince: payment.reconcileDeferSince || nowIso(),
+    }).catch(() => null);
+    return 'defer';
+  }
+  const approved = (body.results || []).find(x => x.status === 'approved'
+    && (!x.currency_id || x.currency_id === 'BRL')
+    && Math.abs(Number(x.transaction_amount) - payment.amount) <= 0.01
+    && ['bank_transfer','credit_card','debit_card'].includes(x.payment_type_id || 'bank_transfer'));
+  if (!approved) return 'clear';
+  await confirmPayment(payment, 'mercadopago-reconcile-expire', {
+    mpPaymentId: approved.id, mpStatus: approved.status, mpDateApproved: approved.date_approved || null,
+  });
+  return 'confirmed';
+}
+async function reconcilePaymentsBeforeExpire(payments) {
+  for (const pay of payments) {
+    const result = await reconcilePaymentBeforeExpire(pay);
+    if (result === 'confirmed') return 'confirmed';
+    if (result === 'defer' || result === 'defer-review') return 'defer';
+  }
+  return 'clear';
+}
 async function deleteRelatedOperational(relatedIds) {
   const ids = new Set(relatedIds.filter(Boolean));
   if (!ids.size) return;
@@ -803,6 +898,7 @@ async function expireUnpaidOperations() {
     if (!unpaidHeld && !legacyExpired) continue;
     if (unpaidHeld && deadlineOf(a.holdExpiresAt, new Date(createdDeadline(a)).toISOString()) > nowMs) continue;
     const pays = (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status !== 'paid');
+    if (await reconcilePaymentsBeforeExpire(pays) !== 'clear') continue;
     await deleteRelatedOperational([a.id, ...pays.map(x => x.id)]);
     for (const pay of pays) await store.remove('payments', pay.id);
     await store.remove('appointments', a.id);
@@ -814,6 +910,7 @@ async function expireUnpaidOperations() {
     if (up.status === 'pending' && createdDeadline(up) > nowMs) continue;
     const pays = (await store.all('payments')).filter(x => x.userPlanId === up.id && x.status !== 'paid');
     if (pays.some(x => x.status === 'paid')) continue;
+    if (await reconcilePaymentsBeforeExpire(pays) !== 'clear') continue;
     await deleteRelatedOperational([up.id, ...pays.map(x => x.id)]);
     for (const pay of pays) await store.remove('payments', pay.id);
     await store.remove('user_plans', up.id);
@@ -828,8 +925,9 @@ async function expireUnpaidOperations() {
     const checkoutDeadline = pay.checkoutCreatedAt
       ? new Date(pay.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS : Infinity;
     const expiredCheckout = pay.status === 'pending' && checkoutDeadline <= nowMs;
-    const legacyDead = ['expired', 'cancelled'].includes(pay.status);
+    const legacyDead = ['expired', 'cancelled'].includes(pay.status) && !pay.needsRefundReview;
     if (!expiredCheckout && !legacyDead) continue;
+    if (expiredCheckout && await reconcilePaymentBeforeExpire(pay) !== 'clear') continue;
     await deleteRelatedOperational([pay.id]);
     await store.remove('payments', pay.id);
     if (expiredCheckout) await audit(null, 'payment_checkout_expired', pay.id);
@@ -837,11 +935,16 @@ async function expireUnpaidOperations() {
 }
 
 /* ---------- Pagamentos ---------- */
-async function confirmPayment(payment, source, mpInfo = {}) {
-  // Guarda o ID do pagamento no Mercado Pago para permitir reembolso pela
-  // API depois. Em pagamento já confirmado (legado), só completa o campo.
+async function confirmPayment(paymentInput, source, mpInfo = {}) {
+  // Relê o registro: expiração/webhook concorrentes não confirmam estado velho.
+  const payment = (await store.get('payments', paymentInput.id).catch(() => null)) || paymentInput;
   const mpPaymentId = mpInfo && mpInfo.mpPaymentId ? String(mpInfo.mpPaymentId) : '';
   if (payment.status === 'paid') {
+    // Reparo de confirmação parcial: pago mas consulta/plano não ativou.
+    const apptRepair = payment.appointmentId ? await store.get('appointments', payment.appointmentId).catch(() => null) : null;
+    const planRepair = payment.userPlanId ? await store.get('user_plans', payment.userPlanId).catch(() => null) : null;
+    const needsRepair = (apptRepair && apptRepair.status === 'held') || (planRepair && planRepair.status === 'pending');
+    if (!needsRepair) {
     if (mpPaymentId && payment.mpPaymentId && String(payment.mpPaymentId) !== mpPaymentId) {
       // Segundo pagamento aprovado no mesmo registro = duplicidade real.
       const dup = [...(Array.isArray(payment.mpDuplicateIds) ? payment.mpDuplicateIds : []), mpPaymentId];
@@ -850,12 +953,22 @@ async function confirmPayment(payment, source, mpInfo = {}) {
       return store.update('payments', payment.id, { mpDuplicateIds: dup, needsRefundReview: true });
     }
     if (mpPaymentId && !payment.mpPaymentId) {
+      const paidViaMp = String(payment.source || '').startsWith('mercadopago');
+      if (!paidViaMp) {
+        // Já pago manualmente/por outra via e o link MP também foi pago:
+        // duplicidade real, nunca só preencher o ID em silêncio.
+        const dup = [...(Array.isArray(payment.mpDuplicateIds) ? payment.mpDuplicateIds : []), mpPaymentId];
+        await audit(null, 'payment_duplicate_mp', `${payment.id}:${mpPaymentId}`);
+        await notifyAdmin('Pagamento duplicado (manual + Mercado Pago)', 'Pagamento duplicado', [`Pagamento ${payment.id} já estava pago e recebeu também pagamento aprovado no Mercado Pago (${mpPaymentId}). Verifique e reembolse o duplicado.`]).catch(() => null);
+        return store.update('payments', payment.id, { mpDuplicateIds: dup, needsRefundReview: true });
+      }
       return store.update('payments', payment.id, {
         mpPaymentId, mpStatus: cleanText(mpInfo.mpStatus || payment.mpStatus || 'approved', 40),
         mpDateApproved: mpInfo.mpDateApproved || payment.mpDateApproved || null,
       });
     }
     return payment; // idempotente
+    }
   }
   if (payment.status !== 'pending') {
     await audit(null, 'payment_confirm_blocked_status', `${payment.id}:${payment.status}`);
@@ -875,7 +988,15 @@ async function confirmPayment(payment, source, mpInfo = {}) {
       return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
     }
   }
-  const paid = await store.update('payments', payment.id, {
+  if (payment.appointmentId && payment.status !== 'paid') {
+    const destAppt = await store.get('appointments', payment.appointmentId).catch(() => null);
+    if (!destAppt || !['held', 'confirmed'].includes(destAppt.status)) {
+      await audit(null, 'payment_confirm_blocked_appointment', `${payment.id}:${destAppt ? destAppt.status : 'missing'}`);
+      await notifyAdmin('Pagamento aprovado sem consulta ativa', 'Pagamento para revisão', [`Pagamento ${payment.id} foi aprovado, mas a consulta está ${destAppt ? destAppt.status : 'inexistente'}. Verifique reembolso/aproveitamento.`]).catch(() => null);
+      return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
+    }
+  }
+  const paid = payment.status === 'paid' ? payment : await store.update('payments', payment.id, {
     status: 'paid', paidAt: nowIso(), source,
     ...(mpPaymentId ? {
       mpPaymentId,
@@ -914,7 +1035,7 @@ async function confirmPayment(payment, source, mpInfo = {}) {
         status: 'active', creditsTotal: plan.credits, creditsRemaining: plan.credits,
         activatedAt: nowIso(), expiresAt: new Date(Date.now() + plan.validityDays * 864e5).toISOString(),
       });
-      await store.insert('credit_ledger', { id: uid('crd'), userId: up.userId, delta: plan.credits, reason: `Plano ${plan.name} ativado`, createdAt: nowIso() });
+      await store.insert('credit_ledger', { id: uid('crd'), userId: up.userId, userPlanId: up.id, paymentId: payment.id, delta: plan.credits, reason: `Plano ${plan.name} ativado`, createdAt: nowIso() });
     }
   }
   if (confirmedAppt && typeof syncAppointmentReceivable === 'function') await syncAppointmentReceivable(confirmedAppt, null).catch(() => null);
@@ -926,13 +1047,20 @@ async function confirmPayment(payment, source, mpInfo = {}) {
   const payer = await store.get('users', payment.userId).catch(() => null);
   let activationLines = [];
   if (payer && payer.email && !payer.passwordHash && hasRole(payer, 'cliente') && !isTestPayment(payment)) {
-    const invite = await makeInvite(payer, payer, 'activation');
-    activationLines = [
-      'Se quiser acessar sua área do cliente, crie sua senha pelo link seguro abaixo (opcional):',
-      invite.activationUrl,
-      'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, sua consulta continua confirmada e você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
-    ];
-    await audit(payer, 'client_activation_link_sent', payment.id);
+    const validInvite = (await store.all('invites')).some(i => i.userId === payer.id && !i.usedAt
+      && (i.purpose || 'activation') === 'activation' && new Date(i.expiresAt) > new Date());
+    if (validInvite) {
+      // Não invalidar o link do e-mail anterior a cada novo pagamento.
+      activationLines = ['O link para criar sua senha (opcional) já foi enviado em e-mail anterior. Se não encontrar, use Entrar no site para receber um novo.'];
+    } else {
+      const invite = await makeInvite(payer, payer, 'activation');
+      activationLines = [
+        'Se quiser acessar sua área do cliente, crie sua senha pelo link seguro abaixo (opcional):',
+        invite.activationUrl,
+        'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, sua consulta continua confirmada e você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
+      ];
+      await audit(payer, 'client_activation_link_sent', payment.id);
+    }
   }
   if (payer && payer.email) {
     if (isTestPayment(payment)) {
@@ -1082,7 +1210,9 @@ app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipK
   const identity = patientIdentity(req.body || {});
   if (identity.error) return res.status(400).json({ error: identity.error });
   const cleanMail = cleanEmail(email);
-  if (!name || !isEmail(cleanMail) || !password || String(password).length < 8) return res.status(400).json({ error: 'Informe nome, e-mail válido e senha com pelo menos 8 caracteres.' });
+  const registerPasswordError = validateNewPassword(password);
+  if (!name || !isEmail(cleanMail) || registerPasswordError) return res.status(400).json({ error: registerPasswordError || 'Informe nome e e-mail válido.' });
+  if (/[<>&]/.test(String(name))) return res.status(400).json({ error: 'Informe o nome sem símbolos especiais.' });
   const users = await store.all('users');
   const existingByEmail = users.find(u => String(u.email || '').toLowerCase() === cleanMail);
   // Paciente manual (sem login/senha) cadastrado pela clínica com este
@@ -1200,9 +1330,13 @@ app.post('/api/auth/forgot-password', rateLimit({ windowMs: 3600e3, max: 5, keyF
   const users = await store.all('users');
   const user = users.find(u => u.email === email && (u.status || 'active') === 'active' && u.passwordHash);
   if (user) {
-    const invite = await makeInvite(user, user, 'password_reset');
-    await sendStaffActivationEmail(user, invite);
-    await audit(user, 'password_reset_requested', user.role);
+    const recentReset = (await store.all('invites')).some(i => i.userId === user.id && !i.usedAt
+      && ['password_reset','reset'].includes(i.purpose || '') && Date.now() - new Date(i.createdAt) < 2 * 60e3);
+    if (!recentReset) {
+      const invite = await makeInvite(user, user, 'password_reset');
+      await sendStaffActivationEmail(user, invite);
+      await audit(user, 'password_reset_requested', user.role);
+    }
   } else {
     const pending = users.find(u => u.email === email && !u.passwordHash
       && ['pending', 'manual', 'archived'].includes(u.status || 'pending'));
@@ -1225,7 +1359,8 @@ app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 15, keyFn: (re
         : 'Você já tem um registro com este e-mail, ainda sem senha. Reenviamos o link para criar sua senha. Criar a senha é opcional para agendar pelo site.',
     });
   }
-  if (!user || !user.passwordHash || !verifyPassword(String(password || ''), user.passwordHash)) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+  if (!user || !user.passwordHash) { verifyPassword(String(password || ''), DUMMY_PASSWORD_HASH); return res.status(401).json({ error: 'E-mail ou senha incorretos.' }); }
+  if (!verifyPassword(String(password || ''), user.passwordHash)) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
   if ((user.status || 'active') === 'inactive') return res.status(403).json({ error: 'Conta desativada. Fale com o administrador.' });
   if ((user.status || 'active') === 'pending') return res.status(403).json({ error: 'Conta pendente de ativação pelo convite.' });
   const updated = await store.update('users', user.id, { lastLoginAt: nowIso() });
@@ -1369,20 +1504,50 @@ app.post('/api/auth/change-password',
 }));
 app.get('/api/me', wrap(async (req, res) => {
   const user = await currentUser(req);
-  res.json({ user: publicUser(user) });
+  const usable = user && (user.status || 'active') === 'active' ? user : null;
+  res.json({ user: publicUser(usable) });
 }));
 
 /* ---------- Cliente ---------- */
+function clientAppointment(a) {
+  return {
+    id: a.id, clientId: a.clientId, clientName: a.clientName || '', psychologistId: a.psychologistId || null,
+    psychologistName: a.psychologistName || '', psychologistCrp: a.psychologistCrp || '',
+    service: a.service || '', slot: a.slot, status: a.status, price: a.price ?? null,
+    paidAmount: a.paidAmount ?? 0, remainingDue: a.remainingDue ?? 0, paymentMethod: a.paymentMethod || '',
+    paymentStatus: a.paymentStatus || '', isFirst: Boolean(a.isFirst), manual: Boolean(a.manual),
+    sessionLink: a.sessionLink || '', holdExpiresAt: a.holdExpiresAt || null,
+    refundAmount: a.refundAmount ?? null, refundStatus: a.refundStatus || null,
+    userPlanId: a.userPlanId || null, createdAt: a.createdAt || null,
+  };
+}
+function clientPayment(pay) {
+  const current = paymentWithCurrentCheckout(pay);
+  return {
+    id: pay.id, userId: pay.userId, appointmentId: pay.appointmentId || null, userPlanId: pay.userPlanId || null,
+    amount: pay.amount, status: pay.status, description: pay.description || '', manual: Boolean(pay.manual),
+    initPoint: current.initPoint || null, checkoutCreatedAt: pay.checkoutCreatedAt || null,
+    createdAt: pay.createdAt || null, paidAt: pay.paidAt || null,
+  };
+}
+function clientUserPlan(up) {
+  return {
+    id: up.id, userId: up.userId, planId: up.planId, planName: up.planName || '', status: up.status,
+    creditsTotal: up.creditsTotal ?? 0, creditsRemaining: up.creditsRemaining ?? 0, price: up.price ?? null,
+    createdAt: up.createdAt || null, activatedAt: up.activatedAt || null, expiresAt: up.expiresAt || null,
+  };
+}
 app.get('/api/client/overview', requireAuth(['cliente']), wrap(async (req, res) => {
   await expireHolds();
   const [appointments, payments, userPlans, ledger] = await Promise.all([
     store.all('appointments'), store.all('payments'), store.all('user_plans'), store.all('credit_ledger'),
   ]);
   res.json({
-    appointments: appointments.filter(a => a.clientId === req.user.id).sort((a, b) => a.slot.localeCompare(b.slot)),
-    payments: payments.filter(p => p.userId === req.user.id && !isTestPayment(p)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(paymentWithCurrentCheckout),
-    userPlans: userPlans.filter(p => p.userId === req.user.id),
-    creditLedger: ledger.filter(l => l.userId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    appointments: appointments.filter(a => a.clientId === req.user.id).sort((a, b) => a.slot.localeCompare(b.slot)).map(clientAppointment),
+    payments: payments.filter(p => p.userId === req.user.id && !isTestPayment(p)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(clientPayment),
+    userPlans: userPlans.filter(p => p.userId === req.user.id).map(clientUserPlan),
+    creditLedger: ledger.filter(l => l.userId === req.user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(l => ({ id: l.id, delta: l.delta, reason: l.reason || '', createdAt: l.createdAt || null })),
     slots: (await availableSlots(14)).slice(0, 80),
     psychologists: (await psychologistProfiles()).map(u => ({ id: u.id, name: u.name, crp: u.crp || '', specialties: sanitizeSpecialties(u.specialties), bio: u.bio || '', availability: sanitizeAvailability(u.availability) })),
     slotsByPsychologist: Object.fromEntries(await Promise.all((await psychologistProfiles()).map(async u => [u.id, (await availableSlots(14, u.id)).slice(0, 80)]))),
@@ -1441,7 +1606,7 @@ async function resolveGuestBooking(body) {
   const email = cleanEmail(body.email);
   const cpf = cpfDigits(body.cpf);
   const phone = normalizeBrPhone(body.phone);
-  if (name.trim().split(/\s+/).filter(Boolean).length < 2) return { status: 400, error: 'Informe seu nome completo.' };
+  if (name.trim().split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(name)) return { status: 400, error: 'Informe seu nome completo, sem símbolos especiais.' };
   if (!isValidCpf(cpf)) return { status: 400, error: 'Informe um CPF válido.' };
   if (!isEmail(email)) return { status: 400, error: 'Informe um e-mail válido. É nele que você recebe a confirmação e o link para definir sua senha.' };
   if (!phone) return { status: 400, error: 'Informe um telefone/WhatsApp válido com DDD.' };
@@ -1500,7 +1665,10 @@ function guestBookingSummary(resolved) {
     },
   };
 }
-app.post('/api/public/booking/quote', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('guest-quote') }), wrap(async (req, res) => {
+app.post('/api/public/booking/quote',
+  rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('guest-quote') }),
+  rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `guest-quote-id:${cleanEmail((req.body || {}).email)}` }),
+  wrap(async (req, res) => {
   await expireHolds();
   const resolved = await resolveGuestBooking(req.body || {});
   if (resolved.error) return res.status(resolved.status || 400).json({ error: resolved.error, code: resolved.code || null });
@@ -1509,7 +1677,10 @@ app.post('/api/public/booking/quote', rateLimit({ windowMs: 3600e3, max: 30, key
   }
   res.json({ summary: guestBookingSummary(resolved), isFirst: resolved.isFirst, price: resolved.price, dueNow: resolved.dueNow, remainingDue: resolved.price - resolved.dueNow });
 }));
-app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipKey('guest-checkout') }), wrap(async (req, res) => {
+app.post('/api/public/booking/checkout',
+  rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipKey('guest-checkout') }),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `guest-checkout-id:${cleanEmail((req.body || {}).email)}:${cpfDigits((req.body || {}).cpf)}` }),
+  wrap(async (req, res) => {
   await expireHolds();
   const settings = await getSettings();
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
@@ -1524,11 +1695,8 @@ app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, 
     });
     await audit(user, 'guest_booking_account_pending', 'created_at_checkout');
   } else {
-    user = await store.update('users', user.id, {
-      name: user.name || resolved.name, phone: resolved.phone, cpf: user.cpf || resolved.cpf,
-      termsAcceptedAt: nowIso(),
-      ...(user.status === 'archived' ? { status: 'manual', archivedAt: null, archivedBy: null } : {}),
-    });
+    // Visitante nunca altera telefone/CPF/status de registro existente.
+    user = await store.update('users', user.id, { termsAcceptedAt: nowIso() });
   }
   const appointments = await store.all('appointments');
   const payments = await store.all('payments');
@@ -1585,7 +1753,9 @@ app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, 
   res.status(201).json({ appointment: appt, payment: checkout.payment || payment, initPoint: checkout.initPoint, summary: await paymentCheckoutSummary(checkout.payment || payment) });
 }));
 
-app.post('/api/appointments', requireAuth(['cliente']), wrap(async (req, res) => {
+app.post('/api/appointments', requireAuth(['cliente']),
+  rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `appt-create:${req.user.id}` }),
+  wrap(async (req, res) => {
   await expireHolds();
   const { service, slot, useCredit, psychologistId } = req.body || {};
   const settings = await getSettings();
@@ -1628,6 +1798,14 @@ app.post('/api/appointments', requireAuth(['cliente']), wrap(async (req, res) =>
     return res.status(201).json({ appointment: appt });
   }
 
+  const existingHold = appointments.find(a => a.clientId === req.user.id && a.status === 'held'
+    && new Date(a.holdExpiresAt) > new Date());
+  if (existingHold) {
+    return res.status(409).json({
+      error: `Você já tem um horário reservado até ${fmtDateTimeBr(existingHold.holdExpiresAt)}. Conclua esse pagamento ou aguarde a reserva expirar para escolher outro horário.`,
+      code: 'EXISTING_HOLD',
+    });
+  }
   const dueNow = isFirst ? PRICES.first : PRICES.deposit;
   const appt = await store.insert('appointments', {
     id: uid('apt'), clientId: req.user.id, clientName: req.user.name, psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '', service, slot: slotDate.toISOString(),
@@ -1654,7 +1832,7 @@ app.post('/api/appointments', requireAuth(['cliente']), wrap(async (req, res) =>
   ], 'admin_payment_pending', appt.id);
   res.status(201).json({ appointment: appt, payment, message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
 }));
-app.post('/api/appointments/:id/balance-payment', requireAuth(['cliente']), wrap(async (req, res) => {
+app.post('/api/appointments/:id/balance-payment', requireAuth(['cliente']), rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `balance-pay:${req.user.id}` }), wrap(async (req, res) => {
   const appt = await store.get('appointments', req.params.id);
   if (!appt || appt.clientId !== req.user.id) return res.status(404).json({ error: 'Consulta não encontrada.' });
   if (appt.status !== 'confirmed' || !(appt.remainingDue > 0)) return res.status(400).json({ error: 'Não há saldo restante para esta consulta.' });
@@ -1781,7 +1959,7 @@ app.post('/api/test-product/purchase', requireAuth(['cliente', 'administrador_ge
   res.status(201).json({ payment: publicTestPayment(payment), message: 'Produto de teste interno criado. Ele não libera consulta nem créditos.' });
 }));
 
-app.post('/api/plans/purchase' , requireAuth(['cliente']), wrap(async (req, res) => {
+app.post('/api/plans/purchase', requireAuth(['cliente']), rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `plan-purchase:${req.user.id}` }), wrap(async (req, res) => {
   const plan = PLANS.find(p => p.id === (req.body || {}).planId);
   if (!plan) return res.status(400).json({ error: 'Plano inválido.' });
   await expireHolds();
@@ -1868,7 +2046,27 @@ async function paymentCheckoutSummary(payment) {
   }
   return summary;
 }
+async function paymentOperationExpiresAt(payment) {
+  if (payment.appointmentId) {
+    const appt = await store.get('appointments', payment.appointmentId).catch(() => null);
+    if (appt && appt.status === 'held' && appt.holdExpiresAt) return new Date(appt.holdExpiresAt);
+  }
+  if (payment.userPlanId) {
+    const up = await store.get('user_plans', payment.userPlanId).catch(() => null);
+    if (up && up.createdAt) return new Date(new Date(up.createdAt).getTime() + PAYMENT_WAIT_MS);
+  }
+  if (payment.checkoutCreatedAt) return new Date(new Date(payment.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS);
+  return new Date(Date.now() + PAYMENT_WAIT_MS);
+}
 async function createMpCheckoutForPayment(actor, payment) {
+  // Reuso: mesmo link pagável enquanto a operação vive (visitante/manual/
+  // cliente), sem multiplicar preferências do mesmo pagamento.
+  if (hasCurrentMpCheckout(payment) && payment.checkoutCreatedAt) {
+    const expiresAt = await paymentOperationExpiresAt(payment);
+    if (expiresAt.getTime() - Date.now() > 30e3) {
+      return { ok: true, initPoint: payment.initPoint, preferenceId: payment.preferenceId, reused: true, payment };
+    }
+  }
   if (!MP_TOKEN) {
     return { ok: false, status: 503, error: 'Pagamento online ainda não configurado (MERCADO_PAGO_ACCESS_TOKEN). Fale com a clínica.', diagnosticCode: 'MP_0_NOT_CONFIGURED' };
   }
@@ -1881,7 +2079,26 @@ async function createMpCheckoutForPayment(actor, payment) {
     await logMpError(actor, 'mercado_pago_checkout_error', payment.id, info);
     return { ok: false, status: 422, error: `Não foi possível gerar o link de pagamento agora. Código: ${info.diagnosticCode}.`, diagnosticCode: info.diagnosticCode };
   }
+  // Revalida valor contra plano/saldo atual antes de gerar cobrança.
+  if (payment.userPlanId) {
+    const up = await store.get('user_plans', payment.userPlanId).catch(() => null);
+    const plan = PLANS.find(pl => pl.id === (up && up.planId));
+    if (!plan || Math.abs(amount - plan.price) > 0.01) {
+      return { ok: false, status: 409, error: 'Valor do plano divergente do catálogo atual. Fale com a clínica antes de pagar.' };
+    }
+  }
+  if (payment.appointmentId) {
+    const appt = await store.get('appointments', payment.appointmentId).catch(() => null);
+    if (appt && appt.status === 'confirmed' && amount > roundMoney(appt.remainingDue || 0) + 0.01) {
+      return { ok: false, status: 409, error: 'Valor maior que o saldo restante desta consulta. Fale com a clínica antes de pagar.' };
+    }
+  }
   const now = new Date();
+  const operationExpiresAt = await paymentOperationExpiresAt(payment);
+  if (operationExpiresAt.getTime() <= now.getTime() + 15e3) {
+    return { ok: false, status: 409, error: 'A espera de 10 minutos desta operação expirou. Agende novamente para gerar um novo pagamento.' };
+  }
+  const returnToken = crypto.randomBytes(24).toString('base64url');
   const preference = {
     items: [{
       id: payment.id,
@@ -1896,14 +2113,14 @@ async function createMpCheckoutForPayment(actor, payment) {
     payment_methods: {
       // Sem boleto/lotérica (ticket). Pix (bank_transfer) e cartões de
       // crédito/débito continuam disponíveis no Checkout Pro.
-      excluded_payment_types: [{ id: 'ticket' }],
+      excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }, { id: 'account_money' }, { id: 'digital_currency' }, { id: 'digital_wallet' }, { id: 'prepaid_card' }],
       excluded_payment_methods: [{ id: 'bolbradesco' }, { id: 'pec' }],
       installments: isTestPayment(payment) ? 1 : 10,
       default_installments: 1,
     },
     expires: true,
     expiration_date_from: mpDateTimeSaoPaulo(now),
-    expiration_date_to: mpDateTimeSaoPaulo(new Date(now.getTime() + PAYMENT_WAIT_MS)),
+    expiration_date_to: mpDateTimeSaoPaulo(operationExpiresAt),
   };
   // Sem payer de propósito: o Mercado Pago identifica o comprador no
   // Checkout Pro. Enviar nome/e-mail da PSI Social pode divergir da conta
@@ -1911,10 +2128,11 @@ async function createMpCheckoutForPayment(actor, payment) {
   // por external_reference + metadata + webhook.
   // back_urls/auto_return/notification_url só com APP_URL HTTPS pública.
   if (/^https:\/\//i.test(APP_URL)) {
+    const returnQuery = `pagamento=retorno&pid=${encodeURIComponent(payment.id)}&rt=${encodeURIComponent(returnToken)}`;
     preference.back_urls = {
-      success: `${APP_URL}/?pagamento=sucesso`,
-      failure: `${APP_URL}/?pagamento=falha`,
-      pending: `${APP_URL}/?pagamento=pendente`,
+      success: `${APP_URL}/?${returnQuery}&resultado=sucesso`,
+      failure: `${APP_URL}/?${returnQuery}&resultado=falha`,
+      pending: `${APP_URL}/?${returnQuery}&resultado=pendente`,
     };
     preference.auto_return = 'approved';
     preference.notification_url = `${APP_URL}${MP_WEBHOOK_PATH}`;
@@ -1950,6 +2168,8 @@ async function createMpCheckoutForPayment(actor, payment) {
     checkoutErrorAt: null,
     checkoutCreatedAt: nowIso(),
     checkoutPreferenceVersion: MP_CHECKOUT_PREFERENCE_VERSION,
+    returnTokenHash: sha(returnToken),
+    mpLinkIssuedAt: nowIso(),
   });
   await audit(actor, 'mercado_pago_checkout_created', `${payment.id}:preference=${body.id}:mode=${mpTokenMode()}`);
   if (payment.userPlanId && !payment.checkoutCreatedAt) {
@@ -1961,7 +2181,29 @@ async function createMpCheckoutForPayment(actor, payment) {
   }
   return { ok: true, initPoint, preferenceId: body.id, mercadoPagoMode: mpTokenMode(), payment: updatedPayment };
 }
-app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_geral']), wrap(async (req, res) => {
+/* Retorno do Checkout Pro: visitante/cliente verifica sem login com token
+   de uso vinculado ao pagamento; estado real vem da API do Mercado Pago. */
+app.post('/api/public/payment-return',
+  rateLimit({ windowMs: 3600e3, max: 60, keyFn: ipKey('payment-return') }),
+  wrap(async (req, res) => {
+    const paymentId = cleanText((req.body || {}).paymentId, 80);
+    const token = String((req.body || {}).token || '');
+    const payment = paymentId ? await store.get('payments', paymentId).catch(() => null) : null;
+    const tokenOk = payment && payment.returnTokenHash && token
+      && crypto.timingSafeEqual(Buffer.from(sha(token), 'hex'), Buffer.from(String(payment.returnTokenHash), 'hex'));
+    if (!payment || !tokenOk) return res.status(404).json({ error: 'Retorno de pagamento não reconhecido. Confira seu e-mail ou fale com a clínica; não pague duas vezes.' });
+    if (payment.status === 'paid') return res.json({ confirmed: true, status: 'paid', message: 'Pagamento confirmado. Confira a confirmação no seu e-mail.' });
+    if (!MP_TOKEN) return res.json({ confirmed: false, status: payment.status, message: 'Pagamento ainda em verificação. Confira seu e-mail em alguns minutos; não pague duas vezes.' });
+    const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}`);
+    const found = status >= 200 && status < 300 ? (body.results || []).find(x => x.status === 'approved'
+      && (!x.currency_id || x.currency_id === 'BRL')
+      && Math.abs(Number(x.transaction_amount) - payment.amount) <= 0.01
+      && ['bank_transfer','credit_card','debit_card'].includes(x.payment_type_id || 'bank_transfer')) : null;
+    if (!found) return res.json({ confirmed: false, status: payment.status, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; confira seu e-mail em alguns minutos.' });
+    await confirmPayment(payment, 'mercadopago-return', { mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null });
+    return res.json({ confirmed: true, status: 'paid', message: 'Pagamento confirmado. Confira a confirmação e o link para criar sua senha no seu e-mail.' });
+  }));
+app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_geral']), rateLimit({ windowMs: 3600e3, max: 30, keyFn: (req) => `pay-checkout:${req.user.id}` }), wrap(async (req, res) => {
   await expireHolds();
   const payment = await store.get('payments', req.params.id);
   if (!payment || payment.userId !== req.user.id) return res.status(404).json({ error: 'Pagamento não encontrado.' });
@@ -1990,7 +2232,7 @@ app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_ge
   }
   res.json({ initPoint: result.initPoint, preferenceId: result.preferenceId, mercadoPagoMode: result.mercadoPagoMode, summary: await paymentCheckoutSummary(result.payment || payment) });
 }));
-app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral', 'administrativo', 'recepcao']), wrap(async (req, res) => {
+app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral', 'administrativo', 'recepcao']), rateLimit({ windowMs: 3600e3, max: 60, keyFn: (req) => `pay-check:${req.user.id}` }), wrap(async (req, res) => {
   await expireHolds();
   const payment = await store.get('payments', req.params.id);
   if (!payment) {
@@ -2010,7 +2252,9 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
     return res.status(404).json({ error: 'Pagamento não encontrado. Se a espera de 10 minutos passou, a operação expirou; agende novamente.' });
   }
   if (payment.userId !== req.user.id && !hasAnyRole(req.user, ['administrador_geral','administrativo','recepcao'])) return res.status(403).json({ error: 'Sem acesso.' });
-  if (payment.status === 'paid') return res.json({ payment, confirmed: true });
+  if (payment.status === 'paid' && payment.mpPaymentId) return res.json({ payment, confirmed: true });
+  // Pago sem ID do MP (manual/outra via): ainda consulta o MP para
+  // detectar duplicidade se o link também foi pago.
   if (!MP_TOKEN) return res.status(503).json({ error: 'Mercado Pago ainda não configurado no servidor.', diagnosticCode: 'MP_0_NOT_CONFIGURED' });
   const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}`);
   if (status < 200 || status >= 300) {
@@ -2022,14 +2266,16 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
       mercadoPago: { status: info.status, error: info.error, message: info.message, cause: info.cause },
     });
   }
-  const found = (body.results || []).find(p => p.status === 'approved');
+  const found = (body.results || []).find(p => p.status === 'approved'
+    && ['bank_transfer','credit_card','debit_card'].includes(p.payment_type_id || 'bank_transfer'));
   if (!found) return res.json({ payment, confirmed: false, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; aguarde e verifique novamente.' });
   if ((isTestPayment(payment) && found.currency_id !== 'BRL') || (found.currency_id && found.currency_id !== 'BRL')) return res.json({ payment, confirmed: false, message: 'Moeda divergente localizada. Fale com a clínica antes de qualquer novo pagamento.' });
   if (Math.abs(Number(found.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return res.json({ payment, confirmed: false, message: 'Valor divergente localizado. Fale com a clínica antes de qualquer novo pagamento.' });
   const confirmed = await confirmPayment(payment, 'mercadopago-check', {
     mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null,
   });
-  res.json({ payment: confirmed, confirmed: true });
+  res.json({ payment: confirmed, confirmed: confirmed.status === 'paid' && !confirmed.needsRefundReview,
+    ...(confirmed.needsRefundReview ? { message: 'Pagamento duplicado detectado. A clínica foi avisada para verificar o reembolso; não pague de novo.' } : {}) });
 }));
 /* Pagamento aprovado depois que a operação expirou (10 min) e sumiu:
    não recria consulta/plano/financeiro; alerta a clínica uma única vez
@@ -2057,14 +2303,37 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
     await logMpError(null, 'mercado_pago_webhook_error', null, info);
     return false;
   }
-  if (body.status !== 'approved' || !body.external_reference) return false;
+  if (!body.external_reference) return false;
   const payment = await store.get('payments', body.external_reference);
+  if (['refunded', 'charged_back', 'in_mediation'].includes(body.status)) {
+    // Estorno/contestação externo: flag financeira + aviso, sem mexer em
+    // crédito/consulta automaticamente (decisão humana com contexto).
+    const key = `${body.id}:${body.status}`;
+    const audits = await store.all('audit_log');
+    if (!audits.some(a => a.action === 'payment_mp_status_alert' && String(a.detail || '').startsWith(key))) {
+      await audit(null, 'payment_mp_status_alert', `${key};payment=${body.external_reference};amount=${roundMoney(body.transaction_amount)}`);
+      await notifyAdmin('Estorno/contestação no Mercado Pago — PSI Social', 'Verificar pagamento', [
+        `Pagamento ${body.external_reference} mudou para ${body.status} no Mercado Pago (${body.id}). Receita, créditos e consulta NÃO foram alterados automaticamente; verifique e decida o ajuste.`,
+      ], 'admin_payment_status', String(body.external_reference)).catch(() => null);
+      await createInternalNotifications({ roles: ['administrador_geral', 'administrativo'], type: 'pagamento_estorno', title: 'Estorno/contestação no Mercado Pago', body: `Pagamento ${body.external_reference}: ${body.status}. Verifique no Financeiro.`, tab: 'finance', relatedId: String(body.external_reference) }).catch(() => null);
+    }
+    if (payment) await store.update('payments', payment.id, { mpStatus: body.status, needsRefundReview: true }).catch(() => null);
+    return true;
+  }
+  if (body.status !== 'approved') return false;
   if (!payment) {
     await alertOrphanMpPayment(body.id, body.external_reference, body.transaction_amount, source);
     return false;
   }
-  if ((isTestPayment(payment) && body.currency_id !== 'BRL') || (body.currency_id && body.currency_id !== 'BRL')) return false;
-  if (Math.abs(Number(body.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return false;
+  const typeOk = ['bank_transfer','credit_card','debit_card'].includes(body.payment_type_id || 'bank_transfer');
+  const currencyOk = !body.currency_id || body.currency_id === 'BRL';
+  const amountOk = Math.abs(Number(body.transaction_amount) - payment.amount) <= (isTestPayment(payment) ? 0.001 : 0.01);
+  if (!typeOk || !currencyOk || !amountOk) {
+    await audit(null, 'payment_mp_mismatch', `${payment.id}:${body.id}:type=${body.payment_type_id || ''}:currency=${body.currency_id || ''}:amount=${roundMoney(body.transaction_amount)}`);
+    await notifyAdmin('Pagamento Mercado Pago divergente — PSI Social', 'Pagamento divergente', [`Pagamento ${payment.id} aprovado no MP (${body.id}) com tipo/moeda/valor divergente. Não foi confirmado automaticamente; verifique antes de qualquer reembolso.`], 'admin_payment_mismatch', payment.id).catch(() => null);
+    await store.update('payments', payment.id, { needsRefundReview: true }).catch(() => null);
+    return false;
+  }
   await confirmPayment(payment, source, {
     mpPaymentId: body.id, mpStatus: body.status, mpDateApproved: body.date_approved || null,
   });
@@ -2095,6 +2364,10 @@ function verifyMpWebhookSignature(req) {
   if (!requestId) return { configured: true, ok: false, dataId, reason: 'missing_x_request_id' };
   if (!ts || !/^\d+$/.test(ts)) return { configured: true, ok: false, dataId, reason: 'missing_or_invalid_ts' };
   if (!/^[a-f0-9]{64}$/.test(v1)) return { configured: true, ok: false, dataId, reason: 'missing_or_invalid_v1' };
+  const tsMs = Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000;
+  if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 10 * 60e3) {
+    return { configured: true, ok: false, dataId, reason: 'stale_ts' };
+  }
   const manifest = `id:${dataId.toLowerCase()};request-id:${requestId};ts:${ts};`;
   const expected = crypto.createHmac('sha256', MP_WEBHOOK_SECRET).update(manifest).digest('hex');
   const ok = crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(v1, 'hex'));
@@ -2110,9 +2383,13 @@ async function mercadoPagoWebhookHandler(req, res) {
       return res.status(401).json({ error: 'Assinatura do webhook inválida.' });
     }
     if (!signature.configured) {
-      // Compatibilidade enquanto MERCADO_PAGO_WEBHOOK_SECRET não é definido:
-      // processa (o estado real é conferido na API do MP), mas registra.
-      console.warn('[mercado-pago] webhook sem validação de assinatura: MERCADO_PAGO_WEBHOOK_SECRET não configurado');
+      if (IS_PRODUCTION) {
+        // Segredo confirmado na Hostinger: produção falha fechado sem ele.
+        console.warn('[mercado-pago] webhook rejeitado: segredo não configurado em produção');
+        await audit(null, 'mercado_pago_webhook_secret_missing', 'production');
+        return res.status(401).json({ error: 'Webhook não configurado.' });
+      }
+      console.warn('[mercado-pago] webhook sem validação de assinatura (dev): MERCADO_PAGO_WEBHOOK_SECRET não configurado');
       await audit(null, 'mercado_pago_webhook_unsigned_compat', signature.dataId ? `dataId=${signature.dataId}` : 'sem data.id');
     }
     if (!MP_TOKEN) return res.json({ received: true, configured: false });
@@ -2144,8 +2421,10 @@ async function mercadoPagoWebhookHandler(req, res) {
   return res.json({ received: true });
 }
 // Rota configurada no painel do Mercado Pago + alias antigo, nas duas rotas.
-app.post([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH], wrap(mercadoPagoWebhookHandler));
-app.get([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH], wrap(mercadoPagoWebhookHandler));
+app.post([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH],
+  rateLimit({ windowMs: 60e3, max: 300, keyFn: ipKey('mp-webhook') }), wrap(mercadoPagoWebhookHandler));
+app.get([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH],
+  rateLimit({ windowMs: 60e3, max: 300, keyFn: ipKey('mp-webhook') }), wrap(mercadoPagoWebhookHandler));
 
 /* Notificações internas por perfil/usuário (sem conteúdo clínico). */
 async function createInternalNotifications({ roles = [], userIds = [], type, title, body = '', tab = 'overview', relatedId = null, excludeUserId = null, sender = null, broadcastId = null, includePending = false }) {
@@ -2263,6 +2542,11 @@ function decodeUpload(body) {
         : mimeType === 'image/webp' ? head.toString('latin1').startsWith('RIFF') && head.toString('latin1', 8, 12) === 'WEBP'
           : !buffer.includes(0);
   if (!validMagic) return { error: 'O conteúdo não confere com o tipo informado.' };
+  const extByMime = { 'application/pdf': ['.pdf'], 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'], 'text/plain': ['.txt'] };
+  const lowerName = filename.toLowerCase();
+  if (!extByMime[mimeType].some(ext => lowerName.endsWith(ext))) {
+    return { error: 'A extensão do arquivo não confere com o tipo informado.' };
+  }
   return { filename, mimeType, buffer, contentBase64: buffer.toString('base64'), size: buffer.length };
 }
 async function patientFileAccess(actor, patientId, category) {
@@ -2302,13 +2586,16 @@ app.get('/api/patients/:id/files', requireAuth(['administrador_geral', 'psicolog
   }
   res.json({ files: visible.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) });
 }));
-app.post('/api/patients/:id/files', requireAuth(['administrador_geral', 'psicologo']), wrap(async (req, res) => {
+app.post('/api/patients/:id/files', requireAuth(['administrador_geral', 'psicologo']), rateLimit({ windowMs: 3600e3, max: 30, keyFn: (req) => `upload:${req.user.id}` }), wrap(async (req, res) => {
   const category = cleanText((req.body || {}).category || 'administrative', 30);
   if (!['administrative', 'clinical'].includes(category)) return res.status(400).json({ error: 'Categoria inválida: administrative ou clinical.' });
   const access = await patientFileAccess(req.user, req.params.id, category);
   if (access.error) return res.status(access.status).json({ error: access.error, code: 'PERMISSION_DENIED' });
   const upload = decodeUpload(req.body || {});
   if (upload.error) return res.status(400).json({ error: upload.error });
+  const existingBytes = (await store.all('patient_files')).filter(f => f.patientId === req.params.id)
+    .reduce((sum, f) => sum + (f.size || 0), 0);
+  if (existingBytes + upload.size > 50 * 1024 * 1024) return res.status(413).json({ error: 'Limite de arquivos deste paciente atingido (50 MB).' });
   const file = await store.insert('patient_files', {
     id: uid('file'), patientId: req.params.id, category,
     filename: upload.filename, mimeType: upload.mimeType, size: upload.size,
@@ -2327,7 +2614,7 @@ app.get('/api/patient-files/:id/download', requireAuth(['administrador_geral', '
   if (access.error) return res.status(access.status).json({ error: access.error, code: 'PERMISSION_DENIED' });
   await audit(req.user, 'patient_file_downloaded', `${file.id}:category=${file.category}`);
   res.setHeader('Content-Type', file.mimeType);
-  res.setHeader('Content-Disposition', `attachment; filename="${file.filename.replace(/"/g, '')}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename.replace(/[^A-Za-z0-9._-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(Buffer.from(file.contentBase64, 'base64'));
 }));
@@ -2362,10 +2649,13 @@ app.get('/api/admin/staff/:id/files', requireAuth(['administrador_geral', 'rh'])
     .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(employeeFileSummary);
   res.json({ employee: { id: employee.id, name: employee.name }, files });
 }));
-app.post('/api/admin/staff/:id/files', requireAuth(['administrador_geral', 'rh']), wrap(async (req, res) => {
+app.post('/api/admin/staff/:id/files', requireAuth(['administrador_geral', 'rh']), rateLimit({ windowMs: 3600e3, max: 30, keyFn: (req) => `upload:${req.user.id}` }), wrap(async (req, res) => {
   const employee = await loadEmployeeForHr(req, res); if (!employee) return;
   const upload = decodeUpload(req.body || {});
   if (upload.error) return res.status(400).json({ error: upload.error });
+  const existingBytes = (await store.all('employee_files')).filter(f => f.employeeId === employee.id)
+    .reduce((sum, f) => sum + (f.size || 0), 0);
+  if (existingBytes + upload.size > 50 * 1024 * 1024) return res.status(413).json({ error: 'Limite de arquivos deste funcionário atingido (50 MB).' });
   const file = await store.insert('employee_files', {
     id: uid('efile'), employeeId: employee.id, filename: upload.filename, mimeType: upload.mimeType,
     size: upload.size, contentBase64: upload.contentBase64,
@@ -2383,7 +2673,7 @@ app.get('/api/employee-files/:id/download', requireAuth(['administrador_geral', 
   const employee = await loadEmployeeForHr(req, res); if (!employee) return;
   await audit(req.user, 'employee_file_downloaded', file.id);
   res.setHeader('Content-Type', file.mimeType);
-  res.setHeader('Content-Disposition', `attachment; filename="${file.filename.replace(/"/g, '')}"`);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.filename.replace(/[^A-Za-z0-9._-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(Buffer.from(file.contentBase64, 'base64'));
 }));
@@ -2845,7 +3135,7 @@ function manualPatientSummary(patient, appointments = [], payments = [], actor =
     || patient.assignedPsychologistId === actor.id
     || own.some(a => a.psychologistId === actor.id)));
   const detail = Boolean(opts.detail) && actor
-    && (hasAnyRole(actor, ['administrador_geral', 'recepcao']) || (hasRole(actor, 'psicologo') && ownPatient));
+    && (hasRole(actor, 'administrador_geral') || (hasRole(actor, 'psicologo') && ownPatient));
   return {
     id: patient.id, name: patient.name, email: patient.email || '', phone: patient.phone || '',
     cpfMasked: maskCpf(patient.cpf), hasCpf: cpfDigits(patient.cpf).length === 11,
@@ -2915,7 +3205,7 @@ function manualAppointmentSummary(appt, patient = null, payments = [], actor = n
     psychologistName: appt.psychologistName || '', psychologistCrp: appt.psychologistCrp || '',
     service: appt.service, slot: appt.slot, status: appt.status,
     psychologistDecision: appt.psychologistDecision || 'pending', psychologistDecisionAt: appt.psychologistDecisionAt || null,
-    needsReassignment: Boolean(appt.needsReassignment), paidOnSpot: Boolean(appt.paidOnSpot), observations: appt.observations || appt.adminNotes || '',
+    needsReassignment: Boolean(appt.needsReassignment), paidOnSpot: Boolean(appt.paidOnSpot), observations: isFinance ? '' : (appt.observations || appt.adminNotes || ''),
     price: roundMoney(appt.price || 0), customPrice: appt.customPrice !== false,
     paidAmount: roundMoney(appt.paidAmount || 0), remainingDue: roundMoney(appt.remainingDue || 0),
     paymentStatus: appt.paymentStatus || (appt.remainingDue > 0 ? 'pending' : 'paid'),
@@ -3118,7 +3408,7 @@ async function ensurePendingManualPayment(appt, patient) {
   return store.insert('payments', {
     id: uid('pay'), userId: patient.id, appointmentId: appt.id,
     amount: roundMoney(appt.remainingDue), status: 'pending', manual: true,
-    description: `Consulta ${appt.service} PSI Social (agendamento manual)`,
+    description: `Consulta de ${appt.service} — PSI Social`,
     externalReference: appt.id, createdAt: nowIso(),
   });
 }
@@ -3573,7 +3863,7 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
       status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid',
       manual: true, method: method || 'manual', paymentMethod: method || 'manual',
       markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
-      description: `Consulta ${service} PSI Social (agendamento manual)`,
+      description: `Consulta de ${service} — PSI Social`,
       externalReference: appt.id, createdAt: nowIso(),
     });
   } else if (['pending', 'pay_later'].includes(paymentStatus)) {
@@ -3984,7 +4274,7 @@ app.post('/api/manual-appointments/:id/mark-paid', requireAuth(['administrador_g
       status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid',
       manual: true, method, paymentMethod: method,
       markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
-      description: `Consulta ${appt.service} PSI Social (agendamento manual)`,
+      description: `Consulta de ${appt.service} — PSI Social`,
       externalReference: appt.id, createdAt: nowIso(),
     });
   }
@@ -4233,7 +4523,7 @@ function validateStaffPayload(body, existing = null) {
   };
   if (roles.includes('psicologo')) {
     const crp = normalizeCrp(body.crp ?? existing?.crp);
-    if (!crp) return { error: 'Perfil psicóloga/o exige CRP válido no formato 04/87168, atendimentos e disponibilidade.' };
+    if (!crp) return { error: 'Perfil psicóloga/o exige CRP válido no formato 04/87186, atendimentos e disponibilidade.' };
     if (Array.isArray(body.specialties) && !body.specialties.some(x => SERVICES.includes(cleanText(x, 60)))) return { error: 'Perfil psicóloga/o exige pelo menos um atendimento.' };
     if (body.availability && Array.isArray(body.availability.days) && !body.availability.days.length) return { error: 'Perfil psicóloga/o exige disponibilidade em pelo menos um dia útil.' };
     if (body.availability && Array.isArray(body.availability.hours) && !body.availability.hours.length) return { error: 'Perfil psicóloga/o exige pelo menos um horário de disponibilidade.' };
@@ -4261,7 +4551,7 @@ function parseManualPassword(body, { required = false } = {}) {
   if (password !== confirm) return { error: 'A confirmação não confere com a senha definida.' };
   const err = validateNewPassword(password);
   if (err) return { error: err.replace('A nova senha', 'A senha') };
-  return { password, mustChangePassword: body.mustChangePassword === undefined ? true : Boolean(body.mustChangePassword) };
+  return { password, mustChangePassword: true }; // servidor sempre força troca no 1º acesso
 }
 async function activeAdminCount(excludeId = null) {
   const users = await store.all('users');
@@ -4292,7 +4582,10 @@ app.get('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepcao'
   const origin = clientOrigin(user);
   res.json({
     client: {
-      ...publicUser(user, { admin: true, patientDetail: true }),
+      ...publicUser(user, {
+        admin: isAdministradorGeral(req.user),
+        patientDetail: isAdministradorGeral(req.user) || isPsychologistOnly(req.user),
+      }),
       manual: origin === 'manual', origin, hasLogin: Boolean(user.passwordHash),
       linked: Boolean(user.passwordHash), linkedRecordIds: linkedIds,
       duplicateCount: linkedIds.length,
@@ -4314,7 +4607,7 @@ app.get('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepcao'
     },
     appointments: own.map(a => unifiedAppointmentSummary(a, user, payments, req.user)),
     history: own.map(a => unifiedAppointmentSummary(a, user, payments, req.user)),
-    payments: ownPayments.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(paymentWithCurrentCheckout),
+    payments: ownPayments.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(manualPaymentSummary),
     files: visibleFiles.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))),
     permissions: {
       canEdit: hasAnyRole(req.user, ['administrador_geral', 'recepcao'])
@@ -4339,6 +4632,18 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   if (user.passwordHash && email !== (user.email || '') && !isAdministradorGeral(req.user)) {
     return res.status(403).json({ error: 'E-mail de acesso de conta com login só o administrador geral altera.', code: 'PERMISSION_DENIED' });
   }
+  if (!isAdministradorGeral(req.user)) {
+    // Recepção não recebe CPF/nascimento/endereço completos: campo vazio
+    // ou mascarado preserva o valor salvo em vez de apagar ao salvar.
+    if (!cpfDigits(body.cpf)) body.cpf = user.cpf || '';
+    if (!body.birthDate && !body.dateOfBirth) body.birthDate = user.birthDate || '';
+    if (!body.address && !body.addressParts && !body.street && !body.addressStreet) {
+      body.address = user.address || ''; body.addressParts = user.addressParts || {};
+    }
+    if (body.adminNotes === undefined && body.notesAdmin === undefined && body.observations === undefined) {
+      body.adminNotes = user.adminNotes || user.notesAdmin || '';
+    }
+  }
   const identity = patientIdentity(body, user);
   if (identity.error) return res.status(400).json({ error: identity.error });
   const users = await store.all('users');
@@ -4358,7 +4663,7 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   });
   await audit(req.user, 'client_updated', user.id);
   res.json({
-    client: { ...publicUser(updated, { admin: true, patientDetail: true }), manual: isManualPatient(updated), hasLogin: Boolean(updated.passwordHash) },
+    client: { ...publicUser(updated, { admin: isAdministradorGeral(req.user), patientDetail: isAdministradorGeral(req.user) }), manual: isManualPatient(updated), hasLogin: Boolean(updated.passwordHash) },
     message: 'Ficha do cliente atualizada.',
   });
 }));
@@ -4442,6 +4747,8 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   });
   const alerts = [];
   if (pending.length) alerts.push({ type: 'payment', level: 'warning', title: `${pending.length} pagamento(s) pendente(s)`, detail: `${pending.reduce((s,p)=>s+p.amount,0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} aguardando confirmação.`, tab: 'finance' });
+  const refundReviewPayments = payments.filter(pay => pay.needsRefundReview);
+  if (refundReviewPayments.length && canFinanceRole) alerts.push({ type: 'refund_review', level: 'danger', title: `${refundReviewPayments.length} pagamento(s) para revisão de reembolso`, detail: 'Duplicidade, órfão, divergência ou estorno/contestação aguardando decisão no Financeiro.', tab: 'finance' });
   const heldSoon = appointments.filter(a => a.status === 'held' && new Date(a.holdExpiresAt) - now < PAYMENT_WAIT_MS && new Date(a.holdExpiresAt) > now);
   if (heldSoon.length) alerts.push({ type: 'hold', level: 'warning', title: `${heldSoon.length} reserva(s) expirando em até 10 min`, detail: 'Confira se o pagamento foi concluído antes de liberar o horário.', tab: 'appointments' });
   const unassigned = appointments.filter(a => ['confirmed','held'].includes(a.status) && !a.psychologistId);
@@ -4652,6 +4959,13 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const receivableItems = [
     ...pending.filter(pay => !appointmentReceivableIds.has(pay.appointmentId)).map(pay => ({ id:pay.id, kind:'payment', title:pay.description || 'Pagamento pendente', category:'Consultas e planos', amount:roundMoney(pay.amount), dueDate:dayKeyOf(pay.createdAt), dueState:dueState(dayKeyOf(pay.createdAt)) })),
     ...manualPendingUpcoming.filter(a => !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
+    // Saldo online (R$80) é Contas a Receber desde a confirmação, mesmo
+    // antes de o cliente abrir o checkout; dedupe com pagamento pendente
+    // que já chegou ao checkout e com lançamento financeiro da consulta.
+    ...appointments.filter(a => !a.manual && a.status === 'confirmed' && a.remainingDue > 0 && new Date(a.slot) > now
+      && !appointmentReceivableIds.has(a.id)
+      && !pending.some(pay => pay.appointmentId === a.id))
+      .map(a => ({ id:a.id, kind:'balance', title:`Saldo de consulta · ${a.clientName || 'cliente'}`, category:'Consultas e planos', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     ...financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending').map(e => ({ id:e.id, kind:'entry', appointmentId:e.appointmentId || null, title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const sumItems = (items, state) => roundMoney(items.filter(x => !state || x.dueState === state).reduce((sum,x)=>sum+x.amount,0));
@@ -5793,7 +6107,7 @@ function startReminderScheduler() {
 let paymentExpiryTimer = null;
 function startPaymentExpiryScheduler() {
   if (paymentExpiryTimer) return;
-  const tick = () => expireHolds().catch(err => console.error('payment_expiry_scheduler', err && err.message ? err.message : err));
+  const tick = () => expireHoldsFromScheduler().catch(err => console.error('payment_expiry_scheduler', err && err.message ? err.message : err));
   const initial = setTimeout(tick, 15e3);
   paymentExpiryTimer = setInterval(tick, 60e3);
   if (initial.unref) initial.unref();
@@ -6203,17 +6517,27 @@ function rowsToCsv(rows) {
   for (const row of rows) lines.push(headers.map(h => csvCell(row ? row[h] : '')).join(';'));
   return `\ufeff${lines.join('\r\n')}\r\n`; // BOM p/ Excel; separador ; (pt-BR)
 }
-app.get('/api/admin/backup.json', requireAuth(['administrador_geral']),
-  rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('backup') }), wrap(async (req, res) => {
+function requireBackupReauth(req, res) {
+  const password = String((req.body || {}).currentPassword || '');
+  if (!password || !verifyPassword(password, req.user.passwordHash)) {
+    res.status(401).json({ error: 'Confirme sua senha atual para baixar o backup.' });
+    return false;
+  }
+  return true;
+}
+app.post('/api/admin/backup.json', requireAuth(['administrador_geral']),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `backup:${req.user.id}` }), wrap(async (req, res) => {
+    if (!requireBackupReauth(req, res)) return;
     const backup = await buildAdminBackup();
     await audit(req.user, 'admin_backup_exported', `format=json;total=${Object.values(backup.counts).reduce((s, n) => s + n, 0)}`);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="psi-social-backup-${backupFileStamp()}.json"`);
     res.send(JSON.stringify(backup, null, 2));
   }));
-app.get('/api/admin/backup.csv', requireAuth(['administrador_geral']),
-  rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('backup') }), wrap(async (req, res) => {
-    const table = cleanText(req.query.table || '', 60);
+app.post('/api/admin/backup.csv', requireAuth(['administrador_geral']),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `backup:${req.user.id}` }), wrap(async (req, res) => {
+    if (!requireBackupReauth(req, res)) return;
+    const table = cleanText((req.body || {}).table || req.query.table || '', 60);
     if (table && !BACKUP_TABLES.includes(table)) {
       return res.status(400).json({
         error: `Tabela inválida. Use uma de: ${BACKUP_TABLES.join(', ')} (ou omita table para o CSV combinado).`,
@@ -6502,13 +6826,22 @@ async function buildAllClientsCleanupPreview() {
     _sets: sets,
   };
 }
+const CLIENTS_CLEANUP_ENABLED = ['true','1','yes','on'].includes(String(process.env.CLIENTS_CLEANUP_ENABLED ?? 'false').trim().toLowerCase());
 app.get('/api/admin/clients-cleanup/preview', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  if (!CLIENTS_CLEANUP_ENABLED) return res.status(404).json({ error: 'Limpeza total desativada.' });
   const preview = await buildAllClientsCleanupPreview();
   const { _sets, ...publicPreview } = preview;
   res.json(publicPreview);
 }));
 app.post('/api/admin/clients-cleanup', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  if (!CLIENTS_CLEANUP_ENABLED) return res.status(404).json({ error: 'Limpeza total desativada.' });
   const body = req.body || {};
+  if (!body.currentPassword || !verifyPassword(String(body.currentPassword), req.user.passwordHash)) {
+    return res.status(401).json({ error: 'Confirme sua senha atual para executar a limpeza total.' });
+  }
+  const recentBackup = (await store.all('audit_log')).some(a => a.action === 'admin_backup_exported'
+    && a.actorId === req.user.id && Date.now() - new Date(a.createdAt) < 3600e3);
+  if (!recentBackup) return res.status(400).json({ error: 'Baixe o backup JSON (com senha) na última hora antes de apagar.', code: 'BACKUP_REQUIRED' });
   const confirmText = cleanText(body.confirmText || '', 80).toUpperCase().replace(/\s+/g, ' ');
   if (body.confirm !== true || confirmText !== ALL_CLIENTS_CLEANUP_CONFIRMATION) {
     return res.status(400).json({
@@ -6548,15 +6881,15 @@ app.post('/api/admin/clients-cleanup', requireAuth(['administrador_geral']), wra
 
 /* ---------- Seed seguro ---------- */
 const MARKETING_SEED = [
-  ['Conheça a PSI Social', 'Post', 'Institucional', 'Apresentar a clínica online, quem atende e como funciona o primeiro contato.', 'Conheça a PSI Social, clínica de psicologia online. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
-  ['Como funciona a terapia online?', 'Carrossel', 'Online', 'Passo a passo: agendamento, link da sessão, ambiente reservado, duração de 50 minutos.', 'Terapia online com sigilo e horário marcado. Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
+  ['Conheça a PSI Social', 'Post', 'Institucional', 'Apresentar a clínica online, quem atende e como funciona o primeiro contato.', 'Conheça a PSI Social, clínica de psicologia online. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
+  ['Como funciona a terapia online?', 'Carrossel', 'Online', 'Passo a passo: agendamento, link da sessão, ambiente reservado, duração de 50 minutos.', 'Terapia online com sigilo e horário marcado. Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
   ['O que acontece na primeira sessão?', 'Reel', 'Terapia', 'Vídeo curto da Bruna explicando acolhimento, escuta e combinados, sem promessas.', 'A primeira sessão é um momento de escuta e acolhimento.'],
   ['Ansiedade: informação, não rótulo', 'Carrossel', 'Ansiedade', 'Informação geral sobre ansiedade sem diagnosticar quem lê; quando buscar avaliação.', 'Informação ajuda a entender sinais e buscar cuidado com responsabilidade.'],
   ['4 ideias comuns sobre terapia', 'Carrossel', 'Terapia', 'Mitos e fatos: terapia não é só para crise, sigilo, constância, processo.', 'Terapia é processo, com escuta profissional e sigilo.'],
   ['Psicologia infantil: como começa?', 'Post', 'Infantil', 'Explicar participação dos responsáveis e primeira conversa.', 'No atendimento infantil, a família participa do processo desde o início.'],
   ['Sono e emoções', 'Reel', 'Bem-estar', 'Relação entre rotina de sono e emoções, dicas gerais sem prescrição.', 'Sono e emoções conversam. Pequenos cuidados de rotina podem ajudar.'],
   ['Sigilo profissional', 'Post', 'Ética', 'Explicar sigilo e limites previstos em lei/ética, de forma simples.', 'Sigilo profissional é parte central do cuidado psicológico.'],
-  ['Quem atende na PSI Social', 'Post', 'Institucional', 'Apresentar Bruna com nome, título e CRP; formação somente com dados reais confirmados.', 'Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
+  ['Quem atende na PSI Social', 'Post', 'Institucional', 'Apresentar Bruna com nome, título e CRP; formação somente com dados reais confirmados.', 'Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
   ['Google Ads: Pesquisa (janeiro)', 'Google Ads', 'Captação', 'Teste de R$ 500 somente rede de Pesquisa: psicólogo online, terapia online, consulta psicológica online; negativas: grátis, SUS, curso, emprego, casal. Medir primeira consulta paga.', ''],
   ['Resposta rápida no direct', 'WhatsApp', 'Atendimento', 'Modelo acolhedor: explicar online, horários e próximos passos; valores só de forma factual na contratação.', 'Olá! Obrigado pelo contato com a PSI Social. Posso te explicar como funciona o atendimento online?'],
   ['Destaques do Instagram', 'Stories', 'Institucional', 'Como funciona, Quem atende, Online, Infantil, Dúvidas — sempre identificando Bruna/CRP.', ''],
@@ -6604,14 +6937,14 @@ async function seed() {
     if (!existingUser) {
       await store.insert('users', {
         id: uid('usr'), name: process.env.ADMIN_NAME || 'Administrador', email: adminEmail,
-        phone: '', role: 'administrador_geral', roles: ['administrador_geral'], status: 'active', startDate: '', notesAdmin: '', passwordHash: hashPassword(process.env.ADMIN_PASSWORD), createdAt: nowIso(), lastLoginAt: null,
+        phone: '', role: 'administrador_geral', roles: ['administrador_geral'], status: 'active', startDate: '', notesAdmin: '', passwordHash: hashPassword(process.env.ADMIN_PASSWORD), mustChangePassword: true, createdAt: nowIso(), lastLoginAt: null,
       });
       console.log('Admin inicial criado a partir das variáveis de ambiente.');
     } else if (existingAdmin && String(process.env.ADMIN_PASSWORD_FORCE_UPDATE || '').trim().toLowerCase() === 'true') {
       await store.update('users', existingAdmin.id, {
         name: process.env.ADMIN_NAME || existingAdmin.name,
         passwordHash: hashPassword(process.env.ADMIN_PASSWORD),
-        passwordChangedAt: nowIso(),
+        passwordChangedAt: nowIso(), mustChangePassword: true,
       });
       const sessions = await store.all('sessions');
       for (const session of sessions.filter(x => x.userId === existingAdmin.id)) {
@@ -6629,7 +6962,7 @@ async function seed() {
       id: uid('usr'), name: PSYCHOLOGIST.name, email: process.env.PSYCHOLOGIST_EMAIL.toLowerCase(),
       phone: '', role: 'psicologo', roles: ['psicologo'], status: 'active', crp: PSYCHOLOGIST.crp, specialties: [...SERVICES], bio: '',
       availability: sanitizeAvailability(), revenueSharePercent: null, bookable: true, startDate: '', notesAdmin: '',
-      passwordHash: hashPassword(process.env.PSYCHOLOGIST_PASSWORD), createdAt: nowIso(), lastLoginAt: null,
+      passwordHash: hashPassword(process.env.PSYCHOLOGIST_PASSWORD), mustChangePassword: true, createdAt: nowIso(), lastLoginAt: null,
     });
     console.log('Conta da psicóloga criada a partir das variáveis de ambiente.');
   } else if (!brunaExisting) {
@@ -6642,12 +6975,20 @@ async function seed() {
     });
   } else {
     const patch = {};
-    if (!brunaExisting.crp) patch.crp = PSYCHOLOGIST.crp;
+    // Correção confirmada pelo dono em 2026-12-22: CRP correto termina em 86.
+    if (!brunaExisting.crp || brunaExisting.crp === 'CRP 04/87168') patch.crp = PSYCHOLOGIST.crp;
     if (!brunaExisting.specialties) patch.specialties = [...SERVICES];
     if (!brunaExisting.availability) patch.availability = sanitizeAvailability();
     if (brunaExisting.bookable === undefined) patch.bookable = true;
     if (!brunaExisting.status) patch.status = brunaExisting.passwordHash ? 'active' : 'pending';
     if (Object.keys(patch).length) await store.update('users', brunaExisting.id, patch);
+  }
+  // Migração do CRP antigo gravado em agendamentos/legendas já existentes.
+  for (const appt of await store.all('appointments')) {
+    if (appt.psychologistCrp === 'CRP 04/87168') await store.update('appointments', appt.id, { psychologistCrp: PSYCHOLOGIST.crp });
+  }
+  for (const idea of await store.all('marketing_ideas')) {
+    if (String(idea.caption || '').includes('87168')) await store.update('marketing_ideas', idea.id, { caption: idea.caption.replaceAll('87168', '87186') });
   }
   const ideas = await store.all('marketing_ideas');
   if (!ideas.length) {

@@ -3,7 +3,7 @@
 Este repositório é **privado**. Nunca torne público, nunca copie código/dados para outro repositório e nunca compartilhe conteúdo sem autorização expressa do Willian.
 
 ## Prioridades, nesta ordem
-1. Não quebrar as regras do CRP/CFP nem criar risco para a psicóloga Bruna Rafaela Vieira Rocha, CRP 04/87168. Na dúvida, escolha a opção mais conservadora.
+1. Não quebrar as regras do CRP/CFP nem criar risco para a psicóloga Bruna Rafaela Vieira Rocha, CRP 04/87186. Na dúvida, escolha a opção mais conservadora.
 2. Não quebrar produção: o site já atende de verdade. Mudança só vai ao ar depois de teste local e conferência do fluxo afetado.
 3. Sigilo e LGPD: administrador não vê anotações clínicas; cada perfil só acessa o que precisa.
 4. Mobile primeiro: celular é a tela principal; depois tablet e PC. Sem rolagem lateral, sem botão escondido.

@@ -49,6 +49,7 @@ const fmtDateOnly = (v) => {
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtPhone = (v) => { const d = String(v || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 11 ? `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}` : String(v || ''); };
 const money = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const fmtDate = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: CLINIC_TIME_ZONE, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -351,6 +352,18 @@ async function api(path, options = {}) {
     throw err;
   } finally { clearTimeout(timeout); }
 }
+document.addEventListener('click', (e) => {
+  const pf = e.target.closest('[data-patient-files]');
+  if (pf) { window.openPatientFiles(pf.dataset.patientFiles, pf.dataset.patientName); return; }
+  const ef = e.target.closest('[data-employee-files]');
+  if (ef) { window.openEmployeeFiles(ef.dataset.employeeFiles, ef.dataset.employeeName); return; }
+  const ds = e.target.closest('[data-delete-staff]');
+  if (ds) { window.openDeleteStaff(ds.dataset.deleteStaff, ds.dataset.staffName); return; }
+  const cd = e.target.closest('[data-confirm-delete-staff]');
+  if (cd) { window.confirmDeleteStaff(cd.dataset.confirmDeleteStaff, cd.dataset.staffName); return; }
+  const cp = e.target.closest('[data-copy-value]');
+  if (cp) { window.copyTextValue(cp.dataset.copyValue); }
+});
 const VIEW_TITLES = { home: 'PSI Social | Psicologia online', services: 'Atendimentos | PSI Social', plans: 'Agendar | PSI Social', terms: 'Termos e privacidade | PSI Social', login: 'Entrar | PSI Social', forgot: 'Esqueci minha senha | PSI Social', register: 'Criar conta | PSI Social', dashboard: 'Painel da equipe | PSI Social', clientArea: 'Minha área | PSI Social', clientProfile: 'Minha conta | PSI Social', profile: 'Minha conta | PSI Social', activate: 'Ativar conta | PSI Social', booking: 'Agendar consulta | PSI Social' };
 function setViewTitle(view) { if (VIEW_TITLES[view]) document.title = VIEW_TITLES[view]; }
 /* Links diretos compartilháveis das páginas públicas (hash, sem recarregar):
@@ -697,8 +710,8 @@ const views = {
       </div>
       <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
         <figure class="hero-photo">
-          <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
-          <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87168</span></figcaption>
+          <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
+          <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87186</span></figcaption>
         </figure>
         <p class="eyebrow">Próximos horários</p>
         ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
@@ -727,7 +740,7 @@ const views = {
     <ul class="trust-band" aria-label="Informações do atendimento">
       <li><strong>Somente online</strong><span>sessões de 50 minutos</span></li>
       <li><strong>Sigilo profissional</strong><span>anotações só com a psicóloga</span></li>
-      <li><strong>Profissional identificada</strong><span>Bruna Rafaela Vieira Rocha · CRP 04/87168</span></li>
+      <li><strong>Profissional identificada</strong><span>Bruna Rafaela Vieira Rocha · CRP 04/87186</span></li>
       <li><strong>Pagamento online</strong><span>via Mercado Pago, com confirmação automática</span></li>
     </ul>
     <section class="section-clean">
@@ -749,12 +762,12 @@ const views = {
 
     <section class="section-clean who-band">
       <figure class="who-photo">
-        <picture><source srcset="/bruna-psicologia.webp" type="image/webp"><img src="/bruna-psicologia.jpg" width="640" height="800" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168" loading="lazy" decoding="async"></picture>
+        <picture><source srcset="/bruna-psicologia.webp" type="image/webp"><img src="/bruna-psicologia.jpg" width="640" height="800" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186" loading="lazy" decoding="async"></picture>
       </figure>
       <div class="who-copy">
         <p class="eyebrow">Quem atende</p>
         <h2>Bruna Rafaela Vieira Rocha</h2>
-        <p class="muted">Psicóloga · CRP 04/87168 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
+        <p class="muted">Psicóloga · CRP 04/87186 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
       </div>
       <button class="btn primary" data-nav="booking">Quero agendar agora</button>
     </section>
@@ -777,7 +790,7 @@ const views = {
     app.innerHTML = `<div class="page-head"><p class="eyebrow">Atendimentos</p><h1>Escolha por onde começar</h1>
     <p class="lead">Somente online · 50 minutos · dias úteis, 8h às 18h (pausa 12h–14h).</p></div>
     <div class="grid service-grid">${pub.services.map(x => `<article class="card service-card"><h2>${x}</h2><p class="muted">${SERVICE_INFO[x] || ''}</p><button class="btn primary" data-service="${x}">Agendar ${x.toLowerCase()}</button></article>`).join('')}</div>
-    <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>`;
+    <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186.</p>`;
     bindServiceShortcuts();
   },
   plans() {
@@ -788,7 +801,7 @@ const views = {
   },
   terms() {
     app.innerHTML = `<h1>Termos e privacidade</h1><div class="card">
-    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
+    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.</p>
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, dias úteis das 8h às 18h, sem atendimentos das 12h às 14h. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(100)}; demais ${money(160)} (${money(80)} + ${money(80)}). Planos de créditos: Essencial 4/${money(610)}, Continuidade 8/${money(1150)}, Semestral 24/${money(3260)}, Anual 48/${money(6140)}. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
@@ -817,7 +830,7 @@ const views = {
       ['dashboard', 'Painel da equipe', '⌂', { nav: 'dashboard' }],
       ['profile', 'Minha conta', '◉', { active: true, onclick: "void(0)" }],
       ['logout', 'Sair', '↩', { nav: 'logout' }],
-    ], foot: 'Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168' })}
+    ], foot: 'Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186' })}
     <div class="ux-main">
     <div class="ux-page-head"><p class="eyebrow">Minha conta</p><h1>Perfil e senha</h1>
     <p class="muted">Seus dados de acesso. Para consultas, pagamentos e agenda, use o Painel.</p></div>`) + `
@@ -971,13 +984,13 @@ async function guestBooking() {
         <p class="eyebrow">Agendar</p>
         <h1>${bookingEntryMode === 'planos' ? 'Planos de créditos' : 'Como você quer agendar?'}</h1>
         <p class="lead">${bookingEntryMode === 'planos' ? 'Escolha um plano para revisar o resumo antes de pagar. Sem mensalidade.' : 'Consulta avulsa ou plano de créditos — você decide. Plano não é obrigatório.'}</p>
-        <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
+        <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87186')} · sessão online de 50 minutos.</p>
         <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
       </div>
       ${bookingChoiceHtml(bookingEntryMode)}
       ${bookingEntryMode === 'planos' ? `<section class="section-clean booking-plans">${planCardsHtml()}
         <section class="card whatsapp-contact" aria-label="Contato pelo WhatsApp">
-          <div><h2>Dúvidas sobre agendamento?</h2><p class="muted">Fale com a clínica pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY}. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p></div>
+          <div><h2>Dúvidas sobre agendamento?</h2><p class="muted">Fale com a clínica pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY}. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186.</p></div>
           ${whatsappLinkHtml()}
         </section></section>` : ''}
     </section>`;
@@ -996,7 +1009,7 @@ async function guestBooking() {
       <h1>Escolha tipo, dia e hora</h1>
       <p><button type="button" class="link-btn" id="guestChangeMode">← Trocar: consulta avulsa ou plano de créditos</button></p>
       <p class="lead">Sem criar senha agora. Só no final pedimos nome, CPF, e-mail e telefone, na mesma tela.</p>
-      <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
+      <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87186')} · sessão online de 50 minutos.</p>
       <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
     </div>
     <ol class="guest-steps" aria-label="Etapas do agendamento">
@@ -1189,7 +1202,7 @@ function openGuestQuickRegisterModal() {
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
     </div>
-    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
+    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87186</span></p>
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
         <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
@@ -1298,8 +1311,8 @@ function authForm(isRegister) {
   <form id="authForm">
     ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
     <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
-    <label>Senha<input name="password" type="password" required minlength="8" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 8 caracteres. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
-    ${isRegister ? '<label>Código de convite (somente equipe)<input name="inviteCode" autocomplete="off"></label><label class="small check"><input type="checkbox" required style="width:auto"> Li e aceito os Termos e a política de privacidade.</label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
+    <label>Senha<input name="password" type="password" required minlength="10" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 8 caracteres. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
+    ${isRegister ? '<label class="small check"><input type="checkbox" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
     <p class="error" id="authError" role="alert"></p>
     <button class="btn primary btn-block" id="authSubmit">${isRegister ? 'Criar conta' : 'Entrar'}</button>
     ${isRegister ? '' : '<p><button type="button" class="link-btn" data-nav="forgot">Esqueci minha senha</button></p>'}
@@ -1486,7 +1499,8 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         ${appt ? `<p><span>Atendimento</span><strong>${esc(appt.service || 'Consulta online')}</strong></p>
         <p><span>Profissional</span><strong>${esc(appt.psychologistName || '')}${appt.psychologistCrp ? ` · ${esc(appt.psychologistCrp)}` : ''}</strong></p>
         ${when ? `<p><span>Data e horário</span><strong>${esc(when)}<small>horário de Brasília</small></strong></p>` : ''}` : ''}
-        ${plan ? `<p><span>Plano</span><strong>${esc(plan.name)}</strong></p>
+        ${plan ? `<p><span>Profissional</span><strong>Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186</strong></p>
+        <p><span>Plano</span><strong>${esc(plan.name)}</strong></p>
         <p><span>Consultas</span><strong>${plan.credits} créditos de consulta</strong></p>
         <p><span>Validade</span><strong>${esc(plan.validityLabel)}</strong></p>` : ''}
         <p><span>Forma de pagamento</span><strong>Pix ou cartão</strong></p>
@@ -1979,7 +1993,7 @@ async function clientDashboard() {
     <p class="eyebrow">Minha área</p>
     <h1>Olá, ${esc(me.name.split(' ')[0])}</h1>
     <p class="muted">Sua próxima consulta, créditos e agendamento — aqui mesmo, no site da PSI Social.</p>
-    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · Sessões online de 50 min, dias úteis 8h–18h (pausa 12h–14h, Brasília).</p>
+    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186 · Sessões online de 50 min, dias úteis 8h–18h (pausa 12h–14h, Brasília).</p>
   </div>
   <nav class="client-tabs" aria-label="Minha área">
     <button type="button" class="client-tab active" data-ux-tab="inicio" aria-current="page" onclick="uxTab(this,'inicio')">Início${pendingPay.length ? ` <span class="client-tab-badge">${pendingPay.length}</span>` : ''}</button>
@@ -2003,7 +2017,7 @@ async function clientDashboard() {
           <div class="ux-next-when"><strong>${fmtTime(nextAppt.slot)}</strong><span>${fmtDayLong(nextAppt.slot)}</span></div>
           <div class="ux-next-info">
             <p class="summary-main">${esc(nextAppt.service)} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
-            <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>
+            <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186.</p>
             ${nextAppt.sessionLink
               ? `<a class="btn primary btn-lg" href="${esc(nextAppt.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>`
               : '<p class="muted small">O link da sessão chega entre 24h e 2h antes, aqui e por e-mail.</p>'}
@@ -2018,7 +2032,7 @@ async function clientDashboard() {
           ? 'Precisa mudar? Remarque online até 24 horas antes, sem perder o pagamento ou crédito.'
           : 'Remarcação online até 24 horas antes. Para mudar com menos antecedência, fale com a clínica.'}</p>`
       : `<h2>Nenhuma consulta marcada</h2>
-        <p class="muted">Escolha um dia e horário no calendário. Sessão online de 50 minutos com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p>
+        <p class="muted">Escolha um dia e horário no calendário. Sessão online de 50 minutos com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186.</p>
         <button type="button" class="btn primary btn-lg" onclick="uxTab(this,'agendar',true)">Ver horários e agendar</button>`}
     </section>
 
@@ -2046,7 +2060,7 @@ async function clientDashboard() {
       <div>
         <p class="eyebrow">Agendar consulta</p>
         <h2>Veja os horários livres</h2>
-        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Horários de Brasília (São Paulo).</p><p class="booking-choice-note">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
+        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186. Horários de Brasília (São Paulo).</p><p class="booking-choice-note">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
         <p class="schedule-label">Escolha o atendimento</p>
       <div class="service-chips" id="serviceChoices" role="group" aria-label="Atendimento">
         ${pub.services.map(x => `<button type="button" class="chip ${x === selectedService ? 'selected' : ''}" data-service-choice="${x}" aria-pressed="${x === selectedService}">${x}</button>`).join('')}
@@ -2547,7 +2561,7 @@ function psychApptRow(a, { showDate = false } = {}) {
       ${due && ['confirmed', 'held'].includes(a.status) ? `<button type="button" class="btn" onclick="attendance('${a.id}','completed')">Presença</button>
       <button type="button" class="btn" onclick="attendance('${a.id}','no_show')">Falta</button>` : ''}
       <button type="button" class="btn" onclick="noteFor('${a.id}')">Anotação</button>
-      <button type="button" class="btn" onclick="openPatientFiles('${a.clientId}', ${JSON.stringify(a.clientName).replace(/"/g, '&quot;')})">Arquivos</button>
+      <button type="button" class="btn" data-patient-files="${esc(a.clientId)}" data-patient-name="${esc(a.clientName || 'Paciente')}">Arquivos</button>
       ${!due && ['confirmed', 'held'].includes(a.status) && a.psychologistDecision !== 'accepted' && a.psychologistDecision !== 'rejected' ? `<button type="button" class="btn primary" onclick="decidePsychAppointment('${a.id}','accept')">Aceitar (confirmar que vi)</button><button type="button" class="btn danger-outline" onclick="decidePsychAppointment('${a.id}','reject')">Recusar</button>` : ''}
       ${!due && ['confirmed', 'held'].includes(a.status) && a.psychologistDecision === 'accepted' ? `<button type="button" class="btn" onclick="toggleScheduleRequest('${a.id}')">Solicitar reagendamento</button>` : ''}
     </div>
@@ -3209,7 +3223,7 @@ function manualPatientCardHtml(p) {
   const shown = appts.slice(0, 10);
   const expanded = String(manualState.expandedId || '') === String(p.id)
     || (manualState.markPaidFor || '').startsWith(`${p.id}:`);
-  const line = [p.cpfMasked ? `CPF ${p.cpfMasked}` : 'CPF não informado', p.phone || 'Sem telefone', p.email || 'Sem e-mail'].join(' · ');
+  const line = [p.cpfMasked ? `CPF ${p.cpfMasked}` : 'CPF não informado', fmtPhone(p.phone) || 'Sem telefone', p.email || 'Sem e-mail'].join(' · ');
   const next = p.nextAppointmentAt ? fmtDate(p.nextAppointmentAt) : 'Sem próxima consulta';
   return `<article class="patient-row${archived ? ' is-archived' : ''}${expanded ? ' is-open' : ''}">
     <div class="patient-row-main patient-row-phonebook">
@@ -3225,7 +3239,7 @@ function manualPatientCardHtml(p) {
         <div><dt>CPF</dt><dd>${esc(p.cpf || p.cpfMasked || 'Não informado')}</dd></div>
         <div><dt>Data de nascimento</dt><dd>${p.birthDate ? esc(fmtDateOnly(p.birthDate)) : 'Não informada'}${p.age != null ? ` · ${p.age} ano(s)` : ''}</dd></div>
         <div><dt>Ativo</dt><dd>${p.active === false || archived ? 'Não' : 'Sim'}</dd></div>
-        <div><dt>Telefone</dt><dd>${esc(p.phone || 'Não informado')}</dd></div>
+        <div><dt>Telefone</dt><dd>${esc(fmtPhone(p.phone) || 'Não informado')}</dd></div>
         <div><dt>E-mail</dt><dd>${esc(p.email || 'Não informado')}</dd></div>
         <div class="span-2"><dt>Endereço</dt><dd>${esc(p.address || 'Não informado')}</dd></div>
         <div><dt>Próxima consulta</dt><dd>${esc(next)}</dd></div>
@@ -3236,7 +3250,7 @@ function manualPatientCardHtml(p) {
       <div class="row-actions">
         ${archived || (manualState.permissions && !manualState.permissions.canSchedule) ? '' : `<button type="button" class="btn primary" data-manual-action="schedule" data-id="${esc(p.id)}">Agendar</button>`}
         ${!manualState.permissions || manualState.permissions.canEdit ? `<button type="button" class="btn" data-manual-action="edit" data-id="${esc(p.id)}">Editar</button>` : ''}
-        ${hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" onclick="openPatientFiles('${esc(p.id)}', ${JSON.stringify(p.name || 'Paciente').replace(/"/g, '&quot;')})">Arquivos</button>` : ''}
+        ${hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" data-patient-files="${esc(p.id)}" data-patient-name="${esc(p.name || 'Paciente')}">Arquivos</button>` : ''}
         ${manualState.permissions && !manualState.permissions.canEdit ? '' : archived ? `<button type="button" class="btn" data-manual-action="unarchive" data-id="${esc(p.id)}">Desarquivar</button>`
           : (p.hasLogin || p.linked) ? '' : `<button type="button" class="btn danger-outline" data-manual-action="archive" data-id="${esc(p.id)}">Arquivar</button>`}
       </div>
@@ -4227,6 +4241,34 @@ document.addEventListener('click', async (e) => {
     }
   }
 
+  if (action === 'backup-json' || action === 'backup-csv') {
+    const password = await promptModal({ title: 'Baixar backup', label: 'Confirme sua senha atual. O arquivo é confidencial.', required: true, inputType: 'password', confirmLabel: 'Baixar' });
+    if (!password) return;
+    setBusy(true, 'Baixando…');
+    try {
+      const isJson = action === 'backup-json';
+      const response = await fetch(isJson ? '/api/admin/backup.json' : '/api/admin/backup.csv', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Não foi possível baixar o backup agora.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `psi-social-backup-${new Date().toISOString().slice(0, 10)}.${isJson ? 'json' : 'csv'}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('Backup baixado. Guarde em local seguro.');
+    } catch (err) { toast(err.message); }
+    setBusy(false);
+    return;
+  }
+
   if (action === 'all-clients-backup') {
     const resultEl = document.getElementById('allClientsResult');
     setBusy(true, 'Baixando…');
@@ -4398,7 +4440,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
     ['logout', 'Sair', '↩', { nav: 'logout' }]);
   app.innerHTML = `<div class="ux-shell ux-admin admin-shell">
     ${uxSideNav({ label: 'Áreas do painel', items: navItems,
-      foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168<br>Administração não vê anotações clínicas.` })}
+      foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186<br>Administração não vê anotações clínicas.` })}
     <div class="ux-main">
       <div class="ux-page-head ux-admin-head">
         <div><p class="eyebrow">PSI Social · ${isAdmin ? 'administrador' : 'equipe'} · ${esc(roleLabelUi())}</p>
@@ -4786,7 +4828,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
   const payments = detail ? (detail.payments || []) : [];
   const perms = detail?.permissions || {};
   const archived = Boolean(c.archived || d.archived);
-  const line = [c.cpfMasked ? `CPF ${c.cpfMasked}` : 'CPF não informado', c.phone || 'Sem telefone', c.email || 'Sem e-mail'].join(' · ');
+  const line = [c.cpfMasked ? `CPF ${c.cpfMasked}` : 'CPF não informado', fmtPhone(c.phone) || 'Sem telefone', c.email || 'Sem e-mail'].join(' · ');
   const next = c.nextAppointmentAt ? fmtDate(c.nextAppointmentAt) : 'Sem próxima consulta';
   const canEditAdmin = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const editForm = expanded && adminState.clientEditOpen && canEditAdmin ? `
@@ -4833,7 +4875,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
         <div><dt>CPF</dt><dd>${esc(d.cpf || d.cpfMasked || 'Não informado')}</dd></div>
         <div><dt>Data de nascimento</dt><dd>${d.birthDate ? esc(fmtDateOnly(d.birthDate)) : 'Não informada'}${d.age != null ? ` · ${d.age} ano(s)` : ''}</dd></div>
         <div><dt>Ativo</dt><dd>${archived || d.active === false ? 'Não' : 'Sim'}</dd></div>
-        <div><dt>Telefone</dt><dd>${esc(d.phone || 'Não informado')}</dd></div>
+        <div><dt>Telefone</dt><dd>${esc(fmtPhone(d.phone) || 'Não informado')}</dd></div>
         <div><dt>E-mail</dt><dd>${esc(d.email || 'Não informado')}</dd></div>
         <div class="span-2"><dt>Endereço</dt><dd>${esc(d.address || 'Não informado')}</dd></div>
         <div><dt>Próxima consulta</dt><dd>${esc(next)}</dd></div>
@@ -4843,7 +4885,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       <p class="muted small">${d.stats ? `Estatísticas: ${d.stats.total ?? d.stats.totalAppointments ?? 0} consulta(s) · ${d.stats.completed} realizada(s) · ${d.stats.noShows} falta(s) · ${d.stats.cancelled} cancelada(s) · ${d.stats.upcoming} futura(s) · ${money(d.stats.totalPaid)} pago · ${money(d.stats.pending ?? d.stats.pendingAmount ?? 0)} pendente${d.stats.lastAppointmentAt ? ` · última em ${fmtDate(d.stats.lastAppointmentAt)}` : ''}` : `${c.appointmentsCount || 0} consulta(s) · ${c.upcomingCount || 0} futura(s) · ${money(c.totalPaid || 0)} pago`} · ${c.creditsRemaining || 0} crédito(s) de plano</p>
       ${(d.adminNotes || d.notesAdmin) ? `<p class="manual-notes"><span class="muted small">Observações administrativas</span><br>${esc(d.adminNotes || d.notesAdmin)}</p>` : ''}
       <div class="row-actions">
-        ${hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" onclick="openPatientFiles('${esc(c.id)}', ${JSON.stringify(c.name).replace(/"/g, '&quot;')})">Arquivos</button>` : ''}
+        ${hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" data-patient-files="${esc(c.id)}" data-patient-name="${esc(c.name || 'Paciente')}">Arquivos</button>` : ''}
         ${!psych ? `<button type="button" class="btn" onclick="adminTab('appointments')">Ver em Agendamentos</button>` : ''}
       </div>
       ${editForm}
@@ -5096,7 +5138,7 @@ function staffFormHtml(member = null) {
       ${stepHead(3,'Acesso','Como a pessoa entra no sistema. Dados de psicóloga/o só aparecem para esse perfil.')}
       <div id="psychFields" class="span-2" ${isPsych ? '' : 'hidden'}>
         <div class="form-grid">
-          <label>CRP obrigatório<input name="crp" value="${esc(member?.crp || '')}" placeholder="CRP 04/87168"></label>
+          <label>CRP obrigatório<input name="crp" value="${esc(member?.crp || '')}" placeholder="CRP 04/87186"></label>
           ${actorIsAdmin ? `<label>Repasse opcional (%)<input name="revenueSharePercent" type="number" min="0" max="100" step="0.1" value="${member?.revenueSharePercent ?? ''}" placeholder="Ex.: 50"></label>` : ''}
           <label class="span-2">Bio curta opcional<textarea name="bio" maxlength="600" placeholder="Somente informações reais confirmadas pela profissional.">${esc(member?.bio || '')}</textarea></label>
           <fieldset class="span-2"><legend>Atendimentos</legend><div class="check-grid">
@@ -5196,11 +5238,11 @@ async function adminTeam(data) {
     const actions = canManageStaff ? `<div class="row-actions staff-actions">
       ${(!isAdmin && (hasRoleUi('administrador_geral', u) || u.id === me.id)) ? '<span class="muted small">Sem permissão neste cadastro</span>' : `
       <button class="btn" onclick="editStaff('${u.id}')">Ficha / editar</button>
-      <button class="btn" onclick="openEmployeeFiles('${u.id}', ${JSON.stringify(u.name).replace(/"/g,'&quot;')})">Arquivos</button>
+      <button class="btn" data-employee-files="${esc(u.id)}" data-employee-name="${esc(u.name || 'Funcionário')}">Arquivos</button>
       ${u.status !== 'inactive' ? `<button class="btn primary" onclick="regenerateInvite('${u.id}')">${u.hasPassword ? 'Enviar link de nova senha' : 'Reenviar link por e-mail'}</button>` : ''}
       ${isAdmin ? `<button class="btn" onclick="resetStaffPassword('${u.id}')">Senha manual</button>` : ''}
       ${u.id !== me.id ? `<button class="btn ${u.status === 'inactive' ? '' : 'danger-outline'}" onclick="toggleStaffStatus('${u.id}', '${u.status === 'inactive' ? 'active' : 'inactive'}')">${u.status === 'inactive' ? 'Reativar' : 'Desativar'}</button>
-      ${isAdmin ? `<button class="btn danger" onclick="openDeleteStaff('${u.id}', ${JSON.stringify(u.name).replace(/"/g,'&quot;')})">Excluir definitivo</button>` : ''}` : '<span class="muted small">Sua conta</span>'}`}
+      ${isAdmin ? `<button class="btn danger" data-delete-staff="${esc(u.id)}" data-staff-name="${esc(u.name || 'Funcionário')}">Excluir definitivo</button>` : ''}` : '<span class="muted small">Sua conta</span>'}`}
     </div>` : '<span class="muted">Somente leitura</span>';
     return `<article class="staff-card">
     <div class="staff-card-head">
@@ -5271,7 +5313,7 @@ async function adminMarketing() {
   if (adminState.marketingStatus) params.set('status', adminState.marketingStatus);
   const m = await api(`/api/admin/marketing?${params}`);
   const ideas = m.ideas;
-  return `<section aria-label="Marketing"><p class="muted small">Antes de publicar: identificar Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168; sem preço como chamariz, promoção ou promessa de resultado.</p>
+  return `<section aria-label="Marketing"><p class="muted small">Antes de publicar: identificar Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186; sem preço como chamariz, promoção ou promessa de resultado.</p>
   ${adminState.marketingFormOpen ? `<section class="card form-panel" id="ideaFormCard"><div class="section-head"><h3>Nova ideia</h3><button type="button" class="btn" onclick="toggleMarketingForm(false)">Fechar</button></div><form id="ideaForm" class="form-grid">
     <label>Título<input name="title" required></label>
     <label>Formato<select name="format"><option>Post</option><option>Carrossel</option><option>Reel</option><option>Stories</option><option>Google Ads</option><option>WhatsApp</option></select></label>
@@ -5356,7 +5398,7 @@ async function adminSettings(data) {
       <p class="small" id="emailTestResult" role="status"></p>
     </section>
     <section class="card" id="cfg-regras"><h3>Regras vigentes</h3>
-      <p><strong>Quem atende:</strong> Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
+      <p><strong>Quem atende:</strong> Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.</p>
       <p><strong>Atendimentos:</strong> terapia, ansiedade, depressão e infantil. Somente online, sem terapia de casal.</p>
       <p><strong>Valores:</strong> primeira ${money(out.prices.first)}; demais ${money(out.prices.follow)} (${money(out.prices.deposit)} + ${money(out.prices.deposit)}).</p>
       <p><strong>Planos:</strong> ${out.plans.map(p => `${esc(p.name)} ${p.credits}/${money(p.price)}`).join(' · ')}.</p>
@@ -5373,30 +5415,10 @@ async function adminSettings(data) {
     <section class="card admin-tool-card"><h3>Backup / exportação</h3>
       <p class="muted small">Baixe uma cópia dos dados do sistema para guarda administrativa. O arquivo é confidencial: guarde em local seguro e não compartilhe. Faça backup antes de limpezas ou mudanças grandes.</p>
       <div class="form-actions backup-actions">
-        <a class="btn primary" href="/api/admin/backup.json" download>Baixar backup JSON</a>
-        <a class="btn" href="/api/admin/backup.csv" download>Exportar CSV</a>
+        <button type="button" class="btn primary" data-admin-action="backup-json">Baixar backup JSON</button>
+        <button type="button" class="btn" data-admin-action="backup-csv">Exportar CSV</button>
       </div>
       <p class="muted small">Se o download der erro, o recurso pode ainda não estar ativado neste ambiente — nenhum dado é alterado ao tentar baixar.</p>
-    </section>
-    <section class="card admin-tool-card danger-box"><h3>Apagar todos os clientes atuais (testes)</h3>
-      <p class="muted small">Remove <strong>todos os clientes atuais</strong> (site e manual) com consultas, pagamentos, planos, créditos, notificações e arquivos vinculados. Equipe (Bruna/admin), configurações, marketing e despesas não vinculadas são preservados. Use somente porque os clientes atuais são testes.</p>
-      <ol class="muted small">
-        <li>Baixe o backup JSON.</li>
-        <li>Veja a prévia com as contagens.</li>
-        <li>Digite <strong>APAGAR CLIENTES</strong> e execute.</li>
-      </ol>
-      <div class="form-actions">
-        <button type="button" class="btn" data-admin-action="all-clients-backup">1. Baixar backup JSON</button>
-        <button type="button" class="btn" data-admin-action="all-clients-preview">2. Ver prévia</button>
-      </div>
-      <div class="tool-result" id="allClientsResult" aria-live="polite"></div>
-      <label id="allClientsConfirmWrap" hidden>Confirmação — digite APAGAR CLIENTES
-        <input id="allClientsConfirm" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="APAGAR CLIENTES">
-      </label>
-      <div class="form-actions">
-        <button type="button" class="btn danger" id="allClientsExecute" data-admin-action="all-clients-cleanup" disabled>3. Apagar todos os clientes</button>
-      </div>
-      <p class="muted small">O botão só libera depois do backup, da prévia e da confirmação digitada. A exclusão é definitiva e fica auditada sem dados pessoais.</p>
     </section>
     <section class="card admin-tool-card danger-box"><h3>Limpeza de dados de teste</h3>
       <p class="muted small">Remove somente dados marcados como teste e não pagos. Pagamentos de teste já pagos ficam preservados no histórico financeiro, separados da receita. Primeiro baixe o backup, veja a prévia, confira os números e só então confirme digitando <strong>LIMPAR TESTES</strong>.</p>
@@ -5591,7 +5613,7 @@ function bindAdminForms() {
       }
       if (step === 3) {
         if (checked('roles').includes('psicologo')) {
-          if (!/^\d{2}\/\d{4,6}$/.test(val('crp').replace(/^CRP\s*/i,''))) return failStep('Perfil psicóloga/o exige CRP válido, ex.: CRP 04/87168.', '[name="crp"]');
+          if (!/^\d{2}\/\d{4,6}$/.test(val('crp').replace(/^CRP\s*/i,''))) return failStep('Perfil psicóloga/o exige CRP válido, ex.: CRP 04/87186.', '[name="crp"]');
           if (!checked('specialties').length) return failStep('Marque pelo menos um atendimento.', 'input[name="specialties"]');
           if (!checked('days').length || !checked('hours').length) return failStep('Marque dias e horários de disponibilidade.', 'input[name="days"]');
         }
@@ -5684,7 +5706,7 @@ function showManualStaffResult(out, initialPassword) {
     <p><strong>${esc(out.staff.name)}</strong> · ${esc(out.staff.email)} · ${esc(out.staff.roleLabel || '')}</p>
     <p>Senha inicial definida por você:</p><p class="invite-code">${esc(initialPassword)}</p>
     <p class="muted">${esc(out.message || '')} Copie agora se precisar repassar; ela não será mostrada novamente.</p>
-    <p><button class="btn" onclick="copyTextValue(${JSON.stringify(initialPassword).replace(/"/g,'&quot;')})">Copiar senha inicial</button></p></section>`;
+    <p><button class="btn" data-copy-value="${esc(initialPassword)}">Copiar senha inicial</button></p></section>`;
   
 }
 window.copyTextValue = async (value) => { try { await navigator.clipboard.writeText(value); toast('Copiado.'); } catch (_) { toast('Copie o valor exibido na tela.'); } };
@@ -5743,7 +5765,7 @@ window.openDeleteStaff = (id, name) => {
     <label>Para confirmar, digite o nome completo<input id="deleteStaffConfirmName" autocomplete="off" placeholder="${esc(name)}"></label>
     <p class="error" id="deleteStaffError" role="alert"></p>
     <div class="form-actions">
-      <button class="btn danger" onclick="confirmDeleteStaff('${id}', ${JSON.stringify(name).replace(/"/g,'&quot;')})">Excluir definitivamente</button>
+      <button class="btn danger" data-confirm-delete-staff="${esc(id)}" data-staff-name="${esc(name || 'Funcionário')}">Excluir definitivamente</button>
       <button class="btn" onclick="document.getElementById('deleteStaffBox').innerHTML=''">Cancelar</button>
     </div></section>`;
   setTimeout(() => document.getElementById('deleteStaffConfirmName')?.focus(), 250);
@@ -6084,14 +6106,25 @@ window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing'
   } catch (err) {
     app.innerHTML = `<section class="card auth-card" role="alert"><h1>Não foi possível carregar agora</h1>
       <p class="muted">${esc(err.message || 'Tente novamente em instantes.')}</p>
-      <p class="muted small">Quem atende: Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168. Em emergência, ligue CVV 188.</p>
+      <p class="muted small">Quem atende: Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186. Em emergência, ligue CVV 188.</p>
       <button type="button" class="btn primary btn-block" onclick="location.reload()">Tentar novamente</button></section>`;
     return;
   }
   renderNav();
   appReady = true;
-  const q = new URLSearchParams(location.search).get('pagamento');
-  if (q) toast(q === 'sucesso' ? (me ? 'Pagamento retornou como aprovado. Verifique em Minha área.' : 'Pagamento recebido. Confira seu e-mail para ativar sua conta, definir sua senha e acessar sua consulta.') : 'Retorno do pagamento recebido. Não pague novamente sem conferir seu e-mail ou falar com a clínica.');
+  const returnParams = new URLSearchParams(location.search);
+  const q = returnParams.get('pagamento');
+  if (q) {
+    const pid = returnParams.get('pid'); const rt = returnParams.get('rt');
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (pid && rt) {
+      api('/api/public/payment-return', { method: 'POST', body: JSON.stringify({ paymentId: pid, token: rt }) })
+        .then(out => toast(out.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'))
+        .catch(err => toast(err.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'));
+    } else {
+      toast(q === 'sucesso' ? 'Pagamento retornou como aprovado. Confira seu e-mail; não pague duas vezes.' : 'Retorno do pagamento recebido. Não pague novamente sem conferir seu e-mail ou falar com a clínica.');
+    }
+  }
   const activationToken = new URLSearchParams(location.search).get('ativar');
   const initialView = viewFromHash();
   const panel = panelRouteFromHash();

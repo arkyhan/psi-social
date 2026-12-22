@@ -3922,3 +3922,44 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
  .finance-tabs,.ux-subnav{flex-wrap:wrap;overflow:visible}
  .finance-tabs>*{flex:1 1 30%}
 }
+
+
+/* v61 — QA visual completo (1440/768/390/360) */
+.schedule-modal-card .reschedule-layout{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.client-tabs{justify-content:flex-start!important;padding-inline:.75rem;mask-image:linear-gradient(to right,#000 92%,transparent)}
+label.check{display:flex;align-items:flex-start;gap:.55rem}
+label.check input{flex:0 0 auto;margin-top:.2rem}
+label.check span{min-width:0}
+.plan-card .price{font-size:1.4rem}
+body:has(.guest-booking) .whatsapp-float,body:has(.modal-overlay) .whatsapp-float{display:none!important}
+main{padding-bottom:calc(4.5rem + env(safe-area-inset-bottom,0px))}
+fieldset{padding-top:1.1rem;min-width:0}
+fieldset legend{padding-inline:.35rem}
+#rCalMonth{min-width:8.5rem}
+footer a,.site-footer a{min-height:44px;display:inline-flex;align-items:center}
+.eyebrow{color:#0b5f56}
+@media(prefers-color-scheme:dark){.eyebrow{color:#7fd8c6}}
+@media(max-width:768px){
+  .kpi-grid,.finance-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .kpi,.kpi-card{min-height:auto}
+  .who-band,.who-grid{grid-template-columns:minmax(0,1fr)!important}
+  .settings-grid .card{grid-column:1/-1}
+  .finance-tabs,.settings-tabs{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .finance-tabs::-webkit-scrollbar,.settings-tabs::-webkit-scrollbar{display:none}
+  .finance-tabs>*,.settings-tabs>*{flex:0 0 auto}
+  .schedule-modal-card .booking-panel-head{padding-bottom:.4rem}
+}
+@media(max-width:480px){
+  .kpi-grid,.finance-kpis{gap:.6rem}
+  .hero{padding-top:1rem}
+}
+.schedule-modal-card>.schedule-layout{align-content:start;grid-auto-rows:max-content}
+.schedule-modal-card>.schedule-layout>*{min-height:auto}
+.schedule-modal-card .booking-panel-head{flex-direction:row}
+.schedule-modal-card .booking-panel-head .btn{flex:0 0 auto;width:auto;align-self:flex-start}
+@media(max-width:760px){
+  .schedule-modal-card>.reschedule-footer{flex:0 0 auto;flex-direction:column;align-items:stretch;gap:.55rem}
+  .schedule-modal-card>.reschedule-footer .booking-chosen{flex:0 0 auto}
+  .schedule-modal-card>.reschedule-footer .modal-actions{flex:0 0 auto;width:100%}
+  .schedule-modal-card>.schedule-layout{flex:1 1 auto;min-height:0}
+}
