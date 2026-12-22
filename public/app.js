@@ -204,6 +204,12 @@ function openNodeModal(node, { title = '', drawer = false, wide = false, closeAc
     card.setAttribute('aria-label', title);
   }
   node.classList.add('in-action-modal');
+  // v59: título do modal não duplica o título interno nem o Fechar interno (só X)
+  const innerHead = node.querySelector(':scope > .section-head, :scope > div > .section-head');
+  if (innerHead && title) {
+    innerHead.classList.add('modal-inner-head-dedup');
+    innerHead.querySelectorAll('h2,h3,button').forEach(el => el.classList.add('modal-inner-dup'));
+  }
   card.appendChild(node);
   overlay.appendChild(card);
   overlay._modalPlaceholder = placeholder;
@@ -235,8 +241,6 @@ function modalizeInlineActions() {
       closeAction: () => window.toggleSettingsForm && window.toggleSettingsForm(false) })],
     ['#emailConfigForm', () => ({ title: 'Configurar e-mail automático', wide: true,
       closeAction: () => window.toggleEmailForm && window.toggleEmailForm(false) })],
-    ['#changePasswordForm', n => (modalCancelButton(n) ? { title: 'Trocar senha',
-      closeAction: () => modalCancelButton(n)?.click() } : null)],
     ['#waitlistFormBox:not([hidden])', n => ({ title: 'Adicionar à lista de espera', wide: true,
       closeAction: () => { window.toggleWaitlistForm && window.toggleWaitlistForm(false); restoreModalNode(n); } })],
     ['#rhNotificationFormBox:not([hidden])', n => ({ title: 'Enviar notificação do RH', wide: true,
@@ -669,7 +673,7 @@ function bookingChoiceHtml(selected = null, credits = 0) {
       <span class="booking-choice-cta">Ver planos →</span>
     </button>
   </div>
-  <p class="muted small">Atendimento com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · sessão online de 50 minutos. Valores conferidos antes de qualquer pagamento.</p>`;
+  <p class="muted small">Valores conferidos antes de qualquer pagamento.</p>`;
 }
 function planCardsHtml() {
   return `<div class="grid plan-grid">${pub.plans.map(pl => `<article class="card plan-card"><h3>${pl.name}</h3><p class="price">${money(pl.price)}</p><p class="muted">${pl.credits} consultas<br>Validade de ${pl.validityLabel}</p><button class="btn primary btn-block" onclick="buyPlan('${pl.id}')">Contratar</button></article>`).join('')}</div>
@@ -690,7 +694,6 @@ const views = {
           <button class="btn primary btn-lg" data-nav="booking">Quero agendar agora</button>
           <button class="btn btn-lg" data-nav="services">Ver atendimentos</button>
         </div>
-        <p class="hero-who">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168</p>
       </div>
       <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
         <figure class="hero-photo">
@@ -717,7 +720,7 @@ const views = {
           <button class="btn" data-nav="booking" data-booking-mode="planos">Ver planos de créditos</button>
         </article>
       </div>
-      <p class="muted small">Atendimento com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Valores conferidos antes de qualquer pagamento.</p>
+      <p class="muted small">Valores conferidos antes de qualquer pagamento.</p>
     </section>
 
     ${testProductCardHtml()}
@@ -5180,11 +5183,11 @@ async function adminMarketing() {
   <div class="toolbar card"><label>Buscar ideia<input id="marketingQ" value="${esc(adminState.marketingQ)}" placeholder="Título, formato ou tema"></label>
   <label>Status<select id="marketingStatusFilter"><option value="">Todos</option>${['ideia','roteiro pronto','gravado','publicado'].map(s=>`<option ${s===adminState.marketingStatus?'selected':''}>${s}</option>`).join('')}</select></label>
   <button class="btn primary" onclick="applyMarketingFilters()">Filtrar</button></div>
-  <div class="grid ux-marketing-grid">${ideas.map(i => `<article class="card"><span class="tag">${esc(i.format)} · ${esc(i.theme)}</span>
-    <h3>${i.favorite ? '★ ' : ''}${esc(i.title)}</h3><p class="muted">${esc(i.script)}</p>
-    ${i.caption ? `<p class="small"><strong>Legenda modelo:</strong> ${esc(i.caption)}</p>` : ''}
-    <label>Status<select onchange="marketingStatus('${i.id}', this.value)">${['ideia','roteiro pronto','gravado','publicado'].map(s => `<option ${s === i.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
-    <p><button class="btn" onclick="marketingFav('${i.id}', ${!i.favorite})">${i.favorite ? 'Desfavoritar' : 'Favoritar'}</button></p>
+  <div class="grid ux-marketing-grid">${ideas.map(i => `<article class="card marketing-card"><div class="marketing-card-top"><span class="tag">${esc(i.format)}${i.theme ? ' · ' + esc(i.theme) : ''}</span>${i.favorite ? '<span class="marketing-star" aria-label="Favorita">★</span>' : ''}</div>
+    <h3>${esc(i.title)}</h3><p class="muted marketing-script">${esc(i.script)}</p>
+    ${i.caption ? `<details class="marketing-caption"><summary>Ver legenda modelo</summary><p class="small">${esc(i.caption)}</p></details>` : ''}
+    <div class="marketing-card-actions"><label>Status<select onchange="marketingStatus('${i.id}', this.value)">${['ideia','roteiro pronto','gravado','publicado'].map(s => `<option ${s === i.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+    <button class="btn" onclick="marketingFav('${i.id}', ${!i.favorite})">${i.favorite ? 'Desfavoritar' : 'Favoritar'}</button></div>
   </article>`).join('') || emptyState('Nenhuma ideia encontrada', 'Ajuste os filtros ou cadastre uma nova ideia.')}</div>
   ${paginationHtml(m.pagination, 'adminPage', 'marketing', 'ideias')}
 `;
@@ -5201,14 +5204,14 @@ async function adminSettings(data) {
     ${td('Tipo', esc(m.type))}${td('Status', badge(statusLabel(m.status), m.status))}
     ${td('Detalhe', m.error ? esc(m.error) : (m.sentAt ? 'Enviado em ' + fmtDate(m.sentAt) : '—'))}
   </tr>`);
-  return `<section class="ux-section"><h2>Configurações</h2>
+  return `<section class="ux-section settings-section">
   <nav class="ux-subnav" aria-label="Grupos de configurações">
     <a href="#cfg-clinica">Clínica</a><a href="#cfg-email">E-mail automático</a><a href="#cfg-regras">Regras vigentes</a>
     <a href="#cfg-perfis">Perfis e permissões</a><a href="#cfg-ferramentas">Ferramentas</a><a href="#cfg-fila">Fila de e-mails</a>
   </nav>
   <h3 class="ux-group-title" id="cfg-clinica">Clínica e e-mail</h3>
   <div id="cfg-perfis">${roleMatrixHtml(out.roleMatrix || data.roleMatrix)}</div>
-  <div class="grid two-cols">
+  <div class="grid settings-grid">
     <section class="card"><div class="section-head"><div><h3>Operação da clínica</h3>
       <p class="muted small">Novos agendamentos: <strong>${s.acceptNewBookings !== false ? 'aceitando' : 'pausados'}</strong> · Suporte: ${esc(s.supportEmail || 'administrativopsisocial@gmail.com')}</p></div>
       ${adminState.settingsFormOpen ? '' : '<button type="button" class="btn primary" onclick="toggleSettingsForm(true)">Editar operação</button>'}</div>
@@ -5349,7 +5352,7 @@ window.sendEmailTest = async (refresh = true) => {
 };
 function adminAudit(data) {
   const list = data.auditLog || []; // busca/paginação no servidor
-  const rows = list.map(a => `<tr>${td('Quando', fmtDate(a.createdAt))}${td('Quem', esc(String(a.actorRole || 'Sistema').split('+').map(r => ROLE_LABELS_UI[r] || r).join(' + ')))}${td('Ação', esc(a.action))}${td('Detalhe', esc(a.detail || '—'))}</tr>`);
+  const rows = list.map(a => `<tr>${td('Quando', fmtDate(a.createdAt))}${td('Quem', esc(String(a.actorRole || 'Sistema').split('+').map(r => ROLE_LABELS_UI[r] || r).join(' + ')))}${td('Ação', esc(String(a.action || '').replace(/_/g, ' ')))}${td('Detalhe', esc(a.detail || '—'))}</tr>`);
   return `<section aria-label="Auditoria">
   <div class="toolbar card compact-toolbar"><label class="toolbar-search">Buscar<input id="auditQ" type="search" value="${esc(adminState.auditQ)}" placeholder="Ação ou detalhe" onkeydown="if(event.key==='Enter')applyAuditFilter()"></label>
   <button class="btn primary" type="button" onclick="applyAuditFilter()">Buscar</button></div>
