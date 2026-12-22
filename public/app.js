@@ -329,7 +329,7 @@ async function api(path, options = {}) {
     throw err;
   } finally { clearTimeout(timeout); }
 }
-const VIEW_TITLES = { home: 'PSI Social | Psicologia online', services: 'Atendimentos | PSI Social', plans: 'Contratação | PSI Social', terms: 'Termos e privacidade | PSI Social', login: 'Entrar | PSI Social', forgot: 'Esqueci minha senha | PSI Social', register: 'Criar conta | PSI Social', dashboard: 'Painel da equipe | PSI Social', clientArea: 'Minha área | PSI Social', clientProfile: 'Minha conta | PSI Social', profile: 'Minha conta | PSI Social', activate: 'Ativar conta | PSI Social', booking: 'Agendar sem cadastro | PSI Social' };
+const VIEW_TITLES = { home: 'PSI Social | Psicologia online', services: 'Atendimentos | PSI Social', plans: 'Contratação | PSI Social', terms: 'Termos e privacidade | PSI Social', login: 'Entrar | PSI Social', forgot: 'Esqueci minha senha | PSI Social', register: 'Criar conta | PSI Social', dashboard: 'Painel da equipe | PSI Social', clientArea: 'Minha área | PSI Social', clientProfile: 'Minha conta | PSI Social', profile: 'Minha conta | PSI Social', activate: 'Ativar conta | PSI Social', booking: 'Agendar consulta | PSI Social' };
 function setViewTitle(view) { if (VIEW_TITLES[view]) document.title = VIEW_TITLES[view]; }
 /* Links diretos compartilháveis das páginas públicas (hash, sem recarregar):
    #inicio, #atendimentos, #contratacao, #termos, #entrar, #criar-conta,
@@ -596,7 +596,7 @@ const views = {
         <h1>Cuidado psicológico, com calma e sigilo.</h1>
         <p class="lead">Sessões online de 50 minutos, em dias úteis. Você escolhe o atendimento, a data e o horário — sem sair de casa.</p>
         <div class="hero-actions">
-          <button class="btn primary btn-lg" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar sem cadastro'}</button>
+          <button class="btn primary btn-lg" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar agora'}</button>
           <button class="btn btn-lg" data-nav="services">Ver atendimentos</button>
         </div>
         <p class="hero-who">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168</p>
@@ -614,7 +614,7 @@ const views = {
         <article class="card entry-choice">
           <h3>Consulta avulsa</h3>
           <p class="muted">Marque uma consulta sem contratar plano. Primeira consulta: <strong>${money(pub.prices.first)}</strong>. Demais consultas: <strong>${money(pub.prices.follow)}</strong> cada (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes da sessão).</p>
-          <button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar sem cadastro'}</button>
+          <button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar agora'}</button>
         </article>
         <article class="card entry-choice">
           <h3>Plano de créditos <span class="muted small">(opcional)</span></h3>
@@ -655,7 +655,7 @@ const views = {
         <h2>Bruna Rafaela Vieira Rocha</h2>
         <p class="muted">Psicóloga · CRP 04/87168 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
       </div>
-      <button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar sem cadastro'}</button>
+      <button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta' : 'Quero agendar agora'}</button>
     </section>
 
     <section class="section-clean">
@@ -684,7 +684,7 @@ const views = {
     <p class="lead">Você pode marcar uma consulta avulsa ou, se preferir, contratar um plano de créditos. Plano não é obrigatório e não tem mensalidade.</p></div>
     <section class="card price-row">
       <div><h2>Consulta avulsa</h2>
-      <p class="muted">Primeira consulta: pagamento integral para confirmar. Demais consultas: ${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes da sessão.</p><button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta avulsa' : 'Quero agendar sem cadastro'}</button></div>
+      <p class="muted">Primeira consulta: pagamento integral para confirmar. Demais consultas: ${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes da sessão.</p><button class="btn primary" data-nav="${me ? 'dashboard' : 'booking'}">${me ? 'Marcar consulta avulsa' : 'Quero agendar agora'}</button></div>
       <div class="price-box"><span>Primeira</span><strong>${money(pub.prices.first)}</strong><span>Demais</span><strong>${money(pub.prices.follow)}</strong><small>${money(pub.prices.deposit)} + ${money(pub.prices.deposit)}</small></div>
     </section>
     <section class="section-clean"><h2>Planos de créditos <span class="muted small">(opcional)</span></h2><p class="muted">Os créditos são liberados após a confirmação do pagamento e usados ao agendar. Ao tocar em Contratar, você revisa o resumo antes de qualquer pedido ser criado.</p>
@@ -825,7 +825,7 @@ function bindServiceShortcuts() {
 }
 
 /* ---------- Agendamento sem cadastro (fluxo exato) ----------
-   Quero agendar sem cadastro -> tipo de sessão -> dia -> hora ->
+   Quero agendar agora -> tipo de sessão -> dia -> hora ->
    Finalizar abre modal de cadastro rápido na mesma tela ->
    pré-pagamento -> Continuar pagamento cria conta pendente,
    agendamento com trava de 2h e checkout Mercado Pago.
@@ -878,9 +878,9 @@ async function guestBooking() {
   const bookingWindow = pub.bookingWindow || { minDate: new Date().toISOString().slice(0, 10), maxDate: '9999-12-31' };
   if (!guestBookingState.month) guestBookingState.month = bookingWindow.minDate.slice(0, 7);
   if (!guestBookingState.date || guestBookingState.date < bookingWindow.minDate) guestBookingState.date = bookingWindow.minDate;
-  app.innerHTML = `<section class="guest-booking" aria-label="Agendar sem cadastro">
+  app.innerHTML = `<section class="guest-booking" aria-label="Agendar consulta">
     <div class="page-head guest-booking-head">
-      <p class="eyebrow">Agendar sem cadastro</p>
+      <p class="eyebrow">Agendar consulta</p>
       <h1>Escolha tipo, dia e hora</h1>
       <p class="lead">Sem criar senha agora. Só no final pedimos nome, CPF, e-mail e telefone, na mesma tela.</p>
       <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
