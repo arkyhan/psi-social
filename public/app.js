@@ -131,6 +131,22 @@ function enhanceModal(overlay) {
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeModal(overlay); });
   return overlay;
 }
+/* Altura visível real (teclado do celular encolhe a área no iOS/Android):
+   modais de cadastro/pagamento usam --vvh/--vvt para a ação principal
+   continuar acima do teclado. */
+function syncViewportVars() {
+  const vv = window.visualViewport;
+  const root = document.documentElement.style;
+  root.setProperty('--vvh', `${Math.round(vv ? vv.height : window.innerHeight)}px`);
+  root.setProperty('--vvt', `${Math.round(vv ? vv.offsetTop : 0)}px`);
+}
+syncViewportVars();
+window.addEventListener('resize', syncViewportVars);
+window.addEventListener('orientationchange', syncViewportVars);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncViewportVars);
+  window.visualViewport.addEventListener('scroll', syncViewportVars);
+}
 function mountModal(overlay) {
   if (!modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
   enhanceModal(overlay);
@@ -1047,15 +1063,15 @@ function openGuestQuickRegisterModal() {
   overlay.className = 'modal-overlay action-modal-overlay guest-register-overlay';
   overlay.innerHTML = `<div class="modal-card action-modal-card guest-register-card" role="dialog" aria-modal="true" aria-labelledby="guestRegisterTitle">
     <div class="action-modal-head">
-      <div><p class="eyebrow">Cadastro rápido</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
+      <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
     </div>
-    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)}</strong> · ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}<br><span>Com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168. Sem senha agora: após o pagamento, você recebe e-mail para definir sua senha e acessar a consulta.</span></p>
+    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
-        <label>Nome completo<input name="name" required autocomplete="name" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
-        <label>CPF<input name="cpf" required inputmode="numeric" autocomplete="off" value="${esc(maskCpfClient(guestBookingState.cpf))}" placeholder="000.000.000-00"><span class="muted small">Usado para vincular sua conta ao agendamento sem duplicidade.</span></label>
-        <label>E-mail<input name="email" type="email" required inputmode="email" autocomplete="email" value="${esc(guestBookingState.email)}" placeholder="voce@exemplo.com"><span class="muted small">Confirmação, link da sessão e ativação da conta chegam aqui.</span></label>
-        <label>Telefone/WhatsApp<input name="phone" type="tel" required inputmode="tel" autocomplete="tel" value="${esc(maskPhoneClient(guestBookingState.phone))}" placeholder="(00) 00000-0000"></label>
+        <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
+        <label>CPF<input name="cpf" required inputmode="numeric" autocomplete="off" enterkeyhint="next" value="${esc(maskCpfClient(guestBookingState.cpf))}" placeholder="000.000.000-00"></label>
+        <label>E-mail <span class="guest-label-hint">(confirmação e link da sessão chegam aqui)</span><input name="email" type="email" required inputmode="email" autocomplete="email" enterkeyhint="next" value="${esc(guestBookingState.email)}" placeholder="voce@exemplo.com"></label>
+        <label>Telefone/WhatsApp<input name="phone" type="tel" required inputmode="tel" autocomplete="tel" enterkeyhint="done" value="${esc(maskPhoneClient(guestBookingState.phone))}" placeholder="(00) 00000-0000"></label>
         <label class="small check guest-terms"><input name="termsAccepted" type="checkbox" ${guestBookingState.termsAccepted ? 'checked' : ''}> Li e aceito os <button type="button" class="link-btn" data-guest-terms>Termos e a política de privacidade</button>.</label>
         <p class="error" id="guestQuickError" role="alert"></p>
         <div id="guestQuickActions"></div>
@@ -1121,8 +1137,16 @@ function openGuestQuickRegisterModal() {
       submitBtn.textContent = 'Ir para o pagamento';
     }
   });
+  form.addEventListener('focusin', (e) => {
+    const field = e.target.closest('label') || e.target;
+    setTimeout(() => field.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 250);
+  });
   mountModal(overlay);
-  setTimeout(() => form.elements.name.focus({ preventScroll: true }), 50);
+  // No celular não foca de cara: o teclado cobriria metade do cadastro
+  // antes de a pessoa ver todos os campos.
+  if (!window.matchMedia('(pointer: coarse)').matches) {
+    setTimeout(() => form.elements.name.focus({ preventScroll: true }), 50);
+  }
 }
 function showGuestPrepayment(quote) {
   const payload = guestBookingPayload();
@@ -1148,7 +1172,7 @@ function authForm(isRegister) {
   <p class="muted">${isRegister ? 'Crie sua conta para agendar. Leva menos de um minuto.' : panelLogin ? 'Acesso de administrador, psicóloga e funcionários.' : 'Acesse sua área para ver consultas e agendar.'}</p>
   ${panelLogin ? '<p><button type="button" class="link-btn" onclick="backToPublicSite()">← Voltar ao site público</button></p>' : ''}
   <form id="authForm">
-    ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
+    ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
     <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
     <label>Senha<input name="password" type="password" required minlength="8" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 8 caracteres. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
     ${isRegister ? '<label>Código de convite (somente equipe)<input name="inviteCode" autocomplete="off"></label><label class="small check"><input type="checkbox" required style="width:auto"> Li e aceito os Termos e a política de privacidade.</label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
@@ -1332,7 +1356,7 @@ function showPaymentTransition(summary, initPoint, options = {}) {
     <div class="payment-transition-body">
       <p class="eyebrow">PSI Social · Pagamento seguro</p>
       <h2 id="payTransitionTitle">${esc(options.title || 'Confirmar pagamento')}</h2>
-      ${options.preview ? '<p class="payment-preview-note">Nenhum pedido foi criado ainda. Ele só é criado se você tocar em <strong>Continuar pagamento</strong>.</p>' : ''}
+      ${options.preview ? '<p class="payment-preview-note">Nenhum pedido criado ainda — só ao tocar em <strong>Continuar pagamento</strong>.</p>' : ''}
       <div class="payment-summary">
         <p class="payment-summary-title"><strong>${esc(summary?.title || 'Pagamento PSI Social')}</strong></p>
         ${appt ? `<p><span>Atendimento</span><strong>${esc(appt.service || 'Consulta online')}</strong></p>
@@ -1347,7 +1371,7 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         ${appt?.remainingDue > 0 ? `<p><span>Saldo restante depois</span><strong>${money(appt.remainingDue)}</strong></p>` : ''}
       </div>
       ${holdText ? `<p class="payment-hold">${holdText}</p>` : ''}
-      <p class="payment-methods-note"><strong>Mercado Pago seguro</strong> · Pix ou cartão, sem boleto. Parcelamento em até 10x pode ter acréscimo — confira o total final. Após pagar, você volta automaticamente para a PSI Social.</p>
+      <p class="payment-methods-note"><strong>Mercado Pago seguro</strong> · Pix ou cartão, sem boleto. Até 10x pode ter acréscimo — confira o total final.</p>
       <p class="error small payment-transition-error" id="payTransitionError" role="alert"></p>
     </div>
     <div class="modal-actions payment-actions">
