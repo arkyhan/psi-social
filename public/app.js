@@ -4548,39 +4548,105 @@ window.toggleFilterBox = (id, btn) => {
 window.openReceptionSchedule = async () => {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay action-modal-overlay';
-  overlay.innerHTML = `<div class="modal-card action-modal-card" role="dialog" aria-modal="true" aria-label="Novo agendamento">
-    <div class="action-modal-head"><h2>Novo agendamento</h2></div>
-    <p class="muted small">Escolha o cliente. Depois você define psicóloga/o, data, horário, atendimento, valor e pagamento.</p>
-    <label>Buscar cliente<input id="rsQ" type="search" placeholder="Nome, telefone ou e-mail" autocomplete="off"></label>
-    <div id="rsResults" class="simple-list rs-results"><p class="muted small">Carregando clientes…</p></div>
-    <div class="row-actions"><button type="button" class="btn" id="rsNew">+ Cadastrar cliente novo</button>
-    <button type="button" class="btn" id="rsCancel">Cancelar</button></div>
+  overlay.innerHTML = `<div class="modal-card action-modal-card rs-card" role="dialog" aria-modal="true" aria-label="Novo agendamento">
+    <div class="action-modal-head"><h2>Novo agendamento</h2>
+    <p class="muted small">Selecione o paciente. Depois você define psicóloga/o, data, horário, atendimento, valor e pagamento.</p></div>
+    <div class="rs-select-wrap">
+      <span class="rs-select-label" id="rsSelectLabel">Paciente</span>
+      <button type="button" class="rs-select" id="rsSelect" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="rsSelectLabel rsSelectText">
+        <span class="rs-select-text" id="rsSelectText">Selecione o paciente</span>
+        <span class="rs-select-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="rs-dropdown" id="rsDropdown" hidden>
+        <label class="rs-search">Buscar paciente<input id="rsQ" type="search" placeholder="Nome, telefone, e-mail ou CPF" autocomplete="off" enterkeyhint="search"></label>
+        <p class="muted small rs-meta" id="rsMeta" role="status">Digite pelo menos 2 letras ou números para buscar.</p>
+        <div id="rsResults" class="rs-list" role="listbox" aria-label="Pacientes encontrados"></div>
+        <button type="button" class="btn rs-more" id="rsMore" hidden>Carregar mais</button>
+      </div>
+    </div>
+    <div class="row-actions rs-footer"><button type="button" class="btn" id="rsNew">+ Cadastrar cliente novo</button>
+    <button type="button" class="btn primary" id="rsContinue" disabled>Continuar</button></div>
   </div>`;
   mountModal(overlay);
+  const selectBtn = overlay.querySelector('#rsSelect');
+  const selectText = overlay.querySelector('#rsSelectText');
+  const dropdown = overlay.querySelector('#rsDropdown');
+  const input = overlay.querySelector('#rsQ');
   const results = overlay.querySelector('#rsResults');
-  const load = async (q = '') => {
+  const meta = overlay.querySelector('#rsMeta');
+  const moreBtn = overlay.querySelector('#rsMore');
+  const continueBtn = overlay.querySelector('#rsContinue');
+  const byId = new Map();
+  let selected = null;
+  let page = 0, hasNext = false, loading = false, seq = 0, shown = 0, total = 0;
+  const setDropdown = (open) => {
+    dropdown.hidden = !open;
+    selectBtn.setAttribute('aria-expanded', String(open));
+    selectBtn.classList.toggle('is-open', open);
+    if (open) setTimeout(() => { try { input.focus({ preventScroll: true }); } catch (_) {} }, 50);
+  };
+  selectBtn.addEventListener('click', () => setDropdown(dropdown.hidden));
+  const rowHtml = (c) => `<button type="button" class="rs-row" role="option" aria-selected="${selected && String(selected.id) === String(c.id) ? 'true' : 'false'}" data-rs-client="${esc(c.id)}">
+      <span class="rs-row-main"><strong>${esc(c.name)}</strong>
+      <span>${esc([c.phone, c.email].filter(Boolean).join(' · ') || 'Sem contato')}</span></span>
+      <span class="rs-row-check" aria-hidden="true">${selected && String(selected.id) === String(c.id) ? '✓' : ''}</span></button>`;
+  const bindPicks = () => results.querySelectorAll('[data-rs-client]').forEach(btn => {
+    if (btn.dataset.bound) return; btn.dataset.bound = '1';
+    btn.addEventListener('click', () => {
+      selected = byId.get(String(btn.dataset.rsClient)) || null;
+      if (!selected) return;
+      selectText.textContent = selected.name;
+      selectBtn.classList.add('has-value');
+      continueBtn.disabled = false;
+      setDropdown(false);
+      selectBtn.focus();
+    });
+  });
+  const load = async (reset = true) => {
+    const q = input.value.trim();
+    if (q.replace(/\s/g, '').length < 2) {
+      seq++; page = 0; hasNext = false; shown = 0; total = 0; byId.clear();
+      results.innerHTML = '';
+      meta.textContent = 'Digite pelo menos 2 letras ou números para buscar.';
+      moreBtn.hidden = true;
+      return;
+    }
+    if (loading && !reset) return;
+    const mySeq = ++seq;
+    loading = true;
+    moreBtn.disabled = true;
+    if (reset) { page = 0; shown = 0; byId.clear(); results.innerHTML = '<p class="muted small rs-empty">Buscando…</p>'; }
     try {
-      const params = new URLSearchParams({ view: 'clients', clientsLimit: '15', clientsPage: '1' });
-      if (q.trim()) params.set('clientsQ', q.trim());
+      const params = new URLSearchParams({ view: 'clients', clientsLimit: '30', clientsPage: String(page + 1), clientsQ: q, clientsStatus: 'active' });
       const data = await api(`/api/admin/overview?${params}`);
+      if (mySeq !== seq) return;
       const clients = (data.clients || []).filter(c => !c.archived && c.active !== false);
-      results.innerHTML = clients.length ? clients.map(c => `<article class="simple-row">
-        <div class="simple-row-main"><strong>${esc(c.name)}</strong>
-        <span class="muted small">${esc(c.phone || c.email || 'Sem contato')}</span></div>
-        <button type="button" class="btn primary" data-rs-client="${esc(c.id)}">Agendar</button></article>`).join('')
-        : '<p class="muted small">Nenhum cliente encontrado. Cadastre um cliente novo abaixo.</p>';
-      results.querySelectorAll('[data-rs-client]').forEach(btn => btn.addEventListener('click', () => {
-        const c = clients.find(x => String(x.id) === btn.dataset.rsClient);
-        unmountModal(overlay);
-        if (c) openManualScheduleModal(c);
-      }));
-    } catch (e) { results.innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
+      const pg = data.pagination?.clients || {};
+      page = pg.page || page + 1; total = pg.total ?? clients.length; hasNext = Boolean(pg.hasNext);
+      clients.forEach(c => byId.set(String(c.id), c));
+      const html = clients.map(rowHtml).join('');
+      if (reset) results.innerHTML = html || '<p class="muted small rs-empty">Nenhum paciente encontrado. Confira a busca ou cadastre um cliente novo.</p>';
+      else results.insertAdjacentHTML('beforeend', html);
+      shown += clients.length;
+      bindPicks();
+      meta.textContent = total ? `${total} paciente(s) em ordem alfabética · mostrando ${shown}` : 'Nenhum paciente encontrado.';
+      moreBtn.hidden = !hasNext;
+      moreBtn.textContent = hasNext ? `Carregar mais (${shown} de ${total})` : 'Carregar mais';
+    } catch (e) {
+      if (mySeq === seq) { results.innerHTML = `<p class="error small rs-empty">${esc(e.message)}</p>`; moreBtn.hidden = true; }
+    } finally {
+      if (mySeq === seq) { loading = false; moreBtn.disabled = false; }
+    }
   };
   let timer = null;
-  overlay.querySelector('#rsQ').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => load(e.target.value), 300); });
-  overlay.querySelector('#rsCancel').addEventListener('click', () => unmountModal(overlay));
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 300); });
+  moreBtn.addEventListener('click', () => load(false));
+  continueBtn.addEventListener('click', () => {
+    if (!selected) return;
+    unmountModal(overlay);
+    openManualScheduleModal(selected);
+  });
   overlay.querySelector('#rsNew').addEventListener('click', async () => { unmountModal(overlay); await window.adminNewPatient(); });
-  load();
 };
 /* Clientes unificados: site + cadastro manual na mesma lista/ficha.
    Origem é só um selo discreto (Site/Manual). Cadastro manual entra
