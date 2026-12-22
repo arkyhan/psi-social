@@ -3481,3 +3481,45 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .booking-choice{background:var(--surface);color:var(--ink);border-color:var(--line)}
   .booking-choice .booking-choice-cta{color:#2dd4bf}
 }
+/* v53 — grade do dia: data -> Ver horários do dia -> livre/ocupado/indisponível */
+.day-times-bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-top:.9rem;padding:.8rem .9rem;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.day-times-selected{margin:0;font-size:.98rem}
+.day-times-bar .btn{min-height:52px;padding:.7rem 1.2rem;font-weight:700}
+.day-slot-legend{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin:.2rem 0 .7rem;color:var(--muted);font-size:.88rem}
+.day-slot-legend .dot{width:11px;height:11px;border-radius:50%;display:inline-block;margin-left:.5rem}
+.day-slot-legend .dot:first-child{margin-left:0}
+.dot.livre{background:#0f766e}.dot.ocupado{background:#b91c1c}.dot.indisponivel{background:#9ca3af}
+.day-slot-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin:.35rem 0 .9rem}
+.day-slot{display:grid;gap:.15rem;justify-items:center;align-content:center;min-height:64px;padding:.55rem .3rem;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.day-slot strong{font-size:1.05rem;line-height:1.1}
+.day-slot span{font-size:.78rem;font-weight:700;letter-spacing:.02em}
+.day-slot.livre{border-color:#0f766e;background:rgba(15,118,110,.08)}
+.day-slot.livre span{color:#0f766e}
+.day-slot.livre:hover{background:rgba(15,118,110,.16)}
+.day-slot.livre.selected{background:#0f766e;color:#fff;box-shadow:0 0 0 2px rgba(15,118,110,.35)}
+.day-slot.livre.selected span{color:#fff}
+.day-slot.ocupado{background:rgba(185,28,28,.07);border-color:rgba(185,28,28,.35);color:var(--muted);cursor:not-allowed}
+.day-slot.ocupado span{color:#b91c1c}
+.day-slot.ocupado strong{text-decoration:line-through}
+.day-slot.indisponivel{background:rgba(120,130,140,.1);color:var(--muted);cursor:not-allowed;opacity:.75}
+.day-slot:disabled{cursor:not-allowed}
+.day-slot:focus-visible{outline:3px solid #f0c75e;outline-offset:2px}
+.guest-day.no-slots,.calendar-day.no-slots{opacity:.55}
+.guest-day.has-slots,.calendar-day.has-slots{font-weight:700}
+@media(max-width:640px){
+  .day-slot-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+  .day-slot{min-height:60px}
+  .day-times-bar{flex-direction:column;align-items:stretch;text-align:center}
+  .day-times-bar .btn{width:100%}
+}
+@media(prefers-color-scheme:dark){
+  .day-times-bar{background:var(--surface)}
+  .day-slot{background:var(--surface);color:var(--ink)}
+  .day-slot.livre{border-color:#2dd4bf;background:rgba(45,212,191,.1)}
+  .day-slot.livre span{color:#2dd4bf}
+  .day-slot.livre.selected{background:#0f766e;color:#fff}
+  .day-slot.livre.selected span{color:#fff}
+  .day-slot.ocupado{background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.4)}
+  .day-slot.ocupado span{color:#f87171}
+  .dot.livre{background:#2dd4bf}.dot.ocupado{background:#f87171}
+}

@@ -675,21 +675,27 @@ async function availabilityContext(psychologistId = null, excludeAppointmentId =
 function dayAvailability(ctx, dateKey) {
   const parsed = parseDateKey(dateKey);
   if (!parsed) return null;
-  const base = { date: parsed.key, weekday: parsed.weekday, slots: [] };
-  if (parsed.key < ctx.window.minDate) return { ...base, reason: 'past' };
-  if (parsed.key > ctx.window.maxDate) return { ...base, reason: 'beyond_horizon' };
-  if (isClinicClosedDateKey(parsed.key)) return { ...base, reason: 'closed' };
-  if (isHoliday(parsed.month, parsed.day)) return { ...base, reason: 'holiday' };
-  if (!ctx.availability.days.includes(parsed.weekday)) return { ...base, reason: 'weekend' };
+  // Grade completa do dia (ideia do sistema de referência): todos os
+  // horários aparecem como livre, ocupado ou indisponível; só livre marca.
+  // `slots` continua sendo só os livres (contrato antigo preservado).
+  const base = { date: parsed.key, weekday: parsed.weekday, slots: [], schedule: [] };
+  let dayReason = '';
+  if (parsed.key < ctx.window.minDate) dayReason = 'past';
+  else if (parsed.key > ctx.window.maxDate) dayReason = 'beyond_horizon';
+  else if (isClinicClosedDateKey(parsed.key)) dayReason = 'closed';
+  else if (isHoliday(parsed.month, parsed.day)) dayReason = 'holiday';
+  else if (!ctx.availability.days.includes(parsed.weekday)) dayReason = 'weekend';
   const earliest = ctx.now.getTime() + BOOKING_MIN_LEAD_MS;
-  for (const h of ctx.availability.hours) {
+  for (const h of HOURS) {
     const slot = clinicWallTimeToUtc(parsed.year, parsed.month, parsed.day, h, 0);
-    if (slot.getTime() < earliest) continue;
     const start = slot.getTime();
-    const overlaps = (ctx.busy || []).some(x => start < x.end && x.start < start + 50 * 60e3);
-    if (!overlaps) base.slots.push(slot.toISOString());
+    let status = 'livre';
+    if (dayReason || !ctx.availability.hours.includes(h) || start < earliest) status = 'indisponivel';
+    else if ((ctx.busy || []).some(x => start < x.end && x.start < start + 50 * 60e3)) status = 'ocupado';
+    if (status === 'livre') base.slots.push(slot.toISOString());
+    base.schedule.push({ slot: slot.toISOString(), hour: h, status });
   }
-  return { ...base, reason: base.slots.length ? 'ok' : 'full' };
+  return { ...base, reason: dayReason || (base.slots.length ? 'ok' : 'full') };
 }
 function nextAvailableDate(ctx, fromKey) {
   let key = fromKey < ctx.window.minDate ? ctx.window.minDate : fromKey;

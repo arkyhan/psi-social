@@ -1018,12 +1018,15 @@ async function guestBooking() {
       </div>
       <div class="guest-calendar-week" aria-hidden="true"><span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span></div>
       <div class="guest-calendar" id="guestCalendar" aria-label="Calendário"></div>
-      <p class="muted small" id="guestDayStatus" role="status"></p>
+      <div class="day-times-bar">
+        <p class="day-times-selected" id="guestDayStatus" role="status"></p>
+        <button type="button" class="btn primary" id="guestShowTimes">Ver horários do dia</button>
+      </div>
     </section>
-    <section class="card guest-step-card">
-      <h2>3. Hora</h2>
-      <p class="muted small">Horário de Brasília. A pré-marcação segura o horário por 2 horas enquanto o pagamento é concluído.</p>
-      <div class="guest-times" id="guestTimes" aria-label="Horários disponíveis"><p class="muted">Escolha um dia para ver os horários.</p></div>
+    <section class="card guest-step-card" id="guestTimesCard" hidden>
+      <h2 id="guestTimesTitle">3. Hora</h2>
+      <p class="muted small">Horário de Brasília. Só horários <strong>livres</strong> podem ser marcados; ocupados e indisponíveis aparecem desativados. A pré-marcação segura o horário por 2 horas enquanto o pagamento é concluído.</p>
+      <div class="guest-times" id="guestTimes" aria-label="Horários do dia"></div>
     </section>
     <div class="guest-booking-footer">
       <div class="guest-booking-summary" id="guestBookingSummary" role="status"></div>
@@ -1036,6 +1039,17 @@ async function guestBooking() {
   const summaryEl = document.getElementById('guestBookingSummary');
   const finishBtn = document.getElementById('guestFinish');
   const dayStatus = document.getElementById('guestDayStatus');
+  const showTimesBtn = document.getElementById('guestShowTimes');
+  const timesCard = document.getElementById('guestTimesCard');
+  let timesOpen = Boolean(guestBookingState.slot);
+  const longDate = (key) => { const [y, m, d] = key.split('-').map(Number); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })); };
+  const renderDayBar = () => {
+    dayStatus.innerHTML = guestBookingState.date
+      ? `Dia escolhido: <strong>${esc(longDate(guestBookingState.date))}</strong>`
+      : 'Escolha um dia no calendário.';
+    showTimesBtn.disabled = !guestBookingState.date;
+    showTimesBtn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
+  };
   const monthName = (monthKey) => {
     const [y, m] = monthKey.split('-').map(Number);
     return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -1050,29 +1064,42 @@ async function guestBooking() {
     const ready = Boolean(guestBookingState.service && guestBookingState.date && guestBookingState.slot);
     summaryEl.innerHTML = ready
       ? `<strong>${esc(guestBookingState.service)}</strong><span>${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</span>`
-      : '<strong>Escolha tipo, dia e hora</strong><span>Depois toque em Finalizar.</span>';
+      : guestBookingState.date && !timesOpen
+        ? `<strong>${esc(guestBookingState.service)} · ${esc(longDate(guestBookingState.date))}</strong><span>Toque em “Ver horários do dia”.</span>`
+        : '<strong>Escolha tipo, dia e hora</strong><span>Depois toque em Finalizar.</span>';
     finishBtn.disabled = !ready;
   };
   async function renderTimes() {
+    timesCard.hidden = false;
+    document.getElementById('guestTimesTitle').textContent = `3. Horários de ${longDate(guestBookingState.date)}`;
     timesEl.innerHTML = '<p class="muted">Carregando horários…</p>';
     try {
       const out = await api(`/api/availability/day?date=${encodeURIComponent(guestBookingState.date)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
       const slots = out.slots || [];
       if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) guestBookingState.slot = '';
-      if (!slots.length) {
-        timesEl.innerHTML = `<p class="muted">Sem horários neste dia.${out.nextAvailableDate ? ` Próximo dia com horário: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong>.` : ''}</p>`;
-      } else {
-        timesEl.innerHTML = slots.map(slot => `<button type="button" class="guest-time ${guestBookingState.slot === slot ? 'selected' : ''}" data-guest-slot="${esc(slot)}" aria-pressed="${guestBookingState.slot === slot}">${esc(fmtTime(slot))}</button>`).join('');
-        timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
-          guestBookingState.slot = btn.dataset.guestSlot;
-          saveGuestBookingChoices();
-          timesEl.querySelectorAll('[data-guest-slot]').forEach(x => {
-            x.classList.toggle('selected', x === btn);
-            x.setAttribute('aria-pressed', String(x === btn));
-          });
-          renderSummary();
-        }));
-      }
+      const schedule = (out.schedule && out.schedule.length)
+        ? out.schedule
+        : [8, 9, 10, 11, 14, 15, 16, 17].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+      const label = { livre: 'Livre', ocupado: 'Ocupado', indisponivel: 'Indisponível' };
+      const cell = (item) => {
+        const free = item.status === 'livre';
+        const selected = free && guestBookingState.slot === item.slot;
+        return `<button type="button" class="day-slot ${item.status} ${selected ? 'selected' : ''}" ${free ? `data-guest-slot="${esc(item.slot)}"` : 'disabled'} aria-pressed="${selected}" aria-label="${item.hour} horas, ${label[item.status]}"><strong>${esc(fmtTime(item.slot) || `${item.hour}:00`)}</strong><span>${label[item.status]}</span></button>`;
+      };
+      const freeCount = schedule.filter(x => x.status === 'livre').length;
+      timesEl.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
+        <p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div>
+        <p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div>
+        ${freeCount ? '' : `<p class="muted">Nenhum horário livre neste dia.${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
+      timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
+        guestBookingState.slot = btn.dataset.guestSlot;
+        saveGuestBookingChoices();
+        timesEl.querySelectorAll('[data-guest-slot]').forEach(x => {
+          x.classList.toggle('selected', x === btn);
+          x.setAttribute('aria-pressed', String(x === btn));
+        });
+        renderSummary();
+      }));
     } catch (err) {
       timesEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetryTimes">Tentar novamente</button>`;
       document.getElementById('guestRetryTimes')?.addEventListener('click', renderTimes);
@@ -1099,21 +1126,22 @@ async function guestBooking() {
     for (let day = 1; day <= daysInMonth; day++) {
       const key = `${guestBookingState.month}-${String(day).padStart(2, '0')}`;
       const info = days[key] || { slots: 0, reason: 'full' };
-      const disabled = key < bookingWindow.minDate || key > bookingWindow.maxDate || !info.slots;
-      html += `<button type="button" class="guest-day ${guestBookingState.date === key ? 'selected' : ''}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${guestBookingState.date === key}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${disabled ? ', sem horários' : `, ${info.slots} horário(s)`}">${day}</button>`;
+      const disabled = key < bookingWindow.minDate || key > bookingWindow.maxDate;
+      html += `<button type="button" class="guest-day ${guestBookingState.date === key ? 'selected' : ''} ${info.slots ? 'has-slots' : 'no-slots'}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${guestBookingState.date === key}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${disabled ? ', fora do período' : info.slots ? `, ${info.slots} horário(s) livre(s)` : ', sem horários livres'}">${day}</button>`;
     }
     calendarEl.innerHTML = html;
-    calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', async () => {
+    calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', () => {
       guestBookingState.date = btn.dataset.guestDate;
       guestBookingState.slot = '';
+      timesOpen = false;
+      timesCard.hidden = true;
       saveGuestBookingChoices();
       calendarEl.querySelectorAll('[data-guest-date]').forEach(x => {
         x.classList.toggle('selected', x === btn);
         x.setAttribute('aria-pressed', String(x === btn));
       });
-      dayStatus.textContent = '';
+      renderDayBar();
       renderSummary();
-      await renderTimes();
     }));
   }
   document.querySelectorAll('[data-guest-service]').forEach(btn => btn.addEventListener('click', () => {
@@ -1129,11 +1157,18 @@ async function guestBooking() {
   document.getElementById('guestPrevMonth').addEventListener('click', async () => { shiftMonth(-1); await renderCalendar(); });
   document.getElementById('guestNextMonth').addEventListener('click', async () => { shiftMonth(1); await renderCalendar(); });
   document.getElementById('guestChangeMode')?.addEventListener('click', () => { bookingEntryMode = null; guestBooking(); window.scrollTo({ top: 0 }); });
+  showTimesBtn.addEventListener('click', async () => {
+    timesOpen = true;
+    renderDayBar();
+    await renderTimes();
+    timesCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
   finishBtn.addEventListener('click', () => openGuestQuickRegisterModal());
   saveGuestBookingChoices();
   renderSummary();
+  renderDayBar();
   await renderCalendar();
-  await renderTimes();
+  if (timesOpen) await renderTimes();
 }
 function guestBookingPayload() {
   return {
@@ -2044,11 +2079,15 @@ async function clientDashboard() {
           </div>
           <div class="calendar-weekdays" aria-hidden="true"><span>dom</span><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span></div>
           <div class="calendar-grid" id="calendarGrid" role="group" aria-labelledby="calendarLabel"></div>
-          <p class="muted small calendar-legend">Atendimento em dias úteis. Fins de semana, feriados e datas passadas ficam desativados. Dá para agendar com até cerca de 12 meses de antecedência.</p>
+          <div class="day-times-bar">
+            <p class="day-times-selected" id="selectedDayLabel" role="status"></p>
+            <button type="button" class="btn primary" id="showDayTimes">Ver horários do dia</button>
+          </div>
+          <p class="muted small calendar-legend">Atendimento em dias úteis, com até cerca de 12 meses de antecedência. Escolha a data e toque em “Ver horários do dia”: livres, ocupados e indisponíveis aparecem na grade; só livre marca.</p>
         </div>
         <div class="schedule-times">
-          <p class="schedule-label" id="timesTitle">2. Horários disponíveis</p>
-          <div id="timeGroups" aria-live="polite"><p class="muted">Escolha uma data no calendário para ver os horários daquele dia.</p></div>
+          <p class="schedule-label" id="timesTitle">2. Horários do dia</p>
+          <div id="timeGroups" aria-live="polite"><p class="muted">Escolha a data no calendário e toque em “Ver horários do dia”.</p></div>
         </div>
       </div>
 
@@ -2166,6 +2205,9 @@ async function clientDashboard() {
   function dayDisabledReason(key) {
     if (key < bookingWindow.minDate) return 'Data passada';
     if (key > bookingWindow.maxDate) return 'Fora do período de agendamento';
+    return '';
+  }
+  function dayNote(key) {
     if (isHolidayKey(key)) return 'Feriado — sem atendimento';
     const wd = weekdayOf(key);
     if (wd === 0 || wd === 6) return 'Fim de semana — sem atendimento';
@@ -2200,14 +2242,15 @@ async function clientDashboard() {
       const key = keyOf(calYear, calMonth, d);
       const reason = dayDisabledReason(key);
       const info = monthAvailability[key];
+      const note = dayNote(key);
       const classes = ['calendar-day',
         key === selectedDay ? 'selected' : '',
         key === todayKey ? 'today' : '',
-        info && info.slots ? 'has-slots' : ''].filter(Boolean).join(' ');
+        info && info.slots ? 'has-slots' : 'no-slots'].filter(Boolean).join(' ');
       cells += `<button type="button" class="${classes}" data-day="${key}" ${reason ? 'disabled' : ''}
         aria-pressed="${key === selectedDay}"
-        aria-label="${longDateOfKey(key)}${key === todayKey ? ' (hoje)' : ''}${reason ? ` — ${reason}` : info && info.slots ? ` — ${info.slots} horário(s) livre(s)` : ''}"
-        ${reason ? `title="${reason}"` : ''}>${d}</button>`;
+        aria-label="${longDateOfKey(key)}${key === todayKey ? ' (hoje)' : ''}${reason ? ` — ${reason}` : note ? ` — ${note}` : info && info.slots ? ` — ${info.slots} horário(s) livre(s)` : ''}"
+        ${reason || note ? `title="${reason || note}"` : ''}>${d}</button>`;
     }
     $('calendarGrid').innerHTML = cells;
     $('calendarGrid').querySelectorAll('[data-day]').forEach(b => b.addEventListener('click', () => selectDay(b.dataset.day)));
@@ -2246,7 +2289,22 @@ async function clientDashboard() {
     full: 'Todos os horários deste dia já estão ocupados.',
   };
 
+  let timesOpen = false;
+  function renderDayBar() {
+    const label = $('selectedDayLabel');
+    if (label) label.innerHTML = `Dia escolhido: <strong>${esc(longDateOfKey(selectedDay))}</strong>`;
+    const btn = $('showDayTimes');
+    if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
+  }
+  function hideDayTimes() {
+    timesOpen = false;
+    $('timesTitle').textContent = '2. Horários do dia';
+    $('timeGroups').innerHTML = '<p class="muted">Toque em “Ver horários do dia” para abrir a grade deste dia.</p>';
+    renderDayBar();
+  }
   async function loadDayTimes() {
+    timesOpen = true;
+    renderDayBar();
     const seq = ++dayRequestSeq;
     const box = $('timeGroups');
     const title = $('timesTitle');
@@ -2265,25 +2323,29 @@ async function clientDashboard() {
     if (seq !== dayRequestSeq) return;
     const slots = out.slots || [];
     if (selectedSlot && !slots.includes(selectedSlot)) { selectedSlot = null; updateSummary(); }
-    if (!slots.length) {
-      const next = out.nextAvailableDate;
-      box.innerHTML = `<div class="empty-state"><strong>Sem horários livres neste dia</strong>
+    const schedule = (out.schedule && out.schedule.length)
+      ? out.schedule
+      : [8, 9, 10, 11, 14, 15, 16, 17].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+    const label = { livre: 'Livre', ocupado: 'Ocupado', indisponivel: 'Indisponível' };
+    const cell = (item) => {
+      const free = item.status === 'livre';
+      const selected = free && item.slot === selectedSlot;
+      return `<button type="button" class="day-slot ${item.status} ${selected ? 'selected' : ''}" ${free ? `data-slot="${esc(item.slot)}"` : 'disabled'} aria-pressed="${selected}" aria-label="${item.hour} horas, ${label[item.status]}"><strong>${esc(fmtTime(item.slot) || `${item.hour}:00`)}</strong><span>${label[item.status]}</span></button>`;
+    };
+    const next = out.nextAvailableDate;
+    box.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
+      <p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div>
+      <p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div>
+      <p class="muted small">Horário de Brasília.</p>
+      ${slots.length ? '' : `<div class="empty-state"><strong>Sem horários livres neste dia</strong>
         <p class="muted">${REASON_TEXT[out.reason] || 'Escolha outra data no calendário.'}</p>
-        ${next ? `<button type="button" class="btn primary" id="nextAvailableDay">Ver próximo dia disponível: ${longDateOfKey(next)}</button>` : ''}</div>`;
-      if (next) $('nextAvailableDay').addEventListener('click', () => {
-        const p = parseKey(next);
-        selectedDay = next; selectedSlot = null;
-        setCalendarMonth(p.y, p.m);
-        loadDayTimes(); updateSummary();
-      });
-      return;
-    }
-    const group = (label, list) => list.length ? `
-      <p class="time-label">${label}</p>
-      <div class="time-grid">${list.map(x => `<button type="button" class="time-chip ${x === selectedSlot ? 'selected' : ''}" data-slot="${x}" aria-pressed="${x === selectedSlot}" aria-label="${fmtDayLong(x)} às ${fmtTime(x)} (horário de Brasília)">${fmtTime(x)}</button>`).join('')}</div>` : '';
-    box.innerHTML = group('Manhã', out.morning || slots.filter(x => clinicHour(x) < 12))
-      + group('Tarde', out.afternoon || slots.filter(x => clinicHour(x) >= 12))
-      + '<p class="muted small">Horário de Brasília.</p>';
+        ${next ? `<button type="button" class="btn primary" id="nextAvailableDay">Ver próximo dia disponível: ${longDateOfKey(next)}</button>` : ''}</div>`}`;
+    if (!slots.length && next) $('nextAvailableDay').addEventListener('click', () => {
+      const p = parseKey(next);
+      selectedDay = next; selectedSlot = null;
+      setCalendarMonth(p.y, p.m);
+      loadDayTimes(); updateSummary();
+    });
     box.querySelectorAll('[data-slot]').forEach(b => b.addEventListener('click', () => {
       selectedSlot = b.dataset.slot;
       box.querySelectorAll('[data-slot]').forEach(x => {
@@ -2297,9 +2359,10 @@ async function clientDashboard() {
     selectedDay = key;
     selectedSlot = null;
     renderCalendar(key);
-    loadDayTimes();
+    hideDayTimes();
     updateSummary();
   }
+  $('showDayTimes').addEventListener('click', loadDayTimes);
 
   $('calPrev').addEventListener('click', () => setCalendarMonth(calYear, calMonth - 1));
   $('calNext').addEventListener('click', () => setCalendarMonth(calYear, calMonth + 1));
@@ -2308,7 +2371,7 @@ async function clientDashboard() {
   $('calToday').addEventListener('click', () => {
     selectedDay = todayKey; selectedSlot = null;
     setCalendarMonth(todayParts.y, todayParts.m, todayKey);
-    loadDayTimes(); updateSummary();
+    hideDayTimes(); updateSummary();
   });
   // Teclado: setas andam entre dias livres; PageUp/PageDown troca o mês.
   $('calendarGrid').addEventListener('keydown', (e) => {
@@ -2348,9 +2411,9 @@ async function clientDashboard() {
   if (psychSelect) psychSelect.addEventListener('change', () => {
     selectedPsychologist = psychSelect.value; selectedSlot = null;
     monthAvailability = {};
-    renderCalendar(); loadMonthAvailability(); loadDayTimes(); updateSummary();
+    renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   });
-  renderCalendar(); loadMonthAvailability(); loadDayTimes(); updateSummary();
+  renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   const panel = $('bookingPanel');
   const openBtn = $('openBooking');
   openBtn.addEventListener('click', () => {
@@ -2359,7 +2422,7 @@ async function clientDashboard() {
     openBtn.setAttribute('aria-expanded', String(opening));
     openBtn.textContent = opening ? 'Ocultar horários' : 'Ver horários disponíveis';
     if (opening) {
-      renderCalendar(); loadMonthAvailability(); loadDayTimes(); updateSummary();
+      renderCalendar(); loadMonthAvailability(); renderDayBar(); updateSummary();
       panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
