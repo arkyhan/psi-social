@@ -790,7 +790,7 @@ const views = {
     app.innerHTML = `<h1>Termos e privacidade</h1><div class="card">
     <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, dias úteis das 8h às 18h, sem atendimentos das 12h às 14h. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
-    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(100)}; demais ${money(160)} (${money(80)} + ${money(80)}). Planos de créditos: Essencial 4/${money(610)}, Continuidade 8/${money(1150)}, Semestral 24/${money(3260)}, Anual 48/${money(6140)}. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 2 horas.</p>
+    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(100)}; demais ${money(160)} (${money(80)} + ${money(80)}). Planos de créditos: Essencial 4/${money(610)}, Continuidade 8/${money(1150)}, Semestral 24/${money(3260)}, Anual 48/${money(6140)}. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
@@ -916,7 +916,7 @@ function bindServiceShortcuts() {
    Quero agendar agora -> tipo de sessão -> dia -> hora ->
    Finalizar abre modal de cadastro rápido na mesma tela ->
    pré-pagamento -> Continuar pagamento cria conta pendente,
-   agendamento com trava de 2h e checkout Mercado Pago.
+   agendamento com trava de 10 minutos e checkout Mercado Pago.
    Fechar modal/pré-pagamento ou erro preserva todas as escolhas. */
 const guestBookingState = (() => {
   let saved = {};
@@ -1028,7 +1028,7 @@ async function guestBooking() {
     </section>
     <section class="card guest-step-card" id="guestTimesCard" hidden>
       <h2 id="guestTimesTitle">3. Hora</h2>
-      <p class="muted small">Horário de Brasília. Só horários <strong>livres</strong> podem ser marcados; ocupados e indisponíveis aparecem desativados. A pré-marcação segura o horário por 2 horas enquanto o pagamento é concluído.</p>
+      <p class="muted small">Horário de Brasília. Só horários <strong>livres</strong> podem ser marcados; ocupados e indisponíveis aparecem desativados. A pré-marcação segura o horário por 10 minutos enquanto o pagamento é concluído.</p>
       <div class="guest-times" id="guestTimes" aria-label="Horários do dia"></div>
     </section>
     <div class="guest-booking-footer">
@@ -1676,7 +1676,7 @@ function openRescheduleModal({ id, service = '', slot = '', status = '', clientN
             ${psychologistName ? `Com ${esc(psychologistName)}${psychologistCrp ? ` · ${esc(psychologistCrp)}` : ''}.` : ''}
           </p>
           <p class="muted small">${status === 'held'
-            ? 'É uma reserva aguardando pagamento: ao remarcar, o novo horário fica reservado por 2 horas.'
+            ? 'É uma reserva aguardando pagamento: ao remarcar, o novo horário fica reservado por 10 minutos.'
             : 'O pagamento ou crédito já registrado continua valendo — só muda a data e o horário. O link da sessão anterior deixa de valer e o novo chega entre 24h e 2h antes.'}
             Remarcação online até 24 horas antes da consulta.</p>
         </div>
@@ -2098,7 +2098,7 @@ async function clientDashboard() {
         <div class="booking-chosen">
           <strong id="sumWhen">Nenhum horário escolhido</strong>
           <span class="muted small"><span id="sumService">—</span> · <span id="sumPsych">—</span> · 50 min online</span>
-          <span class="muted small">Avulsa: primeira consulta ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Ou use 1 crédito de plano. Reserva por 2 horas.</span>
+          <span class="muted small">Avulsa: primeira consulta ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Ou use 1 crédito de plano. Reserva por 10 minutos.</span>
           <span class="error small" id="bookError" role="alert"></span>
         </div>
         <div class="booking-actions">
@@ -4108,7 +4108,18 @@ function refreshTestCleanupButton() {
 }
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'testCleanupConfirm') refreshTestCleanupButton();
+  if (e.target && e.target.id === 'allClientsConfirm') refreshAllClientsButton();
 });
+function refreshAllClientsButton() {
+  const input = document.getElementById('allClientsConfirm');
+  const btn = document.getElementById('allClientsExecute');
+  const box = document.getElementById('allClientsResult');
+  if (!input || !btn || !box) return;
+  btn.disabled = !(box.dataset.backupDownloaded === '1'
+    && box.dataset.previewLoaded === '1'
+    && Number(box.dataset.previewClients || 0) > 0
+    && input.value.trim() === 'APAGAR CLIENTES');
+}
 document.addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-admin-action]');
   if (!btn || btn.disabled) return;
@@ -4214,6 +4225,94 @@ document.addEventListener('click', async (e) => {
       toast(`Não foi possível limpar os dados de teste: ${err.message}`);
       refreshTestCleanupButton();
     }
+  }
+
+  if (action === 'all-clients-backup') {
+    const resultEl = document.getElementById('allClientsResult');
+    setBusy(true, 'Baixando…');
+    try {
+      const response = await fetch('/api/admin/backup.json', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Não foi possível baixar o backup agora.');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `psi-social-backup-antes-apagar-clientes-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      if (resultEl) {
+        resultEl.dataset.backupDownloaded = '1';
+        resultEl.innerHTML = '<p class="ok">Backup JSON baixado. Agora veja a prévia (passo 2).</p>';
+      }
+      toast('Backup JSON baixado.');
+    } catch (err) {
+      if (resultEl) resultEl.innerHTML = `<p class="error" role="alert">${esc(err.message)} Nada foi apagado.</p>`;
+      toast(err.message);
+    }
+    setBusy(false);
+    refreshAllClientsButton();
+    return;
+  }
+
+  if (action === 'all-clients-preview') {
+    const resultEl = document.getElementById('allClientsResult');
+    setBusy(true, 'Consultando…');
+    try {
+      const out = await api('/api/admin/clients-cleanup/preview');
+      const c = out.counts || {};
+      if (resultEl) {
+        resultEl.dataset.previewLoaded = '1';
+        resultEl.dataset.previewClients = String(c.clients || 0);
+        document.getElementById('allClientsConfirmWrap')?.removeAttribute('hidden');
+        resultEl.innerHTML = `<p><strong>Prévia — nada foi apagado ainda.</strong></p>
+          <ul class="muted small">
+            <li>Clientes: <strong>${c.clients || 0}</strong> · Consultas: ${c.appointments || 0} · Pagamentos: ${c.payments || 0}</li>
+            <li>Planos: ${c.userPlans || 0} · Créditos: ${c.creditLedger || 0} · Notificações: ${c.notifications || 0}</li>
+            <li>Arquivos: ${c.patientFiles || 0} · Lançamentos vinculados: ${c.financeEntries || 0} · E-mails na fila: ${c.emailQueue || 0}</li>
+            <li>Preservados: equipe/admin (${out.preserved?.staffAndAdmin || 0}), configurações, marketing e despesas não vinculadas.</li>
+          </ul>`
+          + (resultEl.dataset.backupDownloaded === '1'
+            ? '<p class="muted small">Confira os números, digite APAGAR CLIENTES e execute.</p>'
+            : '<p class="error">Baixe o backup JSON (passo 1) antes de executar.</p>');
+      }
+    } catch (err) {
+      if (resultEl) resultEl.innerHTML = `<p class="error" role="alert">Não foi possível ver a prévia: ${esc(err.message)} Nada foi apagado.</p>`;
+    }
+    setBusy(false);
+    refreshAllClientsButton();
+    return;
+  }
+
+  if (action === 'all-clients-cleanup') {
+    const input = document.getElementById('allClientsConfirm');
+    const resultEl = document.getElementById('allClientsResult');
+    if (!input || input.value.trim() !== 'APAGAR CLIENTES') {
+      toast('Digite APAGAR CLIENTES para confirmar.');
+      if (input) input.focus();
+      return;
+    }
+    if (!await confirmModal('Apagar definitivamente TODOS os clientes atuais e os vínculos mostrados na prévia?\n\nEquipe, configurações, marketing e despesas não vinculadas ficam. Não pode ser desfeito.')) return;
+    setBusy(true, 'Apagando…');
+    try {
+      const out = await api('/api/admin/clients-cleanup', {
+        method: 'POST',
+        body: JSON.stringify({ confirm: true, confirmText: 'APAGAR CLIENTES', backupDownloaded: resultEl?.dataset.backupDownloaded === '1' }),
+      });
+      if (resultEl) {
+        resultEl.dataset.previewLoaded = '';
+        resultEl.dataset.previewClients = '0';
+        resultEl.innerHTML = `<p class="ok"><strong>${esc(out.message || 'Clientes apagados.')}</strong></p><p class="muted small">Atualize o painel para ver Clientes, Agenda e Financeiro já limpos.</p>`;
+      }
+      if (input) input.value = '';
+      toast(out.message || 'Clientes apagados.');
+      btn.textContent = originalText;
+    } catch (err) {
+      setBusy(false);
+      if (resultEl) resultEl.innerHTML = `<p class="error" role="alert">Não foi possível apagar agora: ${esc(err.message)} Confira a prévia de novo antes de repetir.</p>`;
+      toast(`Não foi possível apagar os clientes: ${err.message}`);
+    }
+    refreshAllClientsButton();
+    return;
   }
 });
 
@@ -5220,7 +5319,7 @@ async function adminSettings(data) {
       <label>E-mail de suporte / avisos internos<input name="supportEmail" type="email" value="administrativopsisocial@gmail.com" readonly></label>
       <label>WhatsApp oficial<input name="supportWhatsapp" value="${esc(s.supportWhatsapp || '')}" placeholder="Somente quando definido"></label>
       <label class="span-2">Janela do link da sessão<input name="sessionLinkWindow" value="${esc(s.sessionLinkWindow || '24h a 2h antes')}"></label>
-      <p class="muted small span-2">Trava de pré-marcação: 2 horas. Sessões de 50 minutos, dias úteis 8h–18h, pausa 12h–14h.</p>
+      <p class="muted small span-2">Trava de pré-marcação: 10 minutos. Sessões de 50 minutos, dias úteis 8h–18h, pausa 12h–14h.</p>
       <div class="form-actions span-2"><button class="btn primary">Salvar configurações</button><button type="button" class="btn" onclick="toggleSettingsForm(false)">Cancelar</button></div>
     </form>` : ''}</section>
     <section class="card" id="cfg-email"><h3>E-mail automático</h3>
@@ -5278,6 +5377,26 @@ async function adminSettings(data) {
         <a class="btn" href="/api/admin/backup.csv" download>Exportar CSV</a>
       </div>
       <p class="muted small">Se o download der erro, o recurso pode ainda não estar ativado neste ambiente — nenhum dado é alterado ao tentar baixar.</p>
+    </section>
+    <section class="card admin-tool-card danger-box"><h3>Apagar todos os clientes atuais (testes)</h3>
+      <p class="muted small">Remove <strong>todos os clientes atuais</strong> (site e manual) com consultas, pagamentos, planos, créditos, notificações e arquivos vinculados. Equipe (Bruna/admin), configurações, marketing e despesas não vinculadas são preservados. Use somente porque os clientes atuais são testes.</p>
+      <ol class="muted small">
+        <li>Baixe o backup JSON.</li>
+        <li>Veja a prévia com as contagens.</li>
+        <li>Digite <strong>APAGAR CLIENTES</strong> e execute.</li>
+      </ol>
+      <div class="form-actions">
+        <button type="button" class="btn" data-admin-action="all-clients-backup">1. Baixar backup JSON</button>
+        <button type="button" class="btn" data-admin-action="all-clients-preview">2. Ver prévia</button>
+      </div>
+      <div class="tool-result" id="allClientsResult" aria-live="polite"></div>
+      <label id="allClientsConfirmWrap" hidden>Confirmação — digite APAGAR CLIENTES
+        <input id="allClientsConfirm" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="APAGAR CLIENTES">
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn danger" id="allClientsExecute" data-admin-action="all-clients-cleanup" disabled>3. Apagar todos os clientes</button>
+      </div>
+      <p class="muted small">O botão só libera depois do backup, da prévia e da confirmação digitada. A exclusão é definitiva e fica auditada sem dados pessoais.</p>
     </section>
     <section class="card admin-tool-card danger-box"><h3>Limpeza de dados de teste</h3>
       <p class="muted small">Remove somente dados marcados como teste e não pagos. Pagamentos de teste já pagos ficam preservados no histórico financeiro, separados da receita. Primeiro baixe o backup, veja a prévia, confira os números e só então confirme digitando <strong>LIMPAR TESTES</strong>.</p>

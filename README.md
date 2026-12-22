@@ -90,7 +90,7 @@ sessões anteriores/outros aparelhos e emite uma nova sessão para o aparelho at
 - Cadastro/login de cliente; admin inicial por variáveis; psicóloga/equipe cadastrada pelo admin e ativada por link seguro enviado ao e-mail dela
 - E-mail automático via Gmail SMTP (`administrativopsisocial@gmail.com`) com fila/histórico; sem senha de app, registros ficam pendentes sem quebrar fluxos
 - Troca de senha autenticada em **Minha conta** para admin, psicóloga, cliente e equipe
-- Agendamento com trava de 2 horas, primeira consulta R$ 100, demais R$ 160 (80+80)
+- Agendamento com trava de 10 minutos, primeira consulta R$ 100, demais R$ 160 (80+80)
 - Planos de créditos: Essencial 4/R$ 610/60d, Continuidade 8/R$ 1.150/90d,
   Semestral 24/R$ 3.260/6m, Anual 48/R$ 6.140/12m; até 10x com acréscimo do cliente
 - Mercado Pago Checkout Pro, verificação "já paguei" e webhook idempotentes,
@@ -414,7 +414,7 @@ pública por sobreposição de 50 min, mesmo não paga ou em horário quebrado):
   generatePaymentLink? }`.
   - `paid` (já pago): lança pagamento pago no financeiro na hora.
   - `pending` (não pago): pendência + cobrança; com e-mail e valor, gera
-    link do Mercado Pago (válido 2h) e envia e-mail de confirmação com
+    link do Mercado Pago (válido 10 min) e envia e-mail de confirmação com
     link de pagamento e link da sessão (se houver).
   - `pay_later`: pendência combinada para depois (link também é gerado/
     enviado se houver e-mail; `generatePaymentLink: false` desliga).

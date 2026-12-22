@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const path = require('path');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
+const { assertProductionSecrets, sessionSecret } = require('./lib/secrets');
+// Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
+assertProductionSecrets();
 
 const app = express();
 const store = createStore();
@@ -48,6 +51,9 @@ const HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // 50 min, pausa 12h-14h
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do servidor
 const BOOKING_HORIZON_MONTHS = 12; // agendamento aberto até ~12 meses à frente (fim daquele mês)
 const BOOKING_MIN_LEAD_MS = 60 * 60e3; // antecedência mínima de 1 hora para novos agendamentos
+const PAYMENT_WAIT_MINUTES = 10; // espera do pagamento: não pagou, operação expira e some
+const PAYMENT_WAIT_MS = PAYMENT_WAIT_MINUTES * 60e3;
+const paymentWaitExpiresAt = (from = Date.now()) => new Date(from + PAYMENT_WAIT_MS).toISOString();
 const PRICES = { first: 100, follow: 160, deposit: 80 };
 const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de teste interno — PSI Social' };
 // Produção real: produto de teste DESLIGADO por padrão. Só religar de forma
@@ -460,11 +466,12 @@ async function getSettings() {
     if (cleanEmail(saved.supportEmail || '') !== 'administrativopsisocial@gmail.com') {
       try { await store.update('settings', 'clinic', { supportEmail: 'administrativopsisocial@gmail.com', updatedAt: nowIso() }); } catch (_) {}
     }
-    return { ...saved, supportEmail: 'administrativopsisocial@gmail.com', supportWhatsapp: saved.supportWhatsapp || '+55 31 97531-8522' };
+    const { bookingHoldHours, ...savedClean } = saved;
+    return { ...savedClean, supportEmail: 'administrativopsisocial@gmail.com', supportWhatsapp: saved.supportWhatsapp || '+55 31 97531-8522', bookingHoldMinutes: PAYMENT_WAIT_MINUTES };
   }
   return {
     id: 'clinic', acceptNewBookings: true, supportEmail: 'administrativopsisocial@gmail.com', supportWhatsapp: '+55 31 97531-8522',
-    sessionLinkWindow: '24h a 2h antes', bookingHoldHours: 2, updatedAt: null,
+    sessionLinkWindow: '24h a 2h antes', bookingHoldMinutes: PAYMENT_WAIT_MINUTES, updatedAt: null,
   };
 }
 async function audit(actor, action, detail) {
@@ -520,6 +527,32 @@ async function sendStaffActivationEmail(user, invite) {
     user.id,
     { ctaLabel: reset ? 'Criar nova senha' : 'Ativar minha conta e criar senha', ctaUrl: invite.activationUrl },
   );
+}
+/* Conta pendente/manual sem senha: reenvia link de criar senha com
+   trava anti-spam (no máximo 1 a cada 2 minutos por conta). */
+async function resendPendingActivation(user, source) {
+  if (!user || user.passwordHash || !isEmail(user.email)) return { sent: false };
+  const invites = await store.all('invites');
+  const recent = invites
+    .filter(i => i.userId === user.id && !i.usedAt && (i.purpose || 'activation') === 'activation')
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  if (recent && Date.now() - new Date(recent.createdAt).getTime() < 2 * 60e3) {
+    return { sent: false, cooldown: true };
+  }
+  const invite = await makeInvite(user, user, 'activation');
+  if (hasAnyRole(user, STAFF_ROLES)) {
+    await sendStaffActivationEmail(user, invite);
+  } else {
+    await sendTemplateEmail(user.email, 'Crie sua senha — PSI Social', 'Seu acesso à PSI Social', [
+      `Olá, ${String(user.name || '').split(' ')[0]}.`,
+      'Você já tem um registro na PSI Social com este e-mail. Para acessar sua área do cliente, crie sua senha pelo link seguro abaixo:',
+      invite.activationUrl,
+      'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
+      'Se não foi você, ignore este e-mail.',
+    ], 'client_activation_resend', user.id);
+  }
+  await audit(user, 'activation_link_resent', source || 'pending_account');
+  return { sent: true };
 }
 function publicInviteResult(invite, emailRecord) {
   if (!invite) return null;
@@ -726,17 +759,80 @@ async function isSlotAvailable(slotDate, psychologistId, excludeAppointmentId = 
   if (!ctx.psych) return false;
   return dayAvailability(ctx, clinicDayKey(slotDate)).slots.includes(slotDate.toISOString());
 }
-async function expireHolds() {
-  const now = new Date();
+/* Espera do pagamento: 10 minutos. Não pagou, a operação é cancelada e
+   some de agenda, contas a pagar/receber e histórico de pagamentos:
+   apaga reserva/plano/pagamento pendente e vínculos operacionais.
+   Resta só auditoria mínima (IDs, sem dados pessoais). Pago nunca é
+   tocado; pagamento aprovado depois da expiração vira alerta órfão. */
+let expireChain = Promise.resolve();
+function expireHolds() {
+  const run = expireChain.then(() => expireUnpaidOperations());
+  expireChain = run.catch(() => null);
+  return run;
+}
+async function deleteRelatedOperational(relatedIds) {
+  const ids = new Set(relatedIds.filter(Boolean));
+  if (!ids.size) return;
+  for (const n of (await store.all('notifications')).filter(x => ids.has(x.relatedId))) {
+    await store.remove('notifications', n.id);
+  }
+  for (const m of (await store.all('email_queue')).filter(x => ids.has(x.relatedId))) {
+    await store.remove('email_queue', m.id);
+  }
+  for (const r of (await store.all('schedule_change_requests')).filter(x => ids.has(x.appointmentId))) {
+    await store.remove('schedule_change_requests', r.id);
+  }
+  for (const e of (await store.all('finance_entries')).filter(x => ids.has(x.appointmentId))) {
+    await store.remove('finance_entries', e.id);
+  }
+}
+async function expireUnpaidOperations() {
+  const nowMs = Date.now();
+  const deadlineOf = (...isos) => {
+    const times = isos.map(v => new Date(v || '').getTime()).filter(Number.isFinite);
+    return times.length ? Math.min(...times) : Infinity;
+  };
+  const createdDeadline = (record) => {
+    const t = new Date(record?.createdAt || '').getTime();
+    return Number.isFinite(t) ? t + PAYMENT_WAIT_MS : Infinity;
+  };
+  // Reservas online não pagas (inclui legado de 2h: vale o menor prazo).
   for (const a of await store.all('appointments')) {
-    if (a.status === 'held' && new Date(a.holdExpiresAt) <= now) {
-      await store.update('appointments', a.id, { status: 'expired' });
-      // Expirar limpa o pendente falso do A Receber (pago nunca é tocado).
-      for (const pay of (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status === 'pending')) {
-        await store.update('payments', pay.id, { status: 'expired', cancelledAt: nowIso(), cancelReason: 'hold_expired', initPoint: null, preferenceId: null });
-      }
-      await audit(null, 'hold_expired', a.id);
-    }
+    const unpaidHeld = a.status === 'held' && !(Number(a.paidAmount) > 0);
+    const legacyExpired = a.status === 'expired' && !(Number(a.paidAmount) > 0);
+    if (!unpaidHeld && !legacyExpired) continue;
+    if (unpaidHeld && deadlineOf(a.holdExpiresAt, new Date(createdDeadline(a)).toISOString()) > nowMs) continue;
+    const pays = (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status !== 'paid');
+    await deleteRelatedOperational([a.id, ...pays.map(x => x.id)]);
+    for (const pay of pays) await store.remove('payments', pay.id);
+    await store.remove('appointments', a.id);
+    await audit(null, 'hold_expired', a.id);
+  }
+  // Planos aguardando pagamento: 10 min da criação do pedido/checkout.
+  for (const up of await store.all('user_plans')) {
+    if (!['pending', 'expired', 'cancelled'].includes(up.status)) continue;
+    if (up.status === 'pending' && createdDeadline(up) > nowMs) continue;
+    const pays = (await store.all('payments')).filter(x => x.userPlanId === up.id && x.status !== 'paid');
+    if (pays.some(x => x.status === 'paid')) continue;
+    await deleteRelatedOperational([up.id, ...pays.map(x => x.id)]);
+    for (const pay of pays) await store.remove('payments', pay.id);
+    await store.remove('user_plans', up.id);
+    if (up.status === 'pending') await audit(null, 'plan_payment_expired', up.id);
+  }
+  // Checkout vencido de saldo/manual/teste: apaga só o pagamento pendente
+  // (consulta confirmada/manual e seu A Receber combinado permanecem;
+  // um novo link pode ser gerado). Legado expirado/cancelado não pago
+  // também sai do histórico financeiro.
+  for (const pay of await store.all('payments')) {
+    if (pay.status === 'paid') continue;
+    const checkoutDeadline = pay.checkoutCreatedAt
+      ? new Date(pay.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS : Infinity;
+    const expiredCheckout = pay.status === 'pending' && checkoutDeadline <= nowMs;
+    const legacyDead = ['expired', 'cancelled'].includes(pay.status);
+    if (!expiredCheckout && !legacyDead) continue;
+    await deleteRelatedOperational([pay.id]);
+    await store.remove('payments', pay.id);
+    if (expiredCheckout) await audit(null, 'payment_checkout_expired', pay.id);
   }
 }
 
@@ -832,9 +928,9 @@ async function confirmPayment(payment, source, mpInfo = {}) {
   if (payer && payer.email && !payer.passwordHash && hasRole(payer, 'cliente') && !isTestPayment(payment)) {
     const invite = await makeInvite(payer, payer, 'activation');
     activationLines = [
-      'Para acessar sua consulta e sua área do cliente, ative sua conta e defina sua senha pelo link seguro abaixo:',
+      'Se quiser acessar sua área do cliente, crie sua senha pelo link seguro abaixo (opcional):',
       invite.activationUrl,
-      'O link vale por 7 dias e só pode ser usado uma vez. Depois de ativar, entre com seu e-mail e a senha que você criar.',
+      'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, sua consulta continua confirmada e você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
     ];
     await audit(payer, 'client_activation_link_sent', payment.id);
   }
@@ -855,7 +951,7 @@ async function confirmPayment(payment, source, mpInfo = {}) {
         ...activationLines,
       ], 'plan_activated', payment.id);
     } else {
-      await sendTemplateEmail(payer.email, 'Pagamento confirmado — PSI Social', 'Pagamento confirmado', [
+      await sendTemplateEmail(payer.email, confirmedAppt ? 'Consulta confirmada — PSI Social' : 'Pagamento confirmado — PSI Social', confirmedAppt ? 'Sua consulta está confirmada' : 'Pagamento confirmado', [
         `Olá, ${payer.name.split(' ')[0]}.`,
         'Recebemos a confirmação do seu pagamento.',
         ...(confirmedAppt ? appointmentLines(confirmedAppt, ['Sua consulta está confirmada. O link da sessão será enviado entre 24h e 2h antes.']) : []),
@@ -992,8 +1088,9 @@ app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipK
   // Paciente manual (sem login/senha) cadastrado pela clínica com este
   // e-mail: o cadastro vincula a conta ao mesmo registro, preservando
   // consultas e pagamentos manuais já lançados.
-  const linkableManual = existingByEmail && isManualPatient(existingByEmail)
-    && !existingByEmail.passwordHash && ['manual', 'archived'].includes(existingByEmail.status || 'manual')
+  const linkableManual = existingByEmail && hasRole(existingByEmail, 'cliente')
+    && !hasAnyRole(existingByEmail, STAFF_ROLES)
+    && !existingByEmail.passwordHash && ['pending', 'manual', 'archived'].includes(existingByEmail.status || 'pending')
     ? existingByEmail : null;
   if (existingByEmail && !linkableManual) return res.status(409).json({ error: 'Já existe uma conta com este e-mail. Se você recebeu convite da equipe, use Ativar convite.' });
   let role = 'cliente';
@@ -1011,16 +1108,13 @@ app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipK
     // Segurança: conhecer o e-mail não basta para assumir o histórico.
     // Envia link de uso único ao e-mail cadastrado; só quem acessa a caixa
     // define a senha e vincula consultas/pagamentos (fluxo de ativação).
-    const invite = await makeInvite(linkableManual, linkableManual, 'activation');
-    await sendTemplateEmail(cleanMail, 'Confirme seu cadastro — PSI Social', 'Confirme seu e-mail para acessar sua área', [
-      `Olá, ${linkableManual.name.split(' ')[0]}.`,
-      'Recebemos um pedido de cadastro com este e-mail, que já tem registro na clínica.',
-      'Para proteger suas informações, confirme pelo link abaixo e crie sua senha. Suas consultas já lançadas aparecerão na sua área.',
-      invite.activationUrl,
-      'O link vale por 7 dias e só pode ser usado uma vez. Se não foi você, ignore este e-mail.',
-    ], 'manual_patient_link_confirm', linkableManual.id);
-    await audit(linkableManual, 'manual_patient_link_requested', 'email_confirmation_sent');
-    return res.status(202).json({ pendingEmailConfirmation: true, message: 'Enviamos um link de confirmação para o seu e-mail. Abra o link para criar sua senha e acessar sua área com suas consultas.' });
+    const resent = await resendPendingActivation(linkableManual, 'register_existing_pending');
+    return res.status(202).json({
+      pendingEmailConfirmation: true, code: 'ACCOUNT_PENDING',
+      message: resent.cooldown
+        ? 'Você já tem um registro com este e-mail. O link para criar sua senha já foi enviado há pouco — confira sua caixa de entrada e spam/lixo eletrônico.'
+        : 'Você já tem um registro com este e-mail. Reenviamos o link para criar sua senha; abra o e-mail para acessar sua área. Criar a senha é opcional para agendar pelo site.',
+    });
   }
   const user = await store.insert('users', {
       id: uid('usr'), name: cleanText(name, 160), email: cleanMail,
@@ -1109,6 +1203,10 @@ app.post('/api/auth/forgot-password', rateLimit({ windowMs: 3600e3, max: 5, keyF
     const invite = await makeInvite(user, user, 'password_reset');
     await sendStaffActivationEmail(user, invite);
     await audit(user, 'password_reset_requested', user.role);
+  } else {
+    const pending = users.find(u => u.email === email && !u.passwordHash
+      && ['pending', 'manual', 'archived'].includes(u.status || 'pending'));
+    if (pending) await resendPendingActivation(pending, 'forgot_password_pending');
   }
   res.json(generic);
 }));
@@ -1118,8 +1216,16 @@ app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 15, keyFn: (re
   const user = users.find(u => u.email && u.email === cleanEmail(email));
   // Paciente manual não tem login/senha: só entra depois de se cadastrar
   // com o mesmo e-mail (vínculo) e criar a própria senha.
-  if (!user || isManualPatient(user) && !user.passwordHash
-    || !user.passwordHash || !verifyPassword(String(password || ''), user.passwordHash)) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+  if (user && !user.passwordHash && ['pending', 'manual', 'archived'].includes(user.status || 'pending')) {
+    const resent = await resendPendingActivation(user, 'login_existing_pending');
+    return res.status(403).json({
+      code: 'ACCOUNT_PENDING',
+      error: resent.cooldown
+        ? 'Você já tem um registro com este e-mail, ainda sem senha. O link para criar sua senha já foi enviado há pouco — confira sua caixa de entrada e spam/lixo eletrônico.'
+        : 'Você já tem um registro com este e-mail, ainda sem senha. Reenviamos o link para criar sua senha. Criar a senha é opcional para agendar pelo site.',
+    });
+  }
+  if (!user || !user.passwordHash || !verifyPassword(String(password || ''), user.passwordHash)) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
   if ((user.status || 'active') === 'inactive') return res.status(403).json({ error: 'Conta desativada. Fale com o administrador.' });
   if ((user.status || 'active') === 'pending') return res.status(403).json({ error: 'Conta pendente de ativação pelo convite.' });
   const updated = await store.update('users', user.id, { lastLoginAt: nowIso() });
@@ -1144,8 +1250,7 @@ app.post('/api/auth/logout', wrap(async (req, res) => {
 const PASSWORD_CHANGE_CODE_TTL_MS = 2 * 60e3;
 const PASSWORD_CHANGE_CODE_MAX_ATTEMPTS = 5;
 function passwordChangeCodeHash(userId, code) {
-  const secret = String(process.env.SESSION_SECRET || process.env.MAIL_SECRET || 'psi-social-dev-only-code-key');
-  return crypto.createHmac('sha256', secret).update(`password-change:${userId}:${String(code)}`).digest('hex');
+  return crypto.createHmac('sha256', sessionSecret()).update(`password-change:${userId}:${String(code)}`).digest('hex');
 }
 function passwordChangeCodeMatches(userId, code, storedHash) {
   try {
@@ -1322,7 +1427,7 @@ app.get('/api/availability/month', rateLimit({ windowMs: 60e3, max: 120, keyFn: 
 /* ---------- Agendamento visitante (poucos cliques) ----------
    Visitante escolhe atendimento/data/hora e informa só nome, CPF,
    e-mail e telefone. A cotação não cria nada; o cadastro pendente,
-   a trava de 2h e o checkout só nascem no Continuar pagamento.
+   a trava de 10 minutos e o checkout só nascem no Continuar pagamento.
    Senha só depois do pagamento, pelo link de ativação por e-mail. */
 function normalizeBrPhone(value) {
   let digits = String(value || '').replace(/\D/g, '');
@@ -1362,7 +1467,9 @@ async function resolveGuestBooking(body) {
     if (!sameEmail || (existing.cpf && !sameCpf)) {
       return { status: 409, code: 'ACCOUNT_REVIEW', error: 'Não foi possível confirmar estes dados com segurança. Entre na sua conta ou fale com a clínica pelo WhatsApp.' };
     }
-    if (existing.passwordHash || (existing.status || 'active') === 'active' || hasAnyRole(existing, STAFF_ROLES)) {
+    const pendingNoPassword = !existing.passwordHash
+      && ['pending', 'manual', 'archived'].includes(existing.status || 'pending');
+    if (!pendingNoPassword && (existing.passwordHash || (existing.status || 'active') === 'active' || hasAnyRole(existing, STAFF_ROLES))) {
       return { status: 409, code: 'ACCOUNT_EXISTS', error: 'Você já tem conta com este e-mail. Entre para agendar sem preencher tudo de novo.' };
     }
     if ((existing.status || '') === 'inactive') {
@@ -1389,7 +1496,7 @@ function guestBookingSummary(resolved) {
       service: resolved.service, slot: resolved.slotDate.toISOString(), status: 'held',
       psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
       price: resolved.price, remainingDue: resolved.price - resolved.dueNow,
-      holdExpiresAt: new Date(Date.now() + 2 * 3600e3).toISOString(),
+      holdExpiresAt: paymentWaitExpiresAt(),
     },
   };
 }
@@ -1420,6 +1527,7 @@ app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, 
     user = await store.update('users', user.id, {
       name: user.name || resolved.name, phone: resolved.phone, cpf: user.cpf || resolved.cpf,
       termsAcceptedAt: nowIso(),
+      ...(user.status === 'archived' ? { status: 'manual', archivedAt: null, archivedBy: null } : {}),
     });
   }
   const appointments = await store.all('appointments');
@@ -1448,7 +1556,7 @@ app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, 
     id: uid('apt'), clientId: user.id, clientName: user.name, psychologistId: resolved.psychologist.id,
     psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
     service: resolved.service, slot: resolved.slotDate.toISOString(), status: 'held',
-    holdExpiresAt: new Date(Date.now() + 2 * 3600e3).toISOString(), psychologistDecision: 'pending', needsReassignment: false,
+    holdExpiresAt: paymentWaitExpiresAt(), psychologistDecision: 'pending', needsReassignment: false,
     paymentMethod: 'mercadopago', isFirst: resolved.isFirst, price: resolved.price, paidAmount: 0,
     remainingDue: resolved.price - resolved.dueNow, sessionLink: '', guestBooking: true, createdAt: nowIso(),
   });
@@ -1461,14 +1569,14 @@ app.post('/api/public/booking/checkout', rateLimit({ windowMs: 3600e3, max: 20, 
   await sendTemplateEmail(user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
     `Olá, ${user.name.split(' ')[0]}.`,
     ...appointmentLines(appt, [
-      'Seu horário ficou reservado por 2 horas enquanto o pagamento é concluído.',
+      'Seu horário ficou reservado por 10 minutos enquanto o pagamento é concluído.',
       'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
       'Após o pagamento confirmado, você recebe por e-mail o link para definir sua senha e acessar sua consulta.',
     ]),
   ], 'appointment_held', appt.id);
   await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
     `Cliente: ${user.name} (${user.email}).`,
-    ...appointmentLines(appt, ['Pré-marcação de visitante aguardando pagamento por até 2 horas.']),
+    ...appointmentLines(appt, ['Pré-marcação de visitante aguardando pagamento por até 10 minutos.']),
   ], 'admin_payment_pending', appt.id);
   const checkout = await createMpCheckoutForPayment(user, payment);
   if (!checkout.ok) {
@@ -1523,7 +1631,7 @@ app.post('/api/appointments', requireAuth(['cliente']), wrap(async (req, res) =>
   const dueNow = isFirst ? PRICES.first : PRICES.deposit;
   const appt = await store.insert('appointments', {
     id: uid('apt'), clientId: req.user.id, clientName: req.user.name, psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '', service, slot: slotDate.toISOString(),
-    status: 'held', holdExpiresAt: new Date(Date.now() + 2 * 3600e3).toISOString(), psychologistDecision: 'pending', needsReassignment: false,
+    status: 'held', holdExpiresAt: paymentWaitExpiresAt(), psychologistDecision: 'pending', needsReassignment: false,
     paymentMethod: 'mercadopago', isFirst, price, paidAmount: 0, remainingDue: price - dueNow,
     sessionLink: '', createdAt: nowIso(),
   });
@@ -1536,15 +1644,15 @@ app.post('/api/appointments', requireAuth(['cliente']), wrap(async (req, res) =>
   await sendTemplateEmail(req.user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
     `Olá, ${req.user.name.split(' ')[0]}.`,
     ...appointmentLines(appt, [
-      'Seu horário ficou reservado por 2 horas enquanto o pagamento é concluído.',
+      'Seu horário ficou reservado por 10 minutos enquanto o pagamento é concluído.',
       'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
     ]),
   ], 'appointment_held', appt.id);
   await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
     `Cliente: ${req.user.name} (${req.user.email}).`,
-    ...appointmentLines(appt, ['Pré-marcação aguardando pagamento por até 2 horas.']),
+    ...appointmentLines(appt, ['Pré-marcação aguardando pagamento por até 10 minutos.']),
   ], 'admin_payment_pending', appt.id);
-  res.status(201).json({ appointment: appt, payment, message: 'Horário reservado por 2 horas. Conclua o pagamento para confirmar.' });
+  res.status(201).json({ appointment: appt, payment, message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
 }));
 app.post('/api/appointments/:id/balance-payment', requireAuth(['cliente']), wrap(async (req, res) => {
   const appt = await store.get('appointments', req.params.id);
@@ -1629,7 +1737,7 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   if (appt.status === 'held' && (appt.holdRenewals || 0) >= 2) return res.status(400).json({ error: 'Esta reserva já foi remarcada 2 vezes. Conclua o pagamento ou fale com a clínica.' });
   const oldSlot = appt.slot;
   const updated = await store.update('appointments', appt.id, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, holdRenewals: appt.status === 'held' ? (appt.holdRenewals || 0) + 1 : (appt.holdRenewals || 0),
-    slot: slotDate.toISOString(), sessionLink: '', rescheduledAt: nowIso(), previousSlot: oldSlot, rescheduleCount: (appt.rescheduleCount || 0) + 1, rescheduleHistory: [...(appt.rescheduleHistory || []), { from: oldSlot, to: slotDate.toISOString(), at: nowIso(), by: req.user.id }], holdExpiresAt: appt.status === 'held' ? new Date(Date.now() + 2 * 3600e3).toISOString() : appt.holdExpiresAt,
+    slot: slotDate.toISOString(), sessionLink: '', rescheduledAt: nowIso(), previousSlot: oldSlot, rescheduleCount: (appt.rescheduleCount || 0) + 1, rescheduleHistory: [...(appt.rescheduleHistory || []), { from: oldSlot, to: slotDate.toISOString(), at: nowIso(), by: req.user.id }], holdExpiresAt: appt.status === 'held' ? paymentWaitExpiresAt() : appt.holdExpiresAt,
   });
   await audit(req.user, 'appointment_rescheduled', appt.id);
   const client = await store.get('users', appt.clientId).catch(() => null);
@@ -1659,6 +1767,7 @@ app.get('/api/test-product/status', requireAuth(['cliente', 'administrador_geral
   res.json({ product: { type: TEST_PRODUCT.type, amount: TEST_PRODUCT.amount, description: TEST_PRODUCT.description }, latest: publicTestPayment(payments[0]), payments: payments.slice(0, 10).map(publicTestPayment) });
 }));
 app.post('/api/test-product/purchase', requireAuth(['cliente', 'administrador_geral']), requireTestProductEnabled, wrap(async (req, res) => {
+  await expireHolds();
   // Reaproveita teste pendente recente do próprio usuário para não duplicar cobranças por clique repetido.
   const existing = (await store.all('payments'))
     .filter(p => p.userId === req.user.id && isTestPayment(p) && p.status === 'pending')
@@ -1675,16 +1784,17 @@ app.post('/api/test-product/purchase', requireAuth(['cliente', 'administrador_ge
 app.post('/api/plans/purchase' , requireAuth(['cliente']), wrap(async (req, res) => {
   const plan = PLANS.find(p => p.id === (req.body || {}).planId);
   if (!plan) return res.status(400).json({ error: 'Plano inválido.' });
+  await expireHolds();
   const allPayments = await store.all('payments');
   const pendingUps = (await store.all('user_plans'))
     .filter(u => u.userId === req.user.id && u.planId === plan.id && u.status === 'pending')
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  const freshUps = pendingUps.filter(u => (Date.now() - new Date(u.createdAt)) < 7*864e5);
+  const freshUps = pendingUps.filter(u => (Date.now() - new Date(u.createdAt)) < PAYMENT_WAIT_MS);
   for (const stale of pendingUps.filter(u => !freshUps.includes(u))) {
-    await store.update('user_plans', stale.id, { status: 'expired' });
-    for (const stalePay of allPayments.filter(pay2 => pay2.userPlanId === stale.id && pay2.status === 'pending' && !pay2.mpPaymentId)) {
-      await store.update('payments', stalePay.id, { status: 'expired' });
+    for (const stalePay of allPayments.filter(pay2 => pay2.userPlanId === stale.id && pay2.status !== 'paid')) {
+      await store.remove('payments', stalePay.id);
     }
+    await store.remove('user_plans', stale.id);
   }
   if (freshUps.length) {
     const keep = freshUps[0];
@@ -1698,8 +1808,8 @@ app.post('/api/plans/purchase' , requireAuth(['cliente']), wrap(async (req, res)
     for (const extra of freshUps.slice(1)) {
       const extraPays = allPayments.filter(pay2 => pay2.userPlanId === extra.id && pay2.status === 'pending');
       if (extraPays.every(pay2 => !pay2.mpPaymentId)) {
-        await store.update('user_plans', extra.id, { status: 'cancelled' });
-        for (const extraPay of extraPays) await store.update('payments', extraPay.id, { status: 'cancelled' });
+        for (const extraPay of extraPays) await store.remove('payments', extraPay.id);
+        await store.remove('user_plans', extra.id);
       }
     }
     return res.json({ userPlan: keep, payment: pay, reused: true, message: 'Você já tem este plano aguardando pagamento. Continue pelo pagamento pendente; não pague duas vezes.' });
@@ -1746,7 +1856,7 @@ async function paymentCheckoutSummary(payment) {
         holdExpiresAt: appt.status === 'held' ? (appt.holdExpiresAt || null) : null,
       };
       summary.holdNote = appt.status === 'held'
-        ? 'Seu horário está travado por 2 horas enquanto o pagamento é concluído. A consulta só é confirmada após a confirmação do pagamento.'
+        ? 'Seu horário está travado por 10 minutos enquanto o pagamento é concluído. A consulta só é confirmada após a confirmação do pagamento.'
         : 'Consulta já reservada na PSI Social. Conclua o saldo para deixar tudo certo antes da sessão.';
     }
   }
@@ -1793,7 +1903,7 @@ async function createMpCheckoutForPayment(actor, payment) {
     },
     expires: true,
     expiration_date_from: mpDateTimeSaoPaulo(now),
-    expiration_date_to: mpDateTimeSaoPaulo(new Date(now.getTime() + 2 * 3600e3)),
+    expiration_date_to: mpDateTimeSaoPaulo(new Date(now.getTime() + PAYMENT_WAIT_MS)),
   };
   // Sem payer de propósito: o Mercado Pago identifica o comprador no
   // Checkout Pro. Enviar nome/e-mail da PSI Social pode divergir da conta
@@ -1852,6 +1962,7 @@ async function createMpCheckoutForPayment(actor, payment) {
   return { ok: true, initPoint, preferenceId: body.id, mercadoPagoMode: mpTokenMode(), payment: updatedPayment };
 }
 app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_geral']), wrap(async (req, res) => {
+  await expireHolds();
   const payment = await store.get('payments', req.params.id);
   if (!payment || payment.userId !== req.user.id) return res.status(404).json({ error: 'Pagamento não encontrado.' });
   if (payment.status === 'paid') return res.json({ alreadyPaid: true });
@@ -1866,7 +1977,7 @@ app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_ge
     const up = await store.get('user_plans', payment.userPlanId);
     if (!up || up.status !== 'pending') return res.status(409).json({ error: 'Este plano não está aguardando pagamento. Fale com a clínica.' });
   }
-  if (hasCurrentMpCheckout(payment) && payment.checkoutCreatedAt && (Date.now() - new Date(payment.checkoutCreatedAt)) < 100*60e3) {
+  if (hasCurrentMpCheckout(payment) && payment.checkoutCreatedAt && (Date.now() - new Date(payment.checkoutCreatedAt)) < (PAYMENT_WAIT_MS - 30e3)) {
     return res.json({ initPoint: payment.initPoint, preferenceId: payment.preferenceId, reused: true, summary: await paymentCheckoutSummary(payment) });
   }
   const result = await createMpCheckoutForPayment(req.user, payment);
@@ -1880,8 +1991,24 @@ app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_ge
   res.json({ initPoint: result.initPoint, preferenceId: result.preferenceId, mercadoPagoMode: result.mercadoPagoMode, summary: await paymentCheckoutSummary(result.payment || payment) });
 }));
 app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral', 'administrativo', 'recepcao']), wrap(async (req, res) => {
+  await expireHolds();
   const payment = await store.get('payments', req.params.id);
-  if (!payment) return res.status(404).json({ error: 'Pagamento não encontrado.' });
+  if (!payment) {
+    // Operação expirou (10 min) e sumiu; se o MP aprovou mesmo assim,
+    // alerta órfão para a clínica em vez de 404 silencioso.
+    if (MP_TOKEN) {
+      const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(req.params.id)}`);
+      const found = status >= 200 && status < 300 ? (body.results || []).find(x => x.status === 'approved') : null;
+      if (found) {
+        await alertOrphanMpPayment(found.id, req.params.id, found.transaction_amount, 'mercadopago-check-expired');
+        return res.status(409).json({
+          code: 'PAYMENT_EXPIRED_ORPHAN', confirmed: false,
+          error: 'Este pagamento foi aprovado depois que a reserva expirou (espera de 10 minutos). Não pague de novo: a clínica foi avisada e vai resolver com você.',
+        });
+      }
+    }
+    return res.status(404).json({ error: 'Pagamento não encontrado. Se a espera de 10 minutos passou, a operação expirou; agende novamente.' });
+  }
   if (payment.userId !== req.user.id && !hasAnyRole(req.user, ['administrador_geral','administrativo','recepcao'])) return res.status(403).json({ error: 'Sem acesso.' });
   if (payment.status === 'paid') return res.json({ payment, confirmed: true });
   if (!MP_TOKEN) return res.status(503).json({ error: 'Mercado Pago ainda não configurado no servidor.', diagnosticCode: 'MP_0_NOT_CONFIGURED' });
@@ -1904,6 +2031,25 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
   });
   res.json({ payment: confirmed, confirmed: true });
 }));
+/* Pagamento aprovado depois que a operação expirou (10 min) e sumiu:
+   não recria consulta/plano/financeiro; alerta a clínica uma única vez
+   por pagamento do Mercado Pago para reembolso/aproveitamento manual. */
+async function alertOrphanMpPayment(mpPaymentId, externalReference, amount, source) {
+  const key = `${mpPaymentId}:${externalReference || ''}`;
+  const audits = await store.all('audit_log');
+  if (audits.some(a => a.action === 'payment_orphan_mp' && String(a.detail || '').startsWith(key))) return false;
+  await audit(null, 'payment_orphan_mp', `${key};amount=${roundMoney(amount)};via=${source}`);
+  const lines = [
+    `Pagamento aprovado no Mercado Pago (${mpPaymentId}) de ${fmtBRL(amount)} chegou depois que a operação expirou (espera de 10 minutos) e já tinha sido removida.`,
+    'Nenhuma consulta, plano ou lançamento foi recriado automaticamente. Verifique no Mercado Pago e reembolse ou combine o aproveitamento com a pessoa.',
+  ];
+  await notifyAdmin('Pagamento aprovado após expiração (órfão) — PSI Social', 'Pagamento órfão', lines, 'admin_payment_orphan', String(mpPaymentId)).catch(() => null);
+  await createInternalNotifications({
+    roles: ['administrador_geral', 'administrativo'], type: 'pagamento_orfao',
+    title: 'Pagamento aprovado após expiração', body: lines[0], tab: 'finance', relatedId: String(mpPaymentId),
+  }).catch(() => null);
+  return true;
+}
 async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
   const { status, body } = await mpFetch(`/v1/payments/${encodeURIComponent(mpPaymentId)}`);
   if (status < 200 || status >= 300) {
@@ -1913,7 +2059,10 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
   }
   if (body.status !== 'approved' || !body.external_reference) return false;
   const payment = await store.get('payments', body.external_reference);
-  if (!payment) return false;
+  if (!payment) {
+    await alertOrphanMpPayment(body.id, body.external_reference, body.transaction_amount, source);
+    return false;
+  }
   if ((isTestPayment(payment) && body.currency_id !== 'BRL') || (body.currency_id && body.currency_id !== 'BRL')) return false;
   if (Math.abs(Number(body.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return false;
   await confirmPayment(payment, source, {
@@ -2539,7 +2688,7 @@ app.post('/api/schedule-change-requests/:id/decision', requireAuth(['administrad
         from: oldSlot, to: requestedSlot.toISOString(), at: nowIso(),
         by: req.user.id, scheduleChangeRequestId: request.id,
       }],
-      holdExpiresAt: appt.status === 'held' ? new Date(Date.now() + 2 * 3600e3).toISOString() : appt.holdExpiresAt,
+      holdExpiresAt: appt.status === 'held' ? paymentWaitExpiresAt() : appt.holdExpiresAt,
     });
   }
   const updatedRequest = await store.update('schedule_change_requests', request.id, {
@@ -2909,13 +3058,13 @@ function manualPaymentStatusLines(appt, paymentLink) {
   if (appt.paymentStatus === 'pay_later') {
     return [
       `Pagamento: combinado para depois, no valor de ${fmtBRL(appt.remainingDue)}.`,
-      ...(paymentLink ? [`Se preferir pagar online, use este link do Mercado Pago (válido por 2 horas): ${paymentLink}`] : []),
+      ...(paymentLink ? [`Se preferir pagar online, use este link do Mercado Pago (válido por 10 minutos): ${paymentLink}`] : []),
     ];
   }
   return [
     `Pagamento pendente: ${fmtBRL(appt.remainingDue)}.`,
     ...(paymentLink
-      ? [`Pague online pelo Mercado Pago neste link (válido por 2 horas; se expirar, peça um novo à clínica): ${paymentLink}`]
+      ? [`Pague online pelo Mercado Pago neste link (válido por 10 minutos; se expirar, peça um novo à clínica): ${paymentLink}`]
       : ['A clínica enviará as orientações de pagamento. Não pague por outro meio sem confirmar com a clínica.']),
   ];
 }
@@ -3765,8 +3914,8 @@ app.post('/api/manual-appointments/:id/payment-link', requireAuth(['administrado
     emailed: Boolean(emailRecord),
     emailStatus: emailRecord ? emailRecord.status : (isEmail(patient.email) ? 'not_sent' : 'no_email'),
     message: emailRecord
-      ? 'Link de pagamento gerado e enviado ao paciente por e-mail (válido por 2 horas).'
-      : 'Link de pagamento gerado (válido por 2 horas). Envie ao paciente pelo canal combinado.',
+      ? 'Link de pagamento gerado e enviado ao paciente por e-mail (válido por 10 minutos).'
+      : 'Link de pagamento gerado (válido por 10 minutos). Envie ao paciente pelo canal combinado.',
   });
 }));
 /* Marcar pago: entra no fluxo de caixa/financeiro como pagamento pago
@@ -4293,8 +4442,8 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   });
   const alerts = [];
   if (pending.length) alerts.push({ type: 'payment', level: 'warning', title: `${pending.length} pagamento(s) pendente(s)`, detail: `${pending.reduce((s,p)=>s+p.amount,0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} aguardando confirmação.`, tab: 'finance' });
-  const heldSoon = appointments.filter(a => a.status === 'held' && new Date(a.holdExpiresAt) - now < 30 * 60e3 && new Date(a.holdExpiresAt) > now);
-  if (heldSoon.length) alerts.push({ type: 'hold', level: 'warning', title: `${heldSoon.length} reserva(s) expirando em até 30 min`, detail: 'Confira se o pagamento foi concluído antes de liberar o horário.', tab: 'appointments' });
+  const heldSoon = appointments.filter(a => a.status === 'held' && new Date(a.holdExpiresAt) - now < PAYMENT_WAIT_MS && new Date(a.holdExpiresAt) > now);
+  if (heldSoon.length) alerts.push({ type: 'hold', level: 'warning', title: `${heldSoon.length} reserva(s) expirando em até 10 min`, detail: 'Confira se o pagamento foi concluído antes de liberar o horário.', tab: 'appointments' });
   const unassigned = appointments.filter(a => ['confirmed','held'].includes(a.status) && !a.psychologistId);
   if (unassigned.length) alerts.push({ type: 'unassigned', level: 'danger', title: `${unassigned.length} consulta(s) sem psicóloga/o atribuída(o)`, detail: 'Atribua uma profissional na Agenda para ela ver a consulta e registrar anotações.', tab: 'appointments' });
   const pendingStaff = staff.filter(u => (u.status || 'active') === 'pending');
@@ -5364,7 +5513,7 @@ app.patch('/api/admin/settings', requireAuth(['administrador_geral']), wrap(asyn
     supportEmail: 'administrativopsisocial@gmail.com',
     supportWhatsapp: cleanText(body.supportWhatsapp ?? current.supportWhatsapp ?? '', 40),
     sessionLinkWindow: cleanText(body.sessionLinkWindow ?? current.sessionLinkWindow ?? '24h a 2h antes', 80),
-    bookingHoldHours: 2,
+    bookingHoldMinutes: PAYMENT_WAIT_MINUTES,
     updatedAt: nowIso(), updatedBy: req.user.id,
   };
   if (patch.supportEmail && !isEmail(patch.supportEmail)) return res.status(400).json({ error: 'E-mail de suporte inválido.' });
@@ -5637,6 +5786,18 @@ function startReminderScheduler() {
   if (reminderInitialTimer.unref) reminderInitialTimer.unref();
   if (reminderTimer.unref) reminderTimer.unref();
   console.log(`Lembretes automáticos ativos a cada ${REMINDERS_INTERVAL_MINUTES} min (primeira varredura em ${REMINDERS_INITIAL_DELAY_SECONDS}s).`);
+}
+/* Expiração de operações não pagas (10 min): varredura própria a cada
+   minuto, independente dos lembretes, para agenda/financeiro nunca
+   mostrarem operação vencida mesmo sem ninguém abrir o site. */
+let paymentExpiryTimer = null;
+function startPaymentExpiryScheduler() {
+  if (paymentExpiryTimer) return;
+  const tick = () => expireHolds().catch(err => console.error('payment_expiry_scheduler', err && err.message ? err.message : err));
+  const initial = setTimeout(tick, 15e3);
+  paymentExpiryTimer = setInterval(tick, 60e3);
+  if (initial.unref) initial.unref();
+  if (paymentExpiryTimer.unref) paymentExpiryTimer.unref();
 }
 app.post('/api/admin/reminders/run', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const dryRun = Boolean((req.body || {}).dryRun);
@@ -6277,6 +6438,114 @@ app.post('/api/admin/test-data/cleanup', requireAuth(['administrador_geral']), w
   });
 }));
 
+/* ---------- Limpeza total de clientes (somente admin geral) ----------
+   Autorizada por Willian em 2026-12-22: todos os clientes atuais são
+   testes. Remove clientes site/manual e tudo que está vinculado
+   (consultas, pagamentos, planos, créditos, notificações, arquivos,
+   notas, fila de e-mail, sessões/convites). Preserva equipe (inclusive
+   conta multi-perfil equipe+cliente), configurações, marketing e
+   despesas/lançamentos não vinculados. Prévia só com contagens;
+   execução exige digitar APAGAR CLIENTES e recalcula no servidor. */
+const ALL_CLIENTS_CLEANUP_CONFIRMATION = 'APAGAR CLIENTES';
+async function buildAllClientsCleanupPreview() {
+  const users = await store.all('users');
+  const clients = users.filter(u => hasRole(u, 'cliente') && !hasAnyRole(u, STAFF_ROLES));
+  const preservedStaffClients = users.filter(u => hasRole(u, 'cliente') && hasAnyRole(u, STAFF_ROLES)).length;
+  const clientIds = new Set(clients.map(u => u.id));
+  const clientEmails = new Set(clients.map(u => String(u.email || '').toLowerCase()).filter(Boolean));
+  const clientPhones = new Set(clients.map(u => String(u.phone || '').replace(/\D/g, '')).filter(x => x.length >= 10));
+  const appointments = (await store.all('appointments')).filter(a => clientIds.has(a.clientId));
+  const apptIds = new Set(appointments.map(a => a.id));
+  const userPlans = (await store.all('user_plans')).filter(up => clientIds.has(up.userId));
+  const planIds = new Set(userPlans.map(up => up.id));
+  const payments = (await store.all('payments')).filter(pay =>
+    clientIds.has(pay.userId) || apptIds.has(pay.appointmentId) || planIds.has(pay.userPlanId));
+  const payIds = new Set(payments.map(pay => pay.id));
+  const relatedIds = new Set([...clientIds, ...apptIds, ...planIds, ...payIds]);
+  const creditLedger = (await store.all('credit_ledger')).filter(l =>
+    clientIds.has(l.userId) || planIds.has(l.userPlanId) || apptIds.has(l.appointmentId));
+  const notifications = (await store.all('notifications')).filter(n =>
+    clientIds.has(n.userId) || clientIds.has(n.senderId) || relatedIds.has(n.relatedId));
+  const patientFiles = (await store.all('patient_files')).filter(f =>
+    clientIds.has(f.patientId) || clientIds.has(f.clientId) || apptIds.has(f.appointmentId));
+  const clinicalNotes = (await store.all('clinical_notes')).filter(n =>
+    clientIds.has(n.patientId) || clientIds.has(n.clientId) || apptIds.has(n.appointmentId));
+  const scheduleRequests = (await store.all('schedule_change_requests')).filter(r =>
+    apptIds.has(r.appointmentId) || clientIds.has(r.requestedBy));
+  const financeEntries = (await store.all('finance_entries')).filter(e =>
+    apptIds.has(e.appointmentId) || clientIds.has(e.clientId) || clientIds.has(e.userId));
+  const emailQueue = (await store.all('email_queue')).filter(m =>
+    relatedIds.has(m.relatedId) || clientEmails.has(String(m.to || '').toLowerCase()));
+  const sessions = (await store.all('sessions')).filter(x => clientIds.has(x.userId));
+  const invites = (await store.all('invites')).filter(x =>
+    clientIds.has(x.userId) || clientEmails.has(String(x.email || '').toLowerCase()));
+  const passwordCodes = (await store.all('password_change_codes')).filter(x => clientIds.has(x.userId));
+  const waitlist = (await store.all('waitlist_entries')).filter(w =>
+    clientIds.has(w.userId) || clientIds.has(w.clientId)
+    || clientEmails.has(String(w.email || '').toLowerCase())
+    || clientPhones.has(String(w.phone || '').replace(/\D/g, '')));
+  const sets = {
+    clients, appointments, payments, userPlans, creditLedger, notifications,
+    patientFiles, clinicalNotes, scheduleRequests, financeEntries,
+    emailQueue, sessions, invites, passwordCodes, waitlist,
+  };
+  return {
+    generatedAt: nowIso(),
+    confirmationPhrase: ALL_CLIENTS_CLEANUP_CONFIRMATION,
+    counts: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.length])),
+    preserved: { staffAndAdmin: users.length - clients.length, staffWithClientRole: preservedStaffClients },
+    warnings: [
+      'Apaga TODOS os clientes atuais (site e manual) e os vínculos listados. Use somente porque os clientes atuais são testes.',
+      'Equipe (Bruna/admin e demais perfis), configurações, marketing e despesas não vinculadas são preservados.',
+      'Baixe o backup JSON antes. A exclusão é definitiva e fica auditada sem dados pessoais.',
+    ],
+    _sets: sets,
+  };
+}
+app.get('/api/admin/clients-cleanup/preview', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const preview = await buildAllClientsCleanupPreview();
+  const { _sets, ...publicPreview } = preview;
+  res.json(publicPreview);
+}));
+app.post('/api/admin/clients-cleanup', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const body = req.body || {};
+  const confirmText = cleanText(body.confirmText || '', 80).toUpperCase().replace(/\s+/g, ' ');
+  if (body.confirm !== true || confirmText !== ALL_CLIENTS_CLEANUP_CONFIRMATION) {
+    return res.status(400).json({
+      error: `Confirmação digitada necessária: digite ${ALL_CLIENTS_CLEANUP_CONFIRMATION}.`,
+      code: 'ALL_CLIENTS_CLEANUP_CONFIRMATION_REQUIRED',
+      confirmationPhrase: ALL_CLIENTS_CLEANUP_CONFIRMATION,
+    });
+  }
+  if (body.backupDownloaded !== true) {
+    return res.status(400).json({
+      error: 'Baixe o backup JSON antes de apagar os clientes.',
+      code: 'BACKUP_REQUIRED',
+    });
+  }
+  const preview = await buildAllClientsCleanupPreview();
+  const sets = preview._sets;
+  const tableOf = {
+    emailQueue: 'email_queue', notifications: 'notifications', patientFiles: 'patient_files',
+    clinicalNotes: 'clinical_notes', scheduleRequests: 'schedule_change_requests',
+    financeEntries: 'finance_entries', sessions: 'sessions', invites: 'invites',
+    passwordCodes: 'password_change_codes', waitlist: 'waitlist_entries',
+    creditLedger: 'credit_ledger', payments: 'payments', userPlans: 'user_plans',
+    appointments: 'appointments', clients: 'users',
+  };
+  const deleted = {};
+  for (const [key, table] of Object.entries(tableOf)) {
+    deleted[key] = 0;
+    for (const row of sets[key]) { await store.remove(table, row.id); deleted[key] += 1; }
+  }
+  await audit(req.user, 'all_clients_cleanup',
+    Object.entries(deleted).map(([k, v]) => `${k}=${v}`).join(';'));
+  res.json({
+    ok: true, deleted, preserved: preview.preserved,
+    message: `Limpeza concluída: ${deleted.clients} cliente(s) apagado(s) com consultas, pagamentos, planos e vínculos. Equipe, configurações, marketing e despesas não vinculadas foram preservados.`,
+  });
+}));
+
 /* ---------- Seed seguro ---------- */
 const MARKETING_SEED = [
   ['Conheça a PSI Social', 'Post', 'Institucional', 'Apresentar a clínica online, quem atende e como funciona o primeiro contato.', 'Conheça a PSI Social, clínica de psicologia online. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
@@ -6405,5 +6674,6 @@ store.init()
   .then(() => app.listen(PORT, () => {
     console.log(`PSI Social rodando na porta ${PORT} (store: ${store.kind})`);
     startReminderScheduler();
+    startPaymentExpiryScheduler();
   }))
   .catch(err => { console.error('Falha ao iniciar:', err); process.exit(1); });
