@@ -601,7 +601,11 @@ const views = {
         </div>
         <p class="hero-who">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168</p>
       </div>
-      <aside class="hero-card hero-next" aria-label="Próximos horários disponíveis">
+      <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
+        <figure class="hero-photo">
+          <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
+          <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87168</span></figcaption>
+        </figure>
         <p class="eyebrow">Próximos horários</p>
         ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
         <p class="muted small">Dias úteis, 8h às 18h (pausa 12h–14h, horário de Brasília). O link da sessão chega entre 24h e 2h antes.</p>
@@ -650,7 +654,10 @@ const views = {
     </section>
 
     <section class="section-clean who-band">
-      <div>
+      <figure class="who-photo">
+        <picture><source srcset="/bruna-psicologia.webp" type="image/webp"><img src="/bruna-psicologia.jpg" width="640" height="800" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168" loading="lazy" decoding="async"></picture>
+      </figure>
+      <div class="who-copy">
         <p class="eyebrow">Quem atende</p>
         <h2>Bruna Rafaela Vieira Rocha</h2>
         <p class="muted">Psicóloga · CRP 04/87168 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
