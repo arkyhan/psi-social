@@ -1406,7 +1406,7 @@ app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('publi
 /* ---------- Autenticação ---------- */
 app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipKey('register') }), wrap(async (req, res) => {
   const { name, email, password, phone, inviteCode, termsAccepted } = req.body || {};
-  const identity = patientIdentity(req.body || {});
+  const identity = patientIdentity({ cpf: (req.body || {}).cpf });
   if (identity.error) return res.status(400).json({ error: identity.error });
   const cleanMail = cleanEmail(email);
   const registerPasswordError = validateNewPassword(password);
@@ -4026,10 +4026,10 @@ app.post('/api/manual-patients', requireAuth(['administrador_geral', 'recepcao',
   const name = cleanText(body.name, 160);
   const email = cleanEmail(body.email || '');
   const phone = cleanText(body.phone || '', 40);
-  const adminNotes = cleanText(body.adminNotes ?? body.notes ?? body.notesAdmin ?? body.administrativeNotes ?? '', 1000);
+  const adminNotes = ''; // cadastro de paciente: só nome, telefone, e-mail e CPF
   if (name.length < 2) return res.status(400).json({ error: 'Informe o nome do paciente.' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'Informe um e-mail válido ou deixe em branco.' });
-  const identity = patientIdentity(body);
+  const identity = patientIdentity({ cpf: body.cpf });
   if (identity.error) return res.status(400).json({ error: identity.error });
   const users = await store.all('users');
   if (identity.cpf && users.some(u => cpfDigits(u.cpf) === identity.cpf)) {
@@ -4125,32 +4125,21 @@ app.patch('/api/manual-patients/:id', requireAuth(['administrador_geral', 'recep
   if (!loaded) return;
   const { patient } = loaded;
   const body = req.body || {};
-  // Quem não recebeu o detalhe (recepção) não apaga CPF/nascimento/
-  // endereço/notas ao salvar com esses campos vazios no formulário.
+  // Cadastro de paciente é só nome/telefone/e-mail/CPF. Nascimento,
+  // endereço e observações antigos ficam preservados no banco/detalhe,
+  // mas não são pedidos nem alterados por este formulário.
   const ownPatient = patient.createdBy === req.user.id
     || patient.assignedPsychologistId === req.user.id
     || loaded.appointments.some(a => a.clientId === patient.id && a.psychologistId === req.user.id);
   const hasDetail = hasRole(req.user, 'administrador_geral') || (hasRole(req.user, 'psicologo') && ownPatient);
-  if (!hasDetail) {
-    if (!cpfDigits(body.cpf)) body.cpf = patient.cpf || '';
-    if (!body.birthDate && !body.dateOfBirth) body.birthDate = patient.birthDate || '';
-    const partsEmpty = !body.addressParts || !Object.values(body.addressParts).some(v => String(v || '').trim());
-    if (!body.address && partsEmpty && !body.street && !body.addressStreet) {
-      body.address = patient.address || ''; body.addressParts = patient.addressParts || {};
-    }
-    if (!cleanText(body.adminNotes ?? body.notes ?? body.notesAdmin ?? '', 1000)) {
-      body.adminNotes = patient.adminNotes || patient.notesAdmin || '';
-    }
-  }
+  if (!hasDetail && !cpfDigits(body.cpf)) body.cpf = patient.cpf || '';
   const name = body.name === undefined ? patient.name : cleanText(body.name, 160);
   const email = body.email === undefined ? (patient.email || '') : cleanEmail(body.email || '');
   const phone = body.phone === undefined ? (patient.phone || '') : cleanText(body.phone || '', 40);
-  const adminNotes = body.adminNotes === undefined && body.notes === undefined && body.notesAdmin === undefined
-    ? (patient.adminNotes || patient.notesAdmin || '')
-    : cleanText(body.adminNotes ?? body.notes ?? body.notesAdmin ?? '', 1000);
+  const adminNotes = patient.adminNotes || patient.notesAdmin || '';
   if (name.length < 2) return res.status(400).json({ error: 'Informe o nome do paciente.' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'Informe um e-mail válido ou deixe em branco.' });
-  const identity = patientIdentity(body, patient);
+  const identity = patientIdentity({ cpf: body.cpf }, patient);
   if (identity.error) return res.status(400).json({ error: identity.error });
   if (identity.cpf && identity.cpf !== cpfDigits(patient.cpf)) {
     const users = await store.all('users');
@@ -5254,20 +5243,11 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   if (user.passwordHash && email !== (user.email || '') && !isAdministradorGeral(req.user)) {
     return res.status(403).json({ error: 'E-mail de acesso de conta com login só o administrador geral altera.', code: 'PERMISSION_DENIED' });
   }
-  if (!isAdministradorGeral(req.user)) {
-    // Recepção não recebe CPF/nascimento/endereço completos: campo vazio
-    // ou mascarado preserva o valor salvo em vez de apagar ao salvar.
-    if (!cpfDigits(body.cpf)) body.cpf = user.cpf || '';
-    if (!body.birthDate && !body.dateOfBirth) body.birthDate = user.birthDate || '';
-    const partsEmpty = !body.addressParts || !Object.values(body.addressParts).some(v => String(v || '').trim());
-    if (!body.address && partsEmpty && !body.street && !body.addressStreet) {
-      body.address = user.address || ''; body.addressParts = user.addressParts || {};
-    }
-    if (!cleanText(body.adminNotes ?? body.notesAdmin ?? body.observations ?? '', 1000)) {
-      body.adminNotes = user.adminNotes || user.notesAdmin || '';
-    }
-  }
-  const identity = patientIdentity(body, user);
+  // Só nome/telefone/e-mail/CPF são editáveis do cliente; nascimento,
+  // endereço e observações legados são preservados sem serem pedidos.
+  // Recepção não recebe CPF completo: campo vazio preserva o salvo.
+  if (!isAdministradorGeral(req.user) && !cpfDigits(body.cpf)) body.cpf = user.cpf || '';
+  const identity = patientIdentity({ cpf: body.cpf }, user);
   if (identity.error) return res.status(400).json({ error: identity.error });
   const users = await store.all('users');
   if (identity.cpf && users.some(u => u.id !== user.id && cpfDigits(u.cpf) === identity.cpf)) {
@@ -5276,9 +5256,7 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   if (email && users.some(u => u.id !== user.id && String(u.email || '').toLowerCase() === email)) {
     return res.status(409).json({ error: 'Já existe outra conta/paciente com este e-mail.', code: 'EMAIL_ALREADY_REGISTERED' });
   }
-  const adminNotes = body.adminNotes === undefined && body.notesAdmin === undefined && body.observations === undefined
-    ? (user.adminNotes || user.notesAdmin || '')
-    : cleanText(body.adminNotes ?? body.notesAdmin ?? body.observations ?? '', 1000);
+  const adminNotes = user.adminNotes || user.notesAdmin || '';
   const nextActive = body.active === undefined ? user.active !== false : Boolean(body.active);
   const updated = await store.update('users', user.id, {
     name, phone, email, cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address,

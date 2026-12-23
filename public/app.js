@@ -2990,7 +2990,7 @@ window.openQuickAdd = async (presetSlot = '') => {
   <div class="modal-card reschedule-card quick-add-card schedule-modal-card" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle">
     <div class="booking-panel-head">
       <div><p class="eyebrow">Agenda · adicionar</p><h2 id="quickAddTitle">Adicionar alguém</h2>
-      <p class="muted small">Paciente externo/manual na sua agenda. Busque quem já existe ou cadastre só com o nome (contato opcional).</p></div>
+      <p class="muted small">Paciente externo/manual na sua agenda. Busque quem já existe ou cadastre só com nome, telefone, e-mail e CPF.</p></div>
       <button type="button" class="btn" id="qaClose" data-modal-own-close aria-label="Fechar">Fechar</button>
     </div>
     <form id="qaForm" class="schedule-modal-body quick-add-body" autocomplete="off">
@@ -3000,9 +3000,10 @@ window.openQuickAdd = async (presetSlot = '') => {
         <div id="qaResults" class="qa-results" aria-live="polite"></div>
         <p class="muted small" id="qaSelected" hidden></p>
         <div class="form-grid" id="qaNewFields">
-          <label>Nome do novo paciente<input id="qaName" maxlength="160" placeholder="Nome completo"></label>
-          <label>Telefone/WhatsApp (opcional)<input id="qaPhone" maxlength="40" placeholder="(00) 00000-0000"></label>
-          <label class="span-2">E-mail (opcional)<input id="qaEmail" type="email" placeholder="paciente@exemplo.com — para link de pagamento e avisos"></label>
+          <label>Nome completo<input id="qaName" maxlength="160" autocomplete="name" placeholder="Nome completo"></label>
+          <label>Telefone/WhatsApp<input id="qaPhone" type="tel" maxlength="40" autocomplete="tel" placeholder="(00) 00000-0000"></label>
+          <label>E-mail<input id="qaEmail" type="email" autocomplete="email" placeholder="paciente@exemplo.com"></label>
+          <label>CPF<input id="qaCpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00"></label>
         </div>
       </fieldset>
       <fieldset><legend>2. Consulta</legend>
@@ -3093,7 +3094,7 @@ window.openQuickAdd = async (presetSlot = '') => {
         $('qaResults').innerHTML = list.length
           ? list.map(pt => `<button type="button" class="qa-result" data-qa-patient="${esc(pt.id)}">
               <strong>${esc(pt.name)}</strong><span class="muted small">${esc(pt.email || 'sem e-mail')}${pt.phone ? ' · ' + esc(pt.phone) : ''}${pt.pendingAmount > 0 ? ` · ${money(pt.pendingAmount)} a receber` : ''}</span></button>`).join('')
-          : '<p class="muted small">Nenhum cliente atribuído com esse nome. Cadastre abaixo só com o nome.</p>';
+          : '<p class="muted small">Nenhum cliente atribuído com esse nome. Cadastre abaixo só com nome, telefone, e-mail e CPF.</p>';
         $('qaResults').querySelectorAll('[data-qa-patient]').forEach(btn => btn.addEventListener('click', () => {
           selectedPatient = list.find(pt => String(pt.id) === btn.dataset.qaPatient);
           $('qaSelected').hidden = false;
@@ -3138,6 +3139,7 @@ window.openQuickAdd = async (presetSlot = '') => {
           name: $('qaName').value.trim(),
           email: $('qaEmail').value.trim(),
           phone: $('qaPhone').value.trim(),
+          cpf: $('qaCpf').value.trim(),
           assignedPsychologistId: me.id,
         }) });
         patient = created.patient;
@@ -3216,8 +3218,8 @@ window.noteFor = async (id) => { const text = await promptModal({ title: 'Anota�
    se um endpoint ainda não estiver ativo no servidor.
    Endpoints esperados:
      GET    /api/manual-patients[?includeArchived=1]
-     POST   /api/manual-patients            { name, email?, phone?, notesAdmin? }
-     PATCH  /api/manual-patients/:id        { name, email?, phone?, notesAdmin? }
+     POST   /api/manual-patients            { name, phone?, email?, cpf? }
+     PATCH  /api/manual-patients/:id        { name, phone?, email?, cpf? }
      POST   /api/manual-patients/:id/archive
      POST   /api/manual-patients/:id/appointments
             { psychologistId, service, slot, price, paymentStatus:
@@ -3382,11 +3384,11 @@ function manualPatientCardHtml(p) {
     ${expanded ? `<div class="patient-row-details">
       <dl class="patient-detail-grid">
         <div><dt>CPF</dt><dd>${esc(p.cpf || p.cpfMasked || 'Não informado')}</dd></div>
-        <div><dt>Data de nascimento</dt><dd>${p.birthDate ? esc(fmtDateOnly(p.birthDate)) : 'Não informada'}${p.age != null ? ` · ${p.age} ano(s)` : ''}</dd></div>
+        ${p.birthDate ? `<div><dt>Data de nascimento</dt><dd>${esc(fmtDateOnly(p.birthDate))}${p.age != null ? ` · ${p.age} ano(s)` : ''}</dd></div>` : ''}
         <div><dt>Ativo</dt><dd>${p.active === false || archived ? 'Não' : 'Sim'}</dd></div>
         <div><dt>Telefone</dt><dd>${esc(fmtPhone(p.phone) || 'Não informado')}</dd></div>
         <div><dt>E-mail</dt><dd>${esc(p.email || 'Não informado')}</dd></div>
-        <div class="span-2"><dt>Endereço</dt><dd>${esc(p.address || 'Não informado')}</dd></div>
+        ${p.address ? `<div class="span-2"><dt>Endereço</dt><dd>${esc(p.address)}</dd></div>` : ''}
         <div><dt>Próxima consulta</dt><dd>${esc(next)}</dd></div>
         <div><dt>Situação</dt><dd>${archived ? 'Arquivado' : (p.hasLogin || p.linked) ? 'Conta vinculada' : 'Paciente manual'}${p.pendingAmount > 0 ? ` · ${money(p.pendingAmount)} a receber` : ' · sem pendência'}</dd></div>
       </dl>
@@ -3422,17 +3424,13 @@ function manualPatientFormHtml() {
     || (manualState.editingId ? manualState.patients.find(x => String(x.id) === String(manualState.editingId)) : null);
   return `<section class="card manual-form-card form-panel" id="manualPatientFormCard">
     <h3>${p ? `Editar cliente — ${esc(p.name || '')}` : 'Cadastrar cliente'}</h3>
-    <p class="muted small">Cadastro manual, sem login/senha: aparece na lista de Clientes como qualquer outro. Se a pessoa depois se cadastrar no site com o mesmo e-mail, o histórico é vinculado automaticamente. Nome é obrigatório; telefone, e-mail, CPF, nascimento e endereço são opcionais.</p>
+    <p class="muted small">Cadastro manual, sem login/senha: aparece na lista de Clientes como qualquer outro. Se a pessoa depois se cadastrar no site com o mesmo e-mail, o histórico é vinculado automaticamente. Só nome completo, telefone, e-mail e CPF.</p>
     <form id="manualPatientForm" class="form-grid" data-patient-id="${p ? esc(p.id) : ''}">
       <label>Nome completo<input name="name" required maxlength="160" autocomplete="name" value="${esc(p?.name || '')}" placeholder="Nome do paciente"></label>
       <label>Telefone/WhatsApp<input name="phone" type="tel" autocomplete="tel" value="${esc(p?.phone || '')}" placeholder="(00) 00000-0000"></label>
       <label>E-mail<input name="email" type="email" autocomplete="email" value="${esc(p?.email || '')}" placeholder="paciente@exemplo.com"></label>
       <label>CPF<input name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" value="${esc(p?.cpf || '')}" placeholder="000.000.000-00"></label>
-      <label>Data de nascimento<input name="birthDate" type="date" autocomplete="bday" value="${esc(p?.birthDate || '')}"></label>
-      ${addressFieldsHtml(p || {})}
-      <label class="check"><input type="checkbox" name="active" ${!p || p.active !== false ? 'checked' : ''}> <span>Paciente ativo</span></label>
-      <label class="span-2">Observações administrativas (opcional)
-        <textarea name="notesAdmin" rows="3" maxlength="1000" placeholder="Somente informações administrativas (ex.: prefere WhatsApp, indicado por...). Não registre conteúdo clínico aqui.">${esc(p ? manualPatientNotes(p) : '')}</textarea></label>
+      ${p ? `<label class="check"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}> <span>Paciente ativo</span></label>` : ''}
       <p class="error small span-2" id="manualPatientError" role="alert"></p>
       <div class="row-actions span-2">
         <button type="submit" class="btn primary">${p ? 'Salvar alterações' : 'Cadastrar cliente'}</button>
@@ -3656,9 +3654,7 @@ async function onManualSubmit(e) {
       email: String(fd.get('email') || '').trim(),
       phone: String(fd.get('phone') || '').trim(),
       cpf: String(fd.get('cpf') || '').trim(),
-      birthDate: String(fd.get('birthDate') || '').trim(),
-      addressParts: addressPayloadFromForm(fd), active: fd.get('active') === 'on',
-      notesAdmin: String(fd.get('notesAdmin') || '').trim(),
+      ...(fd.has('active') || patientForm.dataset.patientId ? { active: fd.get('active') === 'on' } : {}),
     };
     const errorEl = document.getElementById('manualPatientError');
     const submitBtn = patientForm.querySelector('button[type="submit"]');
@@ -4980,10 +4976,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       <label>Telefone/WhatsApp<input name="phone" type="tel" value="${esc(d.phone || '')}" placeholder="(00) 00000-0000"></label>
       <label>E-mail${d.hasLogin ? ' de acesso' : ''}<input name="email" type="email" value="${esc(d.email || '')}" ${d.hasLogin && !hasRoleUi('administrador_geral') ? 'disabled' : ''} placeholder="cliente@exemplo.com"></label>
       <label>CPF<input name="cpf" inputmode="numeric" maxlength="14" value="${esc(d.cpf || '')}" placeholder="000.000.000-00"></label>
-      <label>Data de nascimento<input name="birthDate" type="date" value="${esc(d.birthDate || '')}"></label>
-      ${addressFieldsHtml(d)}
       <label class="check"><input type="checkbox" name="active" ${d.active === false ? '' : 'checked'}> <span>Cliente ativo</span></label>
-      <label class="span-2">Observações administrativas<textarea name="adminNotes" rows="2" maxlength="1000" placeholder="Somente informações administrativas, sem conteúdo clínico.">${esc(d.adminNotes || d.observations || d.notesAdmin || '')}</textarea></label>
       <p class="error small span-2" id="clientEditError" role="alert"></p>
       <div class="row-actions span-2"><button type="submit" class="btn primary">Salvar alterações</button>
       <button type="button" class="btn" onclick="toggleClientEdit(false)">Cancelar</button></div>
@@ -5016,11 +5009,11 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       <dl class="patient-detail-grid">
         <div><dt>Origem</dt><dd>${clientOriginOf(c) === 'manual' ? 'Cadastro manual' : 'Cadastro pelo site'}${d.hasLogin ? ' · com login' : ' · sem login'}${(d.duplicateCount || c.duplicateCount) > 1 ? ' · registros vinculados exibidos juntos' : ''}</dd></div>
         <div><dt>CPF</dt><dd>${esc(d.cpf || d.cpfMasked || 'Não informado')}</dd></div>
-        <div><dt>Data de nascimento</dt><dd>${d.birthDate ? esc(fmtDateOnly(d.birthDate)) : 'Não informada'}${d.age != null ? ` · ${d.age} ano(s)` : ''}</dd></div>
+        ${d.birthDate ? `<div><dt>Data de nascimento</dt><dd>${esc(fmtDateOnly(d.birthDate))}${d.age != null ? ` · ${d.age} ano(s)` : ''}</dd></div>` : ''}
         <div><dt>Ativo</dt><dd>${archived || d.active === false ? 'Não' : 'Sim'}</dd></div>
         <div><dt>Telefone</dt><dd>${esc(fmtPhone(d.phone) || 'Não informado')}</dd></div>
         <div><dt>E-mail</dt><dd>${esc(d.email || 'Não informado')}</dd></div>
-        <div class="span-2"><dt>Endereço</dt><dd>${esc(d.address || 'Não informado')}</dd></div>
+        ${d.address ? `<div class="span-2"><dt>Endereço</dt><dd>${esc(d.address)}</dd></div>` : ''}
         <div><dt>Próxima consulta</dt><dd>${esc(next)}</dd></div>
         <div><dt>Cadastro</dt><dd>${esc(fmtDateOnly(c.createdAt))}</dd></div>
         ${d.assignedPsychologistName ? `<div><dt>Psicóloga/o atribuída/o</dt><dd>${esc(d.assignedPsychologistName)}</dd></div>` : ''}
@@ -5726,9 +5719,13 @@ function bindAdminForms() {
   if (clientEditForm) clientEditForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(clientEditForm);
-    const payload = Object.fromEntries(fd.entries());
-    payload.addressParts = addressPayloadFromForm(fd);
-    payload.active = fd.get('active') === 'on';
+    const payload = {
+      name: String(fd.get('name') || '').trim(),
+      phone: String(fd.get('phone') || '').trim(),
+      cpf: String(fd.get('cpf') || '').trim(),
+      active: fd.get('active') === 'on',
+      ...(fd.has('email') ? { email: String(fd.get('email') || '').trim() } : {}),
+    };
     const errorEl = document.getElementById('clientEditError');
     try {
       const out = await api(`/api/admin/clients/${encodeURIComponent(clientEditForm.dataset.clientId)}`,
