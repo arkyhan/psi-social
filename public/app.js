@@ -39,8 +39,9 @@ function syncWhatsappFloat() {
     document.body.appendChild(el);
   }
   // Público (deslogado, cliente ou equipe fora do painel): sempre visível.
-  // Oculto somente dentro do painel da equipe (#painel).
-  el.hidden = Boolean(panelMode);
+  // Oculto no painel da equipe (#painel) e em qualquer renderização do
+  // dashboard/perfil da equipe, mesmo se ela vier de um link antigo.
+  el.hidden = Boolean(panelMode || (typeof isStaff === 'function' && isStaff() && ['dashboard', 'profile'].includes(currentView)));
 }
 const fmtDateOnly = (v) => {
   if (!v) return '—';
@@ -556,7 +557,7 @@ function focusViewHeading() {
   };
   attempt();
 }
-function navigateToView(v, { updateHash = true, panelTab = null, focusHeading = false } = {}) {
+function navigateToView(v, { updateHash = true, panelTab = null, focusHeading = false, replaceHash = false } = {}) {
   if (!views[v]) return false;
   // Equipe: dashboard/profile vivem no shell #painel; demais telas são públicas.
   const staffPanelView = isStaff() && ['dashboard', 'profile'].includes(v);
@@ -566,11 +567,12 @@ function navigateToView(v, { updateHash = true, panelTab = null, focusHeading = 
   markCurrentNav(v);
   setPanelMode(staffPanelView || (panelMode && !me && v === 'login'));
   if (updateHash) {
+    const writeHash = (url) => { if (replaceHash) history.replaceState(null, '', url); else history.pushState(null, '', url); };
     if (staffPanelView) {
       const h = panelHashFor(v, panelTab);
-      if (location.hash !== h) history.pushState(null, '', h);
-    } else if (PUBLIC_HASHES[v] && location.hash !== PUBLIC_HASHES[v]) history.pushState(null, '', PUBLIC_HASHES[v]);
-    else if (!PUBLIC_HASHES[v] && location.hash && !panelMode) history.pushState(null, '', location.pathname + location.search);
+      if (location.hash !== h) writeHash(h);
+    } else if (PUBLIC_HASHES[v] && location.hash !== PUBLIC_HASHES[v]) writeHash(PUBLIC_HASHES[v]);
+    else if (!PUBLIC_HASHES[v] && location.hash && !panelMode) writeHash(location.pathname + location.search);
   }
   views[v](panelTab);
   renderPanelBar();
@@ -594,7 +596,12 @@ window.addEventListener('hashchange', () => {
   }
   const v = viewFromHash();
   if (!v) return; // ignora #app (skip-link) e hashes desconhecidos
-  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isStaff() ? 'dashboard' : 'clientArea', { focusHeading: true });
+  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isStaff() && !isClientUi() ? 'dashboard' : 'clientArea', { focusHeading: true, replaceHash: true });
+  // Equipe pura em link público de contratação/agendamento (#contratacao,
+  // #planos, #agendar): vai para o shell #painel substituindo a entrada
+  // do histórico. Sem isso o dashboard renderizava fora do painel (com
+  // WhatsApp flutuante) e o "voltar" caía de novo no link público.
+  if (isStaff() && !isClientUi() && ['plans', 'booking'].includes(v)) return navigateToView('dashboard', { focusHeading: true, replaceHash: true });
   if (v === currentView && !panelMode && v !== 'plans') return;
   navigateToView(v, { updateHash: false, focusHeading: true });
 });
@@ -867,6 +874,8 @@ const views = {
     bindServiceShortcuts();
   },
   plans() {
+    // Equipe pura não contrata pelo site público: painel, sem prender o voltar.
+    if (isStaff() && !isClientUi()) return navigateToView('dashboard', { replaceHash: true });
     // Link antigo (#contratacao/#planos): cai em Agendar, já nos planos.
     bookingEntryMode = 'planos';
     if (location.hash !== '#agendar') history.replaceState(null, '', '#agendar');
@@ -895,7 +904,7 @@ const views = {
     <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.2')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
     </div>`;
   },
-  booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return views.dashboard(); return guestBooking(); },
+  booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return navigateToView('dashboard', { replaceHash: true }); return guestBooking(); },
   login() { authForm(false); },
   forgot() { forgotForm(); },
   register() { authForm(true); },
@@ -983,7 +992,7 @@ const views = {
   async clientArea() {
     if (!me) return views.login();
     if (me.mustChangePassword) return views.profile();
-    if (!isClientUi()) return views.dashboard();
+    if (!isClientUi()) return navigateToView('dashboard', { replaceHash: true });
     return clientDashboard();
   },
   async dashboard(panelTab = null) {

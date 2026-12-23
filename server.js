@@ -1699,9 +1699,45 @@ function clientPayment(pay) {
     createdAt: pay.createdAt || null, paidAt: pay.paidAt || null,
   };
 }
+/* Status efetivo do plano: 'active'/'review' com validade encerrada é
+   'expired' para cliente e financeiro, mesmo sem job gravando a troca.
+   Sem isso o plano vencido aparecia Ativo, com botão de cancelar e
+   sugestão de reembolso proporcional aos créditos vencidos. */
+function effectivePlanStatus(plan, now = new Date()) {
+  if (!plan) return null;
+  if (['active', 'review'].includes(plan.status) && plan.expiresAt
+    && new Date(plan.expiresAt) <= now) return 'expired';
+  return plan.status;
+}
+const planExpired = (plan, now = new Date()) => effectivePlanStatus(plan, now) === 'expired';
+/* Devolve 1 crédito ao plano do agendamento. Se o plano já venceu entre
+   agendar e cancelar, só o crédito devolvido revive (prorrogação de 30
+   dias): os demais créditos vencidos são encerrados no ledger e NÃO
+   voltam a ficar utilizáveis junto com ele. */
+async function returnCreditToPlan(appt, reason) {
+  const plan = (await store.all('user_plans')).find(x => x.id === appt.userPlanId);
+  if (!plan || plan.status !== 'active' || !(Number(plan.creditsRemaining) < Number(plan.creditsTotal))) return false;
+  const expired = planExpired(plan);
+  if (expired) {
+    const forfeited = Number(plan.creditsRemaining || 0);
+    await store.update('user_plans', plan.id, {
+      status: 'active', creditsRemaining: 1,
+      expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(),
+    });
+    if (forfeited > 0) {
+      await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: plan.id, appointmentId: appt.id, delta: -forfeited, reason: 'Créditos vencidos encerrados: só o crédito devolvido foi prorrogado', createdAt: nowIso() });
+    }
+  } else {
+    await store.update('user_plans', plan.id, {
+      creditsRemaining: Math.min(Number(plan.creditsTotal), Number(plan.creditsRemaining || 0) + 1),
+    });
+  }
+  await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: plan.id, appointmentId: appt.id, delta: 1, reason, createdAt: nowIso() });
+  return true;
+}
 function clientUserPlan(up) {
   return {
-    id: up.id, userId: up.userId, planId: up.planId, planName: up.planName || '', status: up.status,
+    id: up.id, userId: up.userId, planId: up.planId, planName: up.planName || '', status: effectivePlanStatus(up),
     creditsTotal: up.creditsTotal ?? 0, creditsRemaining: up.creditsRemaining ?? 0, price: up.price ?? null,
     createdAt: up.createdAt || null, activatedAt: up.activatedAt || null, expiresAt: up.expiresAt || null,
   };
@@ -2047,29 +2083,20 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   let refund = 0; let policy = '';
   const clinicInitiated = appt.clientId !== req.user.id;
   if (clinicInitiated && appt.paymentMethod === 'credit' && appt.status === 'confirmed') {
-    const userPlans = await store.all('user_plans');
-    const plan = userPlans.find(p => p.id === appt.userPlanId);
-    if (plan && plan.status === 'active' && plan.creditsRemaining < plan.creditsTotal) {
-      const expiresAt = new Date(plan.expiresAt) > new Date() ? plan.expiresAt : new Date(Date.now() + 30*864e5).toISOString();
-      await store.update('user_plans', plan.id, { status: 'active', creditsRemaining: plan.creditsRemaining + 1, expiresAt });
-      await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: plan.id, appointmentId: appt.id, delta: 1, reason: 'Crédito devolvido: cancelamento pela clínica', createdAt: nowIso() });
-    }
-    policy = 'Cancelamento pela clínica: crédito devolvido ao plano.';
+    const returned = await returnCreditToPlan(appt, 'Crédito devolvido: cancelamento pela clínica');
+    policy = returned
+      ? 'Cancelamento pela clínica: crédito devolvido ao plano.'
+      : 'Cancelamento pela clínica registrado. O crédito não pôde ser devolvido automaticamente; fale com a clínica.';
   } else if (clinicInitiated && appt.paidAmount > 0) {
     refund = appt.paidAmount; policy = 'Cancelamento pela clínica: reembolso integral do valor pago.';
   } else if (appt.status === 'held' && !(appt.paidAmount > 0)) {
     policy = 'Reserva cancelada e horário liberado. Nenhum pagamento tinha sido confirmado.';
   } else if (appt.paymentMethod === 'credit') {
     if (hoursUntil >= 24) {
-      const userPlans = await store.all('user_plans');
-      const active = userPlans.find(p => p.id === appt.userPlanId && p.status === 'active' && p.creditsRemaining < p.creditsTotal);
-      if (active) {
-        // Se o plano venceu entre agendar e cancelar, prorroga 30 dias só para o crédito devolvido.
-        const expiresAt = new Date(active.expiresAt) > new Date() ? active.expiresAt : new Date(Date.now() + 30*864e5).toISOString();
-        await store.update('user_plans', active.id, { creditsRemaining: active.creditsRemaining + 1, expiresAt });
-        await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: active.id, appointmentId: appt.id, delta: 1, reason: 'Crédito devolvido por cancelamento com antecedência', createdAt: nowIso() });
-        policy = 'Crédito devolvido ao seu plano.';
-      } else policy = 'Cancelamento registrado. O crédito não pôde ser devolvido automaticamente; fale com a clínica.';
+      const returned = await returnCreditToPlan(appt, 'Crédito devolvido por cancelamento com antecedência');
+      policy = returned
+        ? 'Crédito devolvido ao seu plano.'
+        : 'Cancelamento registrado. O crédito não pôde ser devolvido automaticamente; fale com a clínica.';
     } else policy = 'Cancelamento com menos de 24h: crédito consumido.';
   } else if (daysSinceBooking <= 7 && hoursUntil > 0) {
     refund = appt.paidAmount || 0; policy = 'Arrependimento em até 7 dias da contratação e antes da sessão: reembolso integral do valor pago.';
@@ -3589,6 +3616,7 @@ function teamPaymentSummary(payment, usersById = null) {
   };
 }
 function planRefundSuggestion(plan) {
+  if (planExpired(plan)) return { amount: 0, basis: 'validade encerrada' };
   const price = roundMoney(plan.price || 0);
   if (!(price > 0)) return { amount: 0, basis: 'sem valor pago registrado' };
   const start = new Date(plan.activatedAt || plan.createdAt || '').getTime();
@@ -3606,11 +3634,11 @@ function teamPlanSummary(plan, usersById = null) {
   return {
     id: plan.id, userId: plan.userId || null, planId: plan.planId || null,
     clientName: client ? client.name : '',
-    planName: plan.planName || '', status: plan.status,
+    planName: plan.planName || '', status: effectivePlanStatus(plan),
     creditsTotal: plan.creditsTotal || 0, creditsRemaining: plan.creditsRemaining || 0,
     price: roundMoney(plan.price || 0), expiresAt: plan.expiresAt || null,
     activatedAt: plan.activatedAt || null,
-    refundSuggestion: ['active', 'review'].includes(plan.status) ? planRefundSuggestion(plan) : null,
+    refundSuggestion: ['active', 'review'].includes(effectivePlanStatus(plan)) ? planRefundSuggestion(plan) : null,
     cancelledAt: plan.cancelledAt || null,
     createdAt: plan.createdAt, updatedAt: plan.updatedAt || null,
   };
@@ -6561,6 +6589,9 @@ app.post('/api/admin/payments/:id/resolve-review', requireAuth(['administrador_g
 app.post('/api/admin/user-plans/:id/cancel', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const plan = await store.get('user_plans', req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plano não encontrado.' });
+  if (planExpired(plan)) {
+    return res.status(409).json({ error: 'Plano com validade encerrada: não há cancelamento nem sugestão de reembolso por aqui.' });
+  }
   if (!['active', 'review'].includes(plan.status)) {
     return res.status(409).json({ error: `Plano está ${plan.status} e não pode ser cancelado por aqui.` });
   }
