@@ -74,20 +74,90 @@ function toast(msg) {
   clearTimeout(toastTimer); t.textContent = msg; t.classList.add('show');
   toastTimer = setTimeout(() => { t.classList.remove('show'); t.textContent = ''; }, 4200);
 }
-/* Modal: estado derivado dos overlays reais. Ao fechar o último, limpa
-   classe e qualquer trava inline de rolagem/padding (sem resíduo que
-   desloque a página depois de cancelar/remarcar/pagar). */
+/* Modal: estado derivado dos overlays reais.
+   v76: overflow:hidden sozinho não trava o gesto no iOS Safari —
+   passar o dedo sobre o popup/backdrop rolava a página de fundo
+   (texto fantasma no vídeo do Willian), mesmo sem rolagem no popup.
+   Trava completa: body fixo deslocado pela posição atual (fundo
+   congelado exatamente onde estava), html sem rolagem/overscroll e,
+   ao fechar o último modal, restaura estilos e a posição original.
+   A rolagem interna do popup continua livre (ver guarda de gesto
+   em enhanceModal). */
+let modalScrollLock = null;
+function lockModalScroll() {
+  if (modalScrollLock) return;
+  const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+  const scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+  modalScrollLock = {
+    scrollY,
+    top: document.body.style.top,
+    paddingRight: document.body.style.paddingRight,
+  };
+  document.documentElement.classList.add('modal-open');
+  document.body.classList.add('modal-open');
+  document.body.style.top = `-${scrollY}px`;
+  if (scrollbar) document.body.style.paddingRight = `${scrollbar}px`;
+}
+function unlockModalScroll() {
+  document.documentElement.classList.remove('modal-open');
+  document.body.classList.remove('modal-open');
+  document.body.style.removeProperty('overflow');
+  document.body.style.removeProperty('margin-right');
+  document.documentElement.style.removeProperty('overflow');
+  document.documentElement.style.removeProperty('padding-right');
+  if (!modalScrollLock) {
+    document.body.style.removeProperty('top');
+    document.body.style.removeProperty('padding-right');
+    return;
+  }
+  const { scrollY, top, paddingRight } = modalScrollLock;
+  modalScrollLock = null;
+  if (top) document.body.style.top = top; else document.body.style.removeProperty('top');
+  if (paddingRight) document.body.style.paddingRight = paddingRight;
+  else document.body.style.removeProperty('padding-right');
+  window.scrollTo(0, scrollY);
+}
 function syncModalOpenState() {
   const open = Boolean(document.querySelector('.modal-overlay'));
-  document.body.classList.toggle('modal-open', open);
-  if (!open) {
-    document.body.style.removeProperty('overflow');
-    document.body.style.removeProperty('padding-right');
-    document.body.style.removeProperty('margin-right');
-    document.documentElement.style.removeProperty('overflow');
-    document.documentElement.style.removeProperty('padding-right');
-  }
+  if (open) lockModalScroll(); else unlockModalScroll();
   return open;
+}
+/* Guarda de gesto do modal: o dedo/roda só rola o elemento interno
+   que realmente tem rolagem; no backdrop, em conteúdo que cabe na
+   tela ou nas bordas da área rolável, o gesto é contido e nunca
+   encadeia para a página de fundo (scroll chaining do iOS). */
+function modalScrollableFrom(overlay, target) {
+  let el = target instanceof Element ? target : null;
+  while (el && el !== overlay) {
+    const style = getComputedStyle(el);
+    if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+function guardModalGesture(overlay) {
+  let lastTouchY = null;
+  overlay.addEventListener('touchstart', (e) => {
+    lastTouchY = e.touches.length === 1 ? e.touches[0].clientY : null;
+  }, { passive: true });
+  overlay.addEventListener('touchmove', (e) => {
+    if (e.touches.length !== 1 || lastTouchY === null) return;
+    const y = e.touches[0].clientY;
+    const deltaY = lastTouchY - y; // >0: dedo sobe, conteúdo rola p/ baixo
+    lastTouchY = y;
+    const scroller = modalScrollableFrom(overlay, e.target);
+    if (!scroller) { e.preventDefault(); return; }
+    const atTop = scroller.scrollTop <= 0;
+    const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+    if ((atTop && deltaY < 0) || (atBottom && deltaY > 0)) e.preventDefault();
+  }, { passive: false });
+  overlay.addEventListener('wheel', (e) => {
+    const scroller = modalScrollableFrom(overlay, e.target);
+    if (!scroller) { e.preventDefault(); return; }
+    const atTop = scroller.scrollTop <= 0;
+    const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+    if ((atTop && e.deltaY < 0) || (atBottom && e.deltaY > 0)) e.preventDefault();
+  }, { passive: false });
 }
 let modalReturnFocus = null;
 /* v65: voltar do navegador fecha o popup de cadastro/pagamento.
@@ -153,6 +223,7 @@ function enhanceModal(overlay) {
     }
   }
   overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) closeModal(overlay); });
+  guardModalGesture(overlay);
   return overlay;
 }
 /* Altura visível real (teclado do celular encolhe a área no iOS/Android):

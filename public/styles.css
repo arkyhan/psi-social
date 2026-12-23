@@ -4234,3 +4234,35 @@ h1[tabindex="-1"]:focus{outline:none}
   #mainNav{flex:1 1 auto;justify-content:flex-end}
   .nav-actions{flex-wrap:wrap;justify-content:flex-end}
 }
+
+/* ============================================================
+   v76 — modal não rola o fundo (vídeo Willian 23/12, iOS Safari)
+   Popup aberto + passar o dedo rolava a página atrás, mesmo sem
+   rolagem no popup: overflow:hidden não contém o gesto no iOS e
+   o backdrop translúcido mostrava o texto fantasma se movendo.
+   Correção: fundo congelado (body fixo via JS, posição preservada),
+   backdrop bem opaco e sem blur em qualquer tela, overlay preso
+   à área visível real (--vvt/--vvh, teclado/toolbar do Safari) e
+   overscroll contido. Só o conteúdo do popup rola, se precisar.
+   ============================================================ */
+html.modal-open,body.modal-open{
+  overflow:hidden!important;overscroll-behavior:none}
+body.modal-open{
+  position:fixed;left:0;right:0;width:100%}
+.modal-overlay,.modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay,.reschedule-overlay{
+  top:var(--vvt,0px);bottom:auto;height:var(--vvh,100dvh);
+  overscroll-behavior:none;isolation:isolate;
+  background:rgba(5,18,24,.74);
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.modal-card,.action-modal-card,.notification-popup-card{
+  background:var(--surface,#fffdf8);overscroll-behavior:contain}
+.action-modal-card{
+  max-height:calc(var(--vvh,100dvh) - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+@media(max-width:640px){
+  .action-modal-card,.action-modal-card.action-modal-wide{
+    max-height:calc(var(--vvh,100dvh) - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}
+@media(prefers-color-scheme:dark){
+  .modal-overlay,.modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay,.reschedule-overlay{background:rgba(0,0,0,.84)}
+  .modal-card,.action-modal-card,.notification-popup-card{background:var(--surface,#172326)}
+}
