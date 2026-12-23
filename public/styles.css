@@ -4156,3 +4156,47 @@ td strong,td .badge{white-space:nowrap}
 .schedule-modal-body.quick-add-body{display:flex;flex-direction:column}
 body.panel-mode .ux-main .ux-page-head>div:first-child{flex:0 1 auto}
 body.panel-mode .ux-main .ux-page-head .row-actions{margin-top:0}
+
+/* v68 — QA financeiro: tabela equilibrada, cards legíveis, abas sem quebra */
+.finance-section .table-wrap{overflow-x:auto;max-width:100%}
+.finance-section .responsive-table{width:100%}
+.finance-section .responsive-table th,
+.finance-section .responsive-table td{overflow-wrap:break-word;word-break:normal;vertical-align:top}
+.finance-section .responsive-table td strong{white-space:normal;overflow-wrap:anywhere}
+.finance-section .responsive-table td[data-label="Descrição"],
+.finance-section .responsive-table td[data-label="Cliente"]{min-width:170px;max-width:300px}
+.finance-section .responsive-table td[data-label="Tipo"]{min-width:84px;white-space:nowrap}
+.finance-section .responsive-table td[data-label="Categoria"]{min-width:110px;max-width:180px}
+.finance-section .responsive-table td[data-label="Valor"]{min-width:104px;white-space:nowrap}
+.finance-section .responsive-table td[data-label="Status"],
+.finance-section .responsive-table td[data-label="Situação"]{min-width:110px}
+.finance-section .responsive-table td[data-label="Vencimento"],
+.finance-section .responsive-table td[data-label="Pago em"]{min-width:104px;white-space:nowrap}
+.finance-section .responsive-table td[data-label="Selecionar"]{width:48px;min-width:48px}
+.finance-section .responsive-table td[data-label="Ações"]{min-width:272px;max-width:304px}
+.finance-section .responsive-table .row-actions{display:flex;flex-wrap:wrap;gap:.45rem}
+.finance-section .responsive-table .row-actions .btn{white-space:normal;text-align:center;flex:1 1 112px;padding:.45rem .5rem;font-size:.92rem}
+.finance-section .responsive-table td[data-label="Valor"] strong{white-space:nowrap}
+.finance-section .badge{width:fit-content;max-width:100%;white-space:normal;text-align:center}
+.finance-tabs button{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+@media(max-width:1180px){
+  .finance-section .responsive-table td{min-width:0;max-width:none}
+  .finance-section .responsive-table td[data-label="Descrição"],
+  .finance-section .responsive-table td[data-label="Cliente"],
+  .finance-section .responsive-table td[data-label="Ações"]{min-width:0;max-width:none}
+  .finance-section .responsive-table td .badge{justify-self:start;width:fit-content}
+  .finance-section .responsive-table td strong{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+}
+@media(max-width:640px){
+  .finance-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
+  .finance-tabs button{min-width:0;white-space:nowrap;padding:.55rem .4rem;font-size:.9rem}
+}
+@media(max-width:380px){
+  .finance-tabs button{font-size:.85rem;padding:.55rem .25rem}
+}
+/* Popup de lançamento/modal financeiro: rodapé não cobre o último campo */
+.modal-card.action-modal-card>.in-action-modal{overflow-y:auto;padding-bottom:1rem}
+.modal-card.action-modal-card .finance-entry-card form{padding-bottom:5.5rem}
+.finance-modal-form{padding-bottom:.5rem}
+.finance-modal-form .modal-actions{position:sticky;bottom:0;background:var(--surface);padding:.7rem 0 .2rem}
+.finance-section .responsive-table td::before{overflow-wrap:normal;word-break:normal}

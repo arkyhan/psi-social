@@ -15,7 +15,7 @@ function addressFieldsHtml(x = {}) { const a = addressPartsOf(x); return `
   <label>UF<input name="addressState" maxlength="2" autocomplete="address-level1" value="${esc(a.state || '')}" placeholder="MG"></label>
   <label>CEP<input name="addressZipCode" inputmode="numeric" maxlength="9" autocomplete="postal-code" value="${esc(a.zipCode || '')}" placeholder="00000-000"></label>`; }
 const addressPayloadFromForm = (fd) => ({ street:String(fd.get('addressStreet')||'').trim(), number:String(fd.get('addressNumber')||'').trim(), complement:String(fd.get('addressComplement')||'').trim(), district:String(fd.get('addressDistrict')||'').trim(), city:String(fd.get('addressCity')||'').trim(), state:String(fd.get('addressState')||'').trim().toUpperCase(), zipCode:String(fd.get('addressZipCode')||'').trim() });
-const STATUS_LABELS = { active:'Ativo', pending:'Pendente', inactive:'Inativo', confirmed:'Confirmada', held:'Reservada', completed:'Realizada', no_show:'Falta', cancelled:'Cancelada', expired:'Expirada', paid:'Pago', sent:'Enviado', sent_test:'Enviado (teste)', error:'Erro no e-mail', not_sent:'Não enviado', refunded:'Reembolsado', refund_pending:'Reembolso pendente', refund:'Reembolso pendente', archived:'Arquivado', courtesy:'Cortesia', pay_later:'Pagar depois', unpaid:'Não pago' };
+const STATUS_LABELS = { active:'Ativo', pending:'Pendente', inactive:'Inativo', confirmed:'Confirmada', held:'Reservada', completed:'Realizada', no_show:'Falta', cancelled:'Cancelada', expired:'Expirada', paid:'Pago', sent:'Enviado', sent_test:'Enviado (teste)', error:'Erro no e-mail', not_sent:'Não enviado', refunded:'Reembolsado', refund_pending:'Reembolso pendente', refund:'Reembolso pendente', archived:'Arquivado', courtesy:'Cortesia', pay_later:'Pagar depois', unpaid:'Não pago', failed:'Recusado', exhausted:'Esgotado', review:'Em revisão', partially_paid:'Parcialmente pago', partially_refunded:'Reembolso parcial', refund_pending:'Reembolso pendente', voided:'Anulado' };
 const statusLabel = (v) => STATUS_LABELS[v] || v || '—';
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do navegador
 const CLINIC_WHATSAPP_DISPLAY = '+55 31 97531-8522';
@@ -3580,9 +3580,11 @@ async function onManualClick(e) {
     const viaMp = String(appt?.paymentMethod || '').toLowerCase() === 'mercadopago';
     const when = appt && manualApptSlot(appt) ? ` de ${fmtDate(manualApptSlot(appt))}` : '';
     if (!await confirmModal(`Desfazer a marcação de pago da consulta${when} de ${patient?.name || 'paciente'}?\n\nEla volta para "não pago" e o financeiro e a agenda são atualizados.${viaMp ? '\n\nAtenção: o pagamento foi via Mercado Pago — desfazer aqui não estorna o valor no Mercado Pago.' : ''}`)) return;
+    const reason = await promptModal({ title: 'Desfazer marcação de pago', label: 'Motivo (fica na auditoria)', required: true, confirmLabel: 'Desfazer' });
+    if (!reason) return;
     btn.disabled = true;
     try {
-      const out = await manualPaymentRequest(btn.dataset.patientId, btn.dataset.apptId, 'unmark-paid', {});
+      const out = await manualPaymentRequest(btn.dataset.patientId, btn.dataset.apptId, 'unmark-paid', { reason });
       manualState.flash = out.message || `Marcação desfeita: a consulta de ${patient?.name || 'paciente'} voltou para não pago. Financeiro e agenda atualizados.`;
       toast('Marcação de pagamento desfeita.');
       await refreshManualPatients();
@@ -3648,8 +3650,11 @@ async function onManualSubmit(e) {
     const submitBtn = payForm.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
+      payForm.dataset.idempotencyKey = payForm.dataset.idempotencyKey
+        || (crypto.randomUUID ? crypto.randomUUID() : `markpaid-${Date.now()}-${Math.random()}`);
       const out = await manualPaymentRequest(payForm.dataset.patientId, payForm.dataset.apptId, 'mark-paid',
         { paidAt, amount, paymentMethod: paymentMethod || undefined, method: paymentMethod || undefined,
+          idempotencyKey: payForm.dataset.idempotencyKey,
           sendEmail: Boolean(patient?.email) && fd.get('sendEmail') === 'on' });
       manualState.flash = out.message || `Pagamento marcado como pago: ${patient?.name || 'paciente'} · ${money(amount)} em ${fmtDateOnly(paidAt)}${methodText}. Financeiro e agenda atualizados.`;
       toast('Pagamento marcado como pago.');
@@ -4233,23 +4238,7 @@ document.addEventListener('click', async (e) => {
   const setBusy = (busy, text) => { btn.disabled = busy; btn.textContent = busy ? text : originalText; };
 
   if (action === 'refund') {
-    const amount = Number(btn.dataset.amount || 0);
-    const who = btn.dataset.clientName || 'cliente';
-    const when = btn.dataset.slot ? ` da consulta de ${fmtDate(btn.dataset.slot)}` : '';
-    if (!await confirmModal(`Registrar/executar o reembolso de ${money(amount)} para ${who}${when}?\n\nConfira o valor antes. Se o reembolso for manual no Mercado Pago, execute lá e use este botão para registrar aqui. A ação fica auditada.`)) return;
-    const resultEl = document.getElementById('refundResult');
-    setBusy(true, 'Registrando…');
-    try {
-      btn.dataset.idempotencyKey = btn.dataset.idempotencyKey || (crypto.randomUUID ? crypto.randomUUID() : `refund-${Date.now()}-${Math.random()}`);
-      const out = await api(`/api/admin/appointments/${encodeURIComponent(btn.dataset.appointmentId)}/refund`, { method: 'POST', body: JSON.stringify({ confirm: true, mode: 'auto', idempotencyKey: btn.dataset.idempotencyKey }) });
-      toast(out.message || `Reembolso de ${money(amount)} registrado.`);
-      adminDashboard('finance');
-    } catch (err) {
-      setBusy(false);
-      const msg = `Não foi possível registrar o reembolso agora: ${err.message} Confira no Mercado Pago se ele já foi executado antes de tentar de novo, para não duplicar.`;
-      if (resultEl) resultEl.innerHTML = `<p class="error" role="alert">${esc(msg)}</p>`;
-      toast(msg);
-    }
+    openRefundModal(btn);
     return;
   }
 
@@ -4362,10 +4351,19 @@ document.addEventListener('click', async (e) => {
 
   if (action === 'all-clients-backup') {
     const resultEl = document.getElementById('allClientsResult');
+    const password = await promptModal({ title: 'Baixar backup antes de apagar', label: 'Confirme sua senha atual. O arquivo é confidencial.', required: true, inputType: 'password', confirmLabel: 'Baixar backup' });
+    if (!password) return;
     setBusy(true, 'Baixando…');
     try {
-      const response = await fetch('/api/admin/backup.json', { credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Não foi possível baixar o backup agora.');
+      const response = await fetch('/api/admin/backup.json', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Não foi possível baixar o backup agora.');
+      }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -5051,11 +5049,26 @@ function adminFinance(data) {
   const tab = ['summary','payments','receivable','payable','refunds','plans','expenses','cashflow'].includes(adminState.financeTab) ? adminState.financeTab : 'summary';
   const regularPayments = (data.payments || []).filter(p => p.type !== 'test_product');
   const testPayments = (data.payments || []).filter(p => p.type === 'test_product');
-  const payRow = p => `<tr>${td('Data', fmtDate(p.createdAt))}${td('Descrição', esc(p.description))}${td('Valor', `<strong>${money(p.amount)}</strong>`)}${td('Status', badge(statusLabel(p.status), p.status))}${td('Ações', '<span class="muted">Histórico</span>')}</tr>`;
+  const payRow = p => {
+    const flags = [
+      p.needsRefundReview ? badge('Revisão de reembolso', 'cancelled') : '',
+      p.activeReversalAmount > 0 ? badge(`Estorno ${money(p.activeReversalAmount)}`, 'cancelled') : '',
+      p.refundedAmount > 0 ? badge(`Reembolsado ${money(p.refundedAmount)}`, 'pending') : '',
+      p.mpFeeAmount != null ? `<span class="muted small">taxa MP ${money(p.mpFeeAmount)}${p.mpNetAmount != null ? ` · líquido ${money(p.mpNetAmount)}` : ''}</span>` : '',
+    ].filter(Boolean).join('<br>');
+    const actions = [
+      p.status === 'pending' ? `<button class="btn" onclick="confirmPayment('${p.id}')">Confirmar manualmente</button>` : '',
+      p.needsRefundReview ? `<button class="btn primary" onclick="resolvePaymentReview('${p.id}')">Resolver revisão</button>` : '',
+    ].filter(Boolean).join('');
+    return `<tr>${td('Cliente', `<strong>${esc(p.clientName || 'Cliente')}</strong>${p.description ? `<br><span class="muted small">${esc(p.description)}</span>` : ''}`)}${td('Pago em', p.paidAt ? fmtDate(p.paidAt) : fmtDate(p.createdAt))}${td('Valor', `<strong>${money(p.amount)}</strong>`)}${td('Status', `${badge(statusLabel(p.status), p.status)}${flags ? `<br>${flags}` : ''}`)}${td('Ações', actions ? `<div class="row-actions">${actions}</div>` : '<span class="muted">Histórico</span>')}</tr>`;
+  };
   const testPayRows = testPayments.map(p => `<tr>${td('Data', fmtDate(p.paidAt || p.createdAt))}${td('Descrição', 'Produto de teste interno')}${td('Valor', money(p.amount))}${td('Status', badge(p.status === 'paid' ? 'Teste confirmado' : statusLabel(p.status), p.status))}${td('Ações', p.status === 'pending' ? `<button class="btn" onclick="confirmPayment('${p.id}')">Confirmar manualmente</button>` : '<span class="muted">—</span>')}</tr>`);
-  const planRows = (data.userPlans || []).map(p => `<tr>${td('Plano', esc(p.planName))}${td('Status', badge(statusLabel(p.status), p.status))}${td('Créditos', `${p.creditsRemaining || 0}/${p.creditsTotal || 0}`)}${td('Validade', p.expiresAt ? fmtDateOnly(p.expiresAt) : 'Após confirmação')}${td('Valor', money(p.price))}</tr>`);
-  const entryRows = (data.financeEntries || []).map(e => `<tr>${td('Selecionar', e.status === 'pending' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${e.id}" data-type="${e.type}" aria-label="Selecionar lançamento ${esc(e.description)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(e.dueDate || e.date))}${td('Tipo', e.type === 'revenue' ? 'Receita' : 'Despesa')}${td('Descrição', `<strong>${esc(e.description)}</strong>${e.observations ? `<br><span class="muted small">${esc(e.observations)}</span>` : ''}${e.paymentMethod ? `<br><span class="muted small">${esc(MANUAL_METHOD_LABELS[e.paymentMethod] || e.paymentMethod)}</span>` : ''}`)}${td('Categoria', esc(e.category || '—'))}${td('Valor', `<strong>${money(e.amount)}</strong>`)}${td('Status', badge(e.status === 'paid' ? (e.type === 'revenue' ? 'Recebido' : 'Pago') : 'Pendente', e.status))}${td('Ações', `<div class="row-actions"><button class="btn" onclick="setFinanceEntryStatus('${e.id}','${e.status === 'paid' ? 'pending' : 'paid'}')">${e.status === 'paid' ? 'Reabrir' : e.type === 'revenue' ? 'Baixar como recebido' : 'Baixar como pago'}</button>
-      ${e.receipt ? `<a class="btn" href="/api/admin/finance-entries/${e.id}/receipt" download>Comprovante</a><button class="btn" onclick="deleteFinanceReceipt('${e.id}')">Remover comprovante</button>` : `<button class="btn" onclick="uploadFinanceReceipt('${e.id}')">Anexar comprovante</button>`}
+  window._financePlans = data.userPlans || [];
+  const planRows = (data.userPlans || []).map(p => `<tr>${td('Cliente', `<strong>${esc(p.clientName || 'Cliente')}</strong>`)}${td('Plano', esc(p.planName))}${td('Status', badge(statusLabel(p.status), p.status))}${td('Créditos', `${p.creditsRemaining || 0}/${p.creditsTotal || 0}`)}${td('Validade', p.expiresAt ? fmtDateOnly(p.expiresAt) : 'Após confirmação')}${td('Valor', money(p.price))}${td('Ações', ['active','review'].includes(p.status) ? `<button class="btn danger-outline" onclick="cancelUserPlan('${p.id}')">Cancelar plano</button>` : '<span class="muted">—</span>')}</tr>`);
+  window._financeEntries = data.financeEntries || [];
+  const entryRows = (data.financeEntries || []).map(e => `<tr>${td('Selecionar', e.status === 'pending' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${e.id}" data-type="${e.type}" aria-label="Selecionar lançamento ${esc(e.description)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(e.dueDate || e.date))}${td('Tipo', e.type === 'revenue' ? 'Receita' : 'Despesa')}${td('Descrição', `<strong>${esc(e.description)}</strong>${e.observations ? `<br><span class="muted small">${esc(e.observations)}</span>` : ''}${e.paymentMethod ? `<br><span class="muted small">${esc(MANUAL_METHOD_LABELS[e.paymentMethod] || e.paymentMethod)}</span>` : ''}`)}${td('Categoria', esc(e.category || '—'))}${td('Valor', `<strong>${money(e.amount)}</strong>`)}${td('Status', badge(e.status === 'paid' ? (e.type === 'revenue' ? 'Recebido' : 'Pago') : e.status === 'cancelled' ? 'Cancelado' : 'Pendente', e.status))}${td('Ações', e.status === 'cancelled' ? '<span class="muted">Cancelado (auditoria)</span>' : `<div class="row-actions"><button class="btn" onclick="setFinanceEntryStatus('${e.id}','${e.status === 'paid' ? 'pending' : 'paid'}')">${e.status === 'paid' ? 'Reabrir' : e.type === 'revenue' ? 'Baixar como recebido' : 'Baixar como pago'}</button>
+      <button class="btn" onclick="editFinanceEntry('${e.id}')">Editar</button>
+      ${e.receipt ? `<a class="btn" href="/api/admin/finance-entries/${e.id}/receipt" download>Comprovante</a><button class="btn" onclick="uploadFinanceReceipt('${e.id}', true)">Substituir comprovante</button><button class="btn" onclick="deleteFinanceReceipt('${e.id}')">Remover comprovante</button>` : `<button class="btn" onclick="uploadFinanceReceipt('${e.id}')">Anexar comprovante</button>`}
       ${e.appointmentId ? '' : `<button class="btn danger-outline" onclick="deleteFinanceEntry('${e.id}')">Excluir</button>`}</div>`)}</tr>`);
   const refundsPending = pendingRefundsOf(data);
   const refundsTotal = s.refundsPendingAmount ?? refundsPending.reduce((sum, r) => sum + r.amount, 0);
@@ -5089,8 +5102,10 @@ function adminFinance(data) {
   const periodSelect = `<label class="finance-period">Período<select id="financePeriod" onchange="applyFinancePeriod()">${[30,90,180,365].map(d => `<option value="${d}" ${Number(adminState.financePeriod)===d?'selected':''}>Últimos ${d} dias</option>`).join('')}</select></label>`;
   const saiuMes = Math.round(100 * ((report.dre.refunds || 0) + (report.dre.expenses || 0))) / 100;
   const dueRel = (dateKey) => {
-    const today = new Date(); const key = String(dateKey || '').slice(0,10);
-    const diff = Math.round((new Date(key + 'T12:00:00') - new Date(today.toISOString().slice(0,10) + 'T12:00:00')) / 86400e3);
+    const key = String(dateKey || '').slice(0,10);
+    const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+    const toUtc = (k) => { const [y,m,d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+    const diff = Math.round((toUtc(key) - toUtc(todayKey)) / 86400e3);
     if (!key || Number.isNaN(diff)) return '';
     if (diff < 0) return diff === -1 ? 'venceu ontem' : `venceu há ${-diff} dias`;
     if (diff === 0) return 'hoje'; if (diff === 1) return 'amanhã';
@@ -5154,10 +5169,10 @@ function adminFinance(data) {
     </div></section>`;
   } else if (tab === 'payments') {
     content = `${head('Pagamentos', 'Consultas e planos pagos ou pendentes. Confirmação manual é apenas contingência e fica auditada.')}
-    <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeQ" type="search" value="${esc(adminState.financeQ)}" placeholder="Descrição ou tipo"></label>
-    <label>Status<select id="financeStatus"><option value="">Todos</option>${['paid','pending','refunded','cancelled','expired'].map(st => `<option value="${st}" ${st === adminState.financeStatus ? 'selected' : ''}>${statusLabel(st)}</option>`).join('')}</select></label>
+    <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeQ" type="search" value="${esc(adminState.financeQ)}" placeholder="Cliente, descrição ou tipo"></label>
+    <label>Status<select id="financeStatus"><option value="">Todos</option>${['paid','pending','refunded','cancelled','expired'].map(st => `<option value="${st}" ${st === adminState.financeStatus ? 'selected' : ''}>${statusLabel(st)}</option>`).join('')}<option value="review" ${adminState.financeStatus === 'review' ? 'selected' : ''}>Em revisão de reembolso</option></select></label>
     <button class="btn primary" onclick="applyFinanceFilters()">Filtrar</button></div>
-    ${responsiveTable(['Data','Descrição','Valor','Status','Ações'], regularPayments.map(payRow), 'Nenhum pagamento encontrado', 'Ajuste a busca ou aguarde novos pagamentos.')}
+    ${responsiveTable(['Cliente','Pago em','Valor','Status','Ações'], regularPayments.map(payRow), 'Nenhum pagamento encontrado', 'Ajuste a busca ou aguarde novos pagamentos.')}
     ${paginationHtml(data.pagination?.payments, 'adminPage', 'payments', 'pagamentos')}
     <details class="card finance-details"><summary>Pagamentos de teste, separados da receita</summary>
       <p class="muted small">${s.testPaymentsPaid || 0} confirmado(s) · ${s.testPaymentsPending || 0} pendente(s) · ${money(s.testPaymentsAmount || 0)} em testes.</p>
@@ -5167,11 +5182,13 @@ function adminFinance(data) {
     content = `${head('Contas a receber', 'Pagamentos pendentes, consultas manuais futuras e receitas manuais ainda não baixadas.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Lançamento futuro</button>')}
     ${finStrip([['Total a receber', money(report.receivable.total), `${report.receivable.count} item(ns)`], ['Vencido', money(report.receivable.overdue), 'acompanhar', report.receivable.overdue ? 'neg' : ''], ['Vence em até 7 dias', money(report.receivable.due7), 'entradas previstas']])}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeItemQ" type="search" value="${esc(adminState.financeItemQ)}" placeholder="Paciente, descrição ou categoria"></label><button class="btn primary" onclick="applyFinanceItemFilter()">Buscar</button><button class="btn" onclick="bulkFinanceStatus('revenue')">Marcar selecionadas como recebidas</button></div>
+    ${report.receivable.truncated ? `<p class="finance-alert">Mostrando os 200 vencimentos mais próximos de ${report.receivable.count} itens. Use a busca para encontrar um item específico — itens além dos 200 não aparecem nesta lista.</p>` : ''}
     ${responsiveTable(['Selecionar','Vencimento','Descrição','Valor','Situação','Ações'], itemRows(report.receivable.items), 'Nada a receber', 'Não há valores pendentes com esse filtro.')}`;
   } else if (tab === 'payable') {
     content = `${head('Contas a pagar', 'Despesas futuras/pendentes e reembolsos devidos, ordenados por vencimento.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Adicionar conta</button>')}
     ${finStrip([['Total a pagar', money(report.payable.total), `${report.payable.count} item(ns)`], ['Vencido', money(report.payable.overdue), 'prioridade de pagamento', report.payable.overdue ? 'neg' : ''], ['Vence em até 7 dias', money(report.payable.due7), 'prepare o caixa']])}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeItemQ" type="search" value="${esc(adminState.financeItemQ)}" placeholder="Conta ou categoria"></label><button class="btn primary" onclick="applyFinanceItemFilter()">Buscar</button><button class="btn" onclick="bulkFinanceStatus('expense')">Marcar selecionadas como pagas</button></div>
+    ${report.payable.truncated ? `<p class="finance-alert">Mostrando os 200 vencimentos mais próximos de ${report.payable.count} itens. Use a busca para encontrar um item específico — itens além dos 200 não aparecem nesta lista.</p>` : ''}
     ${responsiveTable(['Selecionar','Vencimento','Descrição','Valor','Situação','Ações'], itemRows(report.payable.items), 'Nada a pagar', 'Não há contas pendentes com esse filtro.')}`;
   } else if (tab === 'refunds') {
     content = `${head('Reembolsos', 'Cancelamentos com valor a devolver. Execute/registre um por vez; a ação fica auditada.', refundsPending.length ? `<p class="refund-total">Total pendente<br><strong>${money(refundsTotal)}</strong></p>` : '')}
@@ -5182,10 +5199,10 @@ function adminFinance(data) {
   } else if (tab === 'plans') {
     content = `${head('Planos e créditos', 'Planos vendidos como créditos de consulta, sem mensalidade.')}
     ${finStrip([['Planos ativos', s.activePlans, 'válidos hoje'], ['Créditos em aberto', s.creditsOutstanding, 'consultas ainda não usadas']])}
-    <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="plansQ" type="search" value="${esc(adminState.plansQ)}" placeholder="Nome do plano"></label>
-    <label>Status<select id="plansStatus"><option value="">Todos</option>${['active','pending','expired','cancelled'].map(st => `<option value="${st}" ${st===adminState.plansStatus?'selected':''}>${statusLabel(st)}</option>`).join('')}</select></label>
+    <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="plansQ" type="search" value="${esc(adminState.plansQ)}" placeholder="Cliente ou nome do plano"></label>
+    <label>Status<select id="plansStatus"><option value="">Todos</option>${['active','pending','expired','cancelled','review','exhausted'].map(st => `<option value="${st}" ${st===adminState.plansStatus?'selected':''}>${statusLabel(st)}</option>`).join('')}</select></label>
     <button class="btn primary" onclick="applyPlansFilter()">Filtrar</button></div>
-    ${responsiveTable(['Plano','Status','Créditos','Validade','Valor'], planRows, 'Nenhum plano encontrado', 'Planos comprados pelos clientes aparecem aqui.')}
+    ${responsiveTable(['Cliente','Plano','Status','Créditos','Validade','Valor','Ações'], planRows, 'Nenhum plano encontrado', 'Planos comprados pelos clientes aparecem aqui.')}
     ${paginationHtml(data.pagination?.userPlans, 'adminPage', 'userPlans', 'planos')}`;
   } else if (tab === 'cashflow') {
     content = `${head('Fluxo de caixa e DRE simples', 'Entradas e saídas realizadas, categorias de despesa e resultado do mês.', periodSelect)}
@@ -5193,22 +5210,24 @@ function adminFinance(data) {
     <div class="grid two-cols finance-panels">
       <section class="card"><h3>Entradas × saídas · 6 meses</h3>${chartHtml}</section>
       <section class="card"><h3>DRE simples do mês</h3><dl class="finance-dl dre">
-        <div><dt>Receita realizada</dt><dd>${money(report.dre.revenue)}</dd></div>
-        <div><dt>(−) Reembolsos executados</dt><dd>${money(report.dre.refunds)}</dd></div>
+        <div><dt>Receita realizada (bruta)</dt><dd>${money(report.dre.revenue)}</dd></div>
+        <div><dt>(−) Taxas do Mercado Pago</dt><dd>${money(report.dre.fees || 0)}</dd></div>
+        <div><dt>Receita líquida</dt><dd>${money(report.dre.netRevenue ?? report.dre.revenue)}</dd></div>
+        <div><dt>(−) Reembolsos/estornos executados</dt><dd>${money(report.dre.refunds)}</dd></div>
         <div><dt>(−) Despesas pagas</dt><dd>${money(report.dre.expenses)}</dd></div>
         <div class="dre-result"><dt>Resultado</dt><dd>${money(report.dre.result)}</dd></div>
-        <div><dt>Margem</dt><dd>${report.dre.margin === null ? '—' : `${report.dre.margin}%`}</dd></div></dl>
-        <p class="muted small">DRE gerencial simples, sem impostos/contabilidade formal. Lançamentos pendentes entram em A pagar/A receber, não no resultado realizado.</p></section>
+        <div><dt>Margem</dt><dd>${report.dre.margin === null || report.dre.margin === undefined ? '—' : `${Number(report.dre.margin).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</dd></div></dl>
+        <p class="muted small">DRE gerencial simples, sem impostos/contabilidade formal. Lançamentos pendentes entram em A pagar/A receber, não no resultado realizado.${report.dre.paidCount && !report.dre.feeDataCount ? ' Receita bruta sem taxas: o Mercado Pago não informou taxa nos pagamentos deste mês.' : report.dre.feeDataCount && report.dre.feeDataCount < report.dre.paidCount ? ` Taxas informadas em ${report.dre.feeDataCount} de ${report.dre.paidCount} pagamentos do mês.` : ''}</p></section>
     </div>
     <section class="card"><div class="section-head"><div><h3>Despesas por categoria</h3><p class="muted small">Valores pagos e pendentes lançados manualmente.</p></div><button class="btn" onclick="financeTab('expenses')">Gerenciar despesas</button></div>${categoriesHtml}</section>`;
   } else {
     const form = adminState.financeEntryOpen ? `<section class="card finance-entry-card"><div class="section-head"><div><h3>Nova despesa ou receita manual</h3><p class="muted small">Use somente para valores fora do Mercado Pago.</p></div><button type="button" class="btn" onclick="toggleFinanceEntry(false)">Fechar</button></div>
       <form id="financeEntryForm" class="form-grid">
         <label>Tipo<select name="type"><option value="expense" selected>Despesa</option><option value="revenue">Receita</option></select></label>
-        <label>Valor<input name="amount" type="number" min="0.01" step="0.01" required inputmode="decimal"></label>
+        <label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" required inputmode="decimal" placeholder="0,00"></label>
         <label>Descrição<input name="description" required placeholder="Ex.: hospedagem, repasse, material"></label>
         <label>Categoria<input name="category" list="financeCategories" placeholder="Operação, marketing, equipe..."><datalist id="financeCategories"><option value="Hospedagem e sistemas"></option><option value="Equipe e repasses"></option><option value="Marketing"></option><option value="Impostos e taxas"></option><option value="Operação"></option><option value="Material"></option></datalist></label>
-        <label>Vencimento<input name="dueDate" type="date" value="${new Date().toISOString().slice(0,10)}"></label>
+        <label>Vencimento<input name="dueDate" type="date" value="${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}"></label>
         <label>Status<select name="status"><option value="paid">Pago / recebido</option><option value="pending">Pendente / futuro</option></select></label>
         <label>Método<select name="paymentMethod">${paymentMethodOptionsHtml()}</select></label>
         <label>Data pagamento/recebimento<input name="settledDate" type="date"></label>
@@ -5219,7 +5238,7 @@ function adminFinance(data) {
     ${form}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="entriesQ" type="search" value="${esc(adminState.entriesQ)}" placeholder="Descrição ou categoria"></label>
     <label>Tipo<select id="entriesType"><option value="expense" ${adminState.entriesType==='expense'?'selected':''}>Despesas</option><option value="revenue" ${adminState.entriesType==='revenue'?'selected':''}>Receitas</option><option value="" ${adminState.entriesType===''?'selected':''}>Todos</option></select></label>
-    <label>Status<select id="entriesStatus"><option value="">Todos</option><option value="paid" ${adminState.entriesStatus==='paid'?'selected':''}>Pago</option><option value="pending" ${adminState.entriesStatus==='pending'?'selected':''}>Pendente</option></select></label>
+    <label>Status<select id="entriesStatus"><option value="">Todos (sem cancelados)</option><option value="paid" ${adminState.entriesStatus==='paid'?'selected':''}>Pago</option><option value="pending" ${adminState.entriesStatus==='pending'?'selected':''}>Pendente</option><option value="cancelled" ${adminState.entriesStatus==='cancelled'?'selected':''}>Cancelados</option></select></label>
     <button class="btn primary" onclick="applyEntriesFilter()">Filtrar</button></div>
     <div class="row-actions"><button class="btn" onclick="bulkFinanceStatus()">Marcar selecionados como pagos/recebidos</button></div>
     ${responsiveTable(['Selecionar','Vencimento','Tipo','Descrição','Categoria','Valor','Status','Ações'], entryRows, 'Nenhum lançamento encontrado', 'Use o botão Adicionar despesa para registrar o primeiro.')}
@@ -5548,7 +5567,7 @@ async function adminSettings(data) {
       <div class="tool-result" id="remindersResult" aria-live="polite"></div>
     </section>
     <section class="card admin-tool-card"><h3>Backup / exportação</h3>
-      <p class="muted small">Baixe uma cópia dos dados do sistema para guarda administrativa. O arquivo é confidencial: guarde em local seguro e não compartilhe. Faça backup antes de limpezas ou mudanças grandes.</p>
+      <p class="muted small">Exportação administrativa para guarda/conferência: <strong>sem prontuário/anotações clínicas, sem arquivos e sem senhas</strong>. Ela <strong>não restaura o sistema sozinha</strong> — para backup completo do banco, use o hPanel/MySQL da hospedagem. O arquivo é confidencial: guarde em local seguro e não compartilhe. Faça a exportação antes de limpezas ou mudanças grandes.</p>
       <div class="form-actions backup-actions">
         <button type="button" class="btn primary" data-admin-action="backup-json">Baixar backup JSON</button>
         <button type="button" class="btn" data-admin-action="backup-csv">Exportar CSV</button>
@@ -5679,8 +5698,18 @@ function bindAdminForms() {
   const financeForm = document.getElementById('financeEntryForm');
   if (financeForm) financeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/admin/finance-entries', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(financeForm).entries())) }); toast('Lançamento adicionado.'); adminState.financeTab='expenses'; adminState.financeEntryOpen=false; adminDashboard('finance'); }
-    catch (err) { toast(err.message); }
+    const submitBtn = financeForm.querySelector('button[type="submit"], .form-actions .btn.primary');
+    if (submitBtn && submitBtn.disabled) return;
+    if (submitBtn) submitBtn.disabled = true;
+    financeForm.dataset.idempotencyKey = financeForm.dataset.idempotencyKey
+      || (crypto.randomUUID ? crypto.randomUUID() : `fin-${Date.now()}-${Math.random()}`);
+    try {
+      const payload = Object.fromEntries(new FormData(financeForm).entries());
+      payload.idempotencyKey = financeForm.dataset.idempotencyKey;
+      const out = await api('/api/admin/finance-entries', { method: 'POST', body: JSON.stringify(payload) });
+      toast(out.message || 'Lançamento adicionado.');
+      adminState.financeTab='expenses'; adminState.financeEntryOpen=false; adminDashboard('finance');
+    } catch (err) { if (submitBtn) submitBtn.disabled = false; toast(err.message); }
   });
   const settingsForm = document.getElementById('settingsForm');
   if (settingsForm) settingsForm.addEventListener('submit', async (e) => {
@@ -6100,7 +6129,8 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
   });
   await load();
 };
-window.uploadFinanceReceipt = (entryId) => {
+window.uploadFinanceReceipt = async (entryId, replacing = false) => {
+  if (replacing && !await confirmModal('Substituir o comprovante atual deste lançamento? O arquivo anterior será trocado e a troca fica auditada.')) return;
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.pdf,.png,.jpg,.jpeg,.webp,.txt,application/pdf,image/png,image/jpeg,image/webp,text/plain';
   input.addEventListener('change', async () => {
@@ -6224,8 +6254,178 @@ window.assignPsychologist = async (id, psychologistId) => {
   catch (e) { toast(e.message); adminDashboard('appointments'); }
 };
 window.copyInviteCode = async (code) => { try { await navigator.clipboard.writeText(code); toast('Código copiado.'); } catch (_) { toast('Copie o código exibido na tela.'); } };
+
+/* v68 financeiro: modais de reembolso, revisão, plano e edição de lançamento */
+function financeFormModal({ title, intro = '', fieldsHtml, confirmLabel, validate = null }) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay action-modal-overlay';
+    overlay.innerHTML = `<div class="modal-card action-modal-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="action-modal-head"><h2>${esc(title)}</h2></div>
+      ${intro ? `<p class="muted small">${intro}</p>` : ''}
+      <form class="form-grid finance-modal-form">${fieldsHtml}
+        <p class="error span-2" data-finance-modal-error role="alert"></p>
+        <div class="modal-actions span-2">
+          <button type="button" class="btn" data-finance-modal-cancel>Cancelar</button>
+          <button type="submit" class="btn primary">${esc(confirmLabel)}</button>
+        </div>
+      </form></div>`;
+    let done = false;
+    const finish = (value) => { if (done) return; done = true; unmountModal(overlay); resolve(value); };
+    overlay._modalCloseAction = () => finish(null);
+    overlay.querySelector('[data-finance-modal-cancel]').addEventListener('click', () => finish(null));
+    const form = overlay.querySelector('form');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn.disabled) return;
+      const data = Object.fromEntries(new FormData(form).entries());
+      const error = validate ? validate(data) : '';
+      if (error) { form.querySelector('[data-finance-modal-error]').textContent = error; return; }
+      finish({ data, form, overlay });
+    });
+    mountModal(overlay);
+    form.querySelector('input,select,textarea')?.focus();
+  });
+}
+async function openRefundModal(btn) {
+  const amount = Number(btn.dataset.amount || 0);
+  const who = btn.dataset.clientName || 'cliente';
+  const when = btn.dataset.slot ? ` da consulta de ${fmtDate(btn.dataset.slot)}` : '';
+  const result = await financeFormModal({
+    title: 'Registrar / executar reembolso',
+    intro: `Reembolso para <strong>${esc(who)}</strong>${esc(when)}. Valor devido restante: <strong>${money(amount)}</strong>. A ação fica auditada.`,
+    confirmLabel: 'Executar / registrar',
+    validate: (data) => {
+      const value = Number(String(data.amount || '').replace(',', '.'));
+      if (!(value > 0) || value > amount + 0.001) return `Informe um valor entre R$ 0,01 e ${money(amount)}.`;
+      if (data.mode === 'manual' && !String(data.manualReference || '').trim()) return 'No modo manual, informe a referência da devolução já executada.';
+      return '';
+    },
+    fieldsHtml: `
+      <label class="span-2">Modo<select name="mode">
+        <option value="auto" selected>Automático (Mercado Pago, se possível)</option>
+        <option value="mercadopago">Mercado Pago (API)</option>
+        <option value="manual">Manual (já executei fora do sistema)</option>
+      </select></label>
+      <label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" value="${amount.toFixed(2)}" required></label>
+      <label>Referência (obrigatória no manual)<input name="manualReference" maxlength="160" placeholder="ID do reembolso / comprovante"></label>
+      <label class="span-2">Nota (opcional)<textarea name="note" rows="2" maxlength="500"></textarea></label>`,
+  });
+  if (!result) return;
+  const { data, form, overlay } = result;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const errorEl = form.querySelector('[data-finance-modal-error]');
+  const value = Number(String(data.amount || '').replace(',', '.'));
+  submitBtn.disabled = true; submitBtn.textContent = 'Registrando…';
+  try {
+    btn.dataset.idempotencyKey = btn.dataset.idempotencyKey
+      || (crypto.randomUUID ? crypto.randomUUID() : `refund-${Date.now()}-${Math.random()}`);
+    const out = await api(`/api/admin/appointments/${encodeURIComponent(btn.dataset.appointmentId)}/refund`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true, mode: data.mode, amount: value,
+        manualReference: String(data.manualReference || '').trim(),
+        note: String(data.note || '').trim(), idempotencyKey: btn.dataset.idempotencyKey }),
+    });
+    unmountModal(overlay);
+    toast(out.message || `Reembolso de ${money(value)} registrado.`);
+    adminDashboard('finance');
+  } catch (err) {
+    submitBtn.disabled = false; submitBtn.textContent = 'Executar / registrar';
+    errorEl.textContent = `${err.message} Confira no Mercado Pago se ele já foi executado antes de tentar de novo, para não duplicar.`;
+  }
+}
+window.resolvePaymentReview = async (id) => {
+  const result = await financeFormModal({
+    title: 'Resolver revisão de pagamento',
+    intro: 'Estorno, contestação ou duplicidade detectados. Decida o que aconteceu com o dinheiro; a decisão fica auditada.',
+    confirmLabel: 'Resolver revisão',
+    validate: (data) => String(data.note || '').trim() ? '' : 'Informe a nota da decisão.',
+    fieldsHtml: `
+      <label class="span-2">O que aconteceu?<select name="resolution">
+        <option value="money_out" selected>Dinheiro saiu de vez (manter subtração do realizado)</option>
+        <option value="restored">Dinheiro foi restaurado (desfazer a subtração)</option>
+      </select></label>
+      <label class="span-2">Nota da decisão (obrigatória)<textarea name="note" rows="3" maxlength="500" required placeholder="Ex.: conferido no painel do Mercado Pago em ..."></textarea></label>`,
+  });
+  if (!result) return;
+  const { data, form, overlay } = result;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const errorEl = form.querySelector('[data-finance-modal-error]');
+  submitBtn.disabled = true;
+  try {
+    const out = await api(`/api/admin/payments/${encodeURIComponent(id)}/resolve-review`, {
+      method: 'POST', body: JSON.stringify({ resolution: data.resolution, note: String(data.note).trim() }),
+    });
+    unmountModal(overlay); toast(out.message); adminDashboard('finance');
+  } catch (err) { submitBtn.disabled = false; errorEl.textContent = err.message; }
+};
+window.cancelUserPlan = async (id) => {
+  const plan = (window._financePlans || []).find(p => String(p.id) === String(id));
+  if (!plan) return toast('Plano não encontrado nesta tela. Atualize o Financeiro.');
+  const suggestion = plan.refundSuggestion || { amount: 0, basis: '' };
+  const result = await financeFormModal({
+    title: 'Cancelar plano',
+    intro: `<strong>${esc(plan.planName)}</strong> de <strong>${esc(plan.clientName || 'cliente')}</strong>: ${plan.creditsRemaining || 0} crédito(s) restante(s) serão revogados e não poderão mais ser usados. Sugestão de reembolso: <strong>${money(suggestion.amount)}</strong> (${esc(suggestion.basis || '')}). Confirme o valor; ele entra em A pagar.`,
+    confirmLabel: 'Cancelar plano',
+    validate: (data) => Number(String(data.refundAmount || '').replace(',', '.')) >= 0 ? '' : 'Informe um valor de reembolso válido.',
+    fieldsHtml: `
+      <label>Reembolso (R$)<input name="refundAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00" value="${Number(suggestion.amount || 0).toFixed(2)}" required></label>
+      <label>Nota (opcional)<input name="note" maxlength="500" placeholder="Motivo do cancelamento"></label>`,
+  });
+  if (!result) return;
+  const { data, form, overlay } = result;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const errorEl = form.querySelector('[data-finance-modal-error]');
+  const value = Number(String(data.refundAmount || '').replace(',', '.'));
+  submitBtn.disabled = true;
+  try {
+    const out = await api(`/api/admin/user-plans/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true, refundAmount: value, note: String(data.note || '').trim() }),
+    });
+    unmountModal(overlay); toast(out.message); adminDashboard('finance');
+  } catch (err) { submitBtn.disabled = false; errorEl.textContent = err.message; }
+};
+window.editFinanceEntry = async (id) => {
+  const entry = (window._financeEntries || []).find(e => String(e.id) === String(id));
+  if (!entry) return toast('Lançamento não encontrado nesta tela. Atualize o Financeiro.');
+  const locked = entry.status === 'paid';
+  const result = await financeFormModal({
+    title: 'Editar lançamento',
+    intro: locked
+      ? 'Lançamento já baixado: valor e data não mudam aqui. Para corrigir, reabra, ajuste e baixe de novo.'
+      : 'Ajuste os dados do lançamento. A edição fica auditada e não é sobrescrita pela sincronização da consulta.',
+    confirmLabel: 'Salvar alterações',
+    fieldsHtml: `
+      <label class="span-2">Descrição<input name="description" maxlength="200" required value="${esc(entry.description || '')}"></label>
+      <label>Categoria<input name="category" maxlength="80" value="${esc(entry.category || '')}"></label>
+      <label>Valor (R$)<input name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0,00" value="${Number(entry.amount || 0).toFixed(2)}" ${locked ? 'disabled' : 'required'}></label>
+      <label>Vencimento<input name="dueDate" type="date" value="${esc(String(entry.dueDate || entry.date || '').slice(0, 10))}" ${locked ? 'disabled' : ''}></label>
+      <label>Método<select name="paymentMethod">${paymentMethodOptionsHtml(entry.paymentMethod || '')}</select></label>
+      ${entry.appointmentId ? '' : `<label class="span-2">Observações<textarea name="observations" rows="2" maxlength="1000">${esc(entry.observations || '')}</textarea></label>`}`,
+  });
+  if (!result) return;
+  const { data, form, overlay } = result;
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const errorEl = form.querySelector('[data-finance-modal-error]');
+  submitBtn.disabled = true;
+  try {
+    const payload = { description: String(data.description || '').trim(),
+      category: String(data.category || '').trim(), paymentMethod: data.paymentMethod || '' };
+    if (!locked) {
+      payload.amount = Number(String(data.amount || '').replace(',', '.'));
+      if (data.dueDate) payload.dueDate = data.dueDate;
+    }
+    if (!entry.appointmentId) payload.observations = String(data.observations || '');
+    const out = await api(`/api/admin/finance-entries/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(payload),
+    });
+    unmountModal(overlay); toast(out.message || 'Lançamento atualizado.'); adminDashboard('finance');
+  } catch (err) { submitBtn.disabled = false; errorEl.textContent = err.message; }
+};
 window.confirmPayment = async (id) => { const reason = await promptModal({ title: 'Confirmar pagamento manualmente', label: 'Motivo/referência (ex.: Pix recebido e conferido)', required: true, confirmLabel: 'Confirmar pagamento' }); if (!reason) return; try { await api(`/api/admin/payments/${id}/confirm`, { method: 'POST', body: JSON.stringify({ reason }) }); toast('Pagamento confirmado.'); adminDashboard('finance'); } catch (e) { toast(e.message); } };
-window.deleteFinanceEntry = async (id) => { if (!await confirmModal('Excluir este lançamento manual?')) return; try { await api(`/api/admin/finance-entries/${id}`, { method: 'DELETE' }); toast('Lançamento excluído.'); adminState.financeTab='expenses'; adminDashboard('finance'); } catch (e) { toast(e.message); } };
+window.deleteFinanceEntry = async (id) => { if (!await confirmModal('Excluir este lançamento manual? Ele sai das listas e relatórios, mas fica rastreável em Status → Cancelados (exclusão lógica auditada).')) return; try { const out = await api(`/api/admin/finance-entries/${id}`, { method: 'DELETE' }); toast(out.message || 'Lançamento cancelado.'); adminState.financeTab='expenses'; adminDashboard('finance'); } catch (e) { toast(e.message); } };
 window.makeInvite = async () => {
   try { const out = await api('/api/admin/invites', { method: 'POST', body: JSON.stringify({ role: document.getElementById('inviteRole').value }) });
     document.getElementById('inviteOut').innerHTML = `<strong>Código:</strong> ${esc(out.inviteCode)} <span class="muted">(válido por 7 dias)</span>`; }

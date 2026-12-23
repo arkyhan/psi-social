@@ -57,6 +57,63 @@ const TEST_DATA_CLEANUP_CONFIRMATION = 'APAGAR DADOS DE TESTE';
 const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credit_ledger', 'finance_entries', 'marketing_ideas', 'settings', 'schedule_change_requests', 'waitlist_entries'];
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const fmtBRL = (v) => roundMoney(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+/* v68 financeiro: taxas MP, eventos de estorno/contestação e serializers.
+   Evento de estorno ativo subtrai do realizado como reembolso até decisão
+   humana: "dinheiro saiu de vez" mantém a subtração; "foi restaurado"
+   desativa o evento. Webhook repetido não duplica (chave mpId+status). */
+function mpFeeInfo(body) {
+  if (!body || typeof body !== 'object') return {};
+  const fees = Array.isArray(body.fee_details)
+    ? body.fee_details.reduce((sum, f) => sum + (Number(f && f.amount) || 0), 0) : null;
+  const net = body.transaction_details && Number.isFinite(Number(body.transaction_details.net_received_amount))
+    ? roundMoney(body.transaction_details.net_received_amount) : null;
+  const out = {};
+  if (fees !== null && Number.isFinite(fees)) out.mpFeeAmount = roundMoney(fees);
+  else if (net !== null && Number.isFinite(Number(body.transaction_amount))) {
+    out.mpFeeAmount = roundMoney(Math.max(0, Number(body.transaction_amount) - net));
+  }
+  if (net !== null) out.mpNetAmount = net;
+  return out;
+}
+const reversalEventsOf = (payment) => (Array.isArray(payment?.mpReversalEvents) ? payment.mpReversalEvents : []);
+const activeReversalEvents = (payment) => reversalEventsOf(payment)
+  .filter(e => e && e.amount > 0 && e.resolution !== 'restored');
+const activeReversalAmount = (payment) => roundMoney(activeReversalEvents(payment).reduce((sum, e) => sum + roundMoney(e.amount), 0));
+function reversalEventSummary(e) {
+  return { id: e.id, type: e.type, amount: roundMoney(e.amount), date: e.date || null,
+    mpPaymentId: e.mpPaymentId || null, resolvedAt: e.resolvedAt || null,
+    resolution: e.resolution || null };
+}
+function financeEntrySummary(entry) {
+  if (!entry) return null;
+  return {
+    id: entry.id, type: entry.type, description: entry.description || '',
+    category: entry.category || '', amount: roundMoney(entry.amount),
+    date: entry.date || null, dueDate: entry.dueDate || entry.date || null,
+    status: entry.status, settledAt: entry.settledAt || null,
+    paymentMethod: entry.paymentMethod || entry.method || null,
+    method: entry.method || entry.paymentMethod || null,
+    // Observação só de lançamento manual; espelho de consulta nunca expõe
+    // nota administrativa (legado pode ter adminNotes copiado aqui).
+    observations: entry.appointmentId ? '' : (entry.observations || ''),
+    appointmentId: entry.appointmentId || null, clientId: entry.clientId || null,
+    userPlanId: entry.userPlanId || null, source: entry.source || null,
+    createdBy: entry.createdBy || null, createdAt: entry.createdAt || null,
+    updatedAt: entry.updatedAt || null, cancelledAt: entry.cancelledAt || null,
+    manualEdited: Boolean(entry.manualEdited),
+    receipt: entry.receiptFilename ? {
+      filename: entry.receiptFilename, mimeType: entry.receiptMimeType || null,
+      size: entry.receiptSize || null, uploadedAt: entry.receiptUploadedAt || null,
+    } : null,
+  };
+}
+const FINANCE_AMOUNT_MAX = 1000000;
+function parseFinanceAmount(raw) {
+  const value = roundMoney(raw);
+  if (!Number.isFinite(Number(raw)) || value < 0.01) return { error: 'Informe um valor de pelo menos R$ 0,01.' };
+  if (value > FINANCE_AMOUNT_MAX) return { error: `Valor acima do teto de lançamento (${fmtBRL(FINANCE_AMOUNT_MAX)}). Confira se não houve erro de digitação.` };
+  return { value };
+}
 
 const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87168' };
 const SERVICES = ['Terapia', 'Ansiedade', 'Depressão', 'Infantil'];
@@ -859,7 +916,7 @@ async function reconcilePaymentBeforeExpire(payment) {
     && ['bank_transfer','credit_card','debit_card','account_money'].includes(x.payment_type_id || 'bank_transfer'));
   if (!approved) return 'clear';
   await confirmPayment(payment, 'mercadopago-reconcile-expire', {
-    mpPaymentId: approved.id, mpStatus: approved.status, mpDateApproved: approved.date_approved || null,
+    mpPaymentId: approved.id, mpStatus: approved.status, mpDateApproved: approved.date_approved || null, mpAmount: approved.transaction_amount, mpBody: approved,
   });
   return 'confirmed';
 }
@@ -968,6 +1025,17 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       return store.update('payments', payment.id, { mpDuplicateIds: dup, needsRefundReview: true });
     }
     if (mpPaymentId && !payment.mpPaymentId) {
+      // Baixa manual que converteu o checkout pendente + webhook aprovado
+      // do mesmo valor: é o mesmo dinheiro se confirmando, não duplicidade.
+      const mpAmount = Number(mpInfo && mpInfo.mpAmount);
+      const expected = roundMoney(payment.originalAmount ?? payment.amount);
+      if (payment.convertedFromPending && Number.isFinite(mpAmount) && Math.abs(mpAmount - expected) <= 0.01) {
+        await audit(null, 'payment_mp_confirmed_after_manual', `${payment.id}:${mpPaymentId}`);
+        return store.update('payments', payment.id, {
+          mpPaymentId, mpStatus: cleanText(mpInfo.mpStatus || 'approved', 40),
+          mpDateApproved: mpInfo.mpDateApproved || null, ...mpFeeInfo(mpInfo.mpBody),
+        });
+      }
       const paidViaMp = String(payment.source || '').startsWith('mercadopago');
       if (!paidViaMp) {
         // Já pago manualmente/por outra via e o link MP também foi pago:
@@ -979,7 +1047,7 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       }
       return store.update('payments', payment.id, {
         mpPaymentId, mpStatus: cleanText(mpInfo.mpStatus || payment.mpStatus || 'approved', 40),
-        mpDateApproved: mpInfo.mpDateApproved || payment.mpDateApproved || null,
+        mpDateApproved: mpInfo.mpDateApproved || payment.mpDateApproved || null, ...mpFeeInfo(mpInfo.mpBody),
       });
     }
     return payment; // idempotente
@@ -1016,7 +1084,7 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
     ...(mpPaymentId ? {
       mpPaymentId,
       mpStatus: cleanText(mpInfo.mpStatus || 'approved', 40),
-      mpDateApproved: mpInfo.mpDateApproved || null,
+      mpDateApproved: mpInfo.mpDateApproved || null, ...mpFeeInfo(mpInfo.mpBody),
     } : {}),
   });
   let confirmedAppt = null; let activatedPlan = null; let activatedUserPlan = null;
@@ -1904,7 +1972,7 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   if (clinicInitiated && appt.paymentMethod === 'credit' && appt.status === 'confirmed') {
     const userPlans = await store.all('user_plans');
     const plan = userPlans.find(p => p.id === appt.userPlanId);
-    if (plan && plan.creditsRemaining < plan.creditsTotal) {
+    if (plan && plan.status === 'active' && plan.creditsRemaining < plan.creditsTotal) {
       const expiresAt = new Date(plan.expiresAt) > new Date() ? plan.expiresAt : new Date(Date.now() + 30*864e5).toISOString();
       await store.update('user_plans', plan.id, { status: 'active', creditsRemaining: plan.creditsRemaining + 1, expiresAt });
       await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: plan.id, appointmentId: appt.id, delta: 1, reason: 'Crédito devolvido: cancelamento pela clínica', createdAt: nowIso() });
@@ -2357,9 +2425,10 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
     && ['bank_transfer','credit_card','debit_card','account_money'].includes(p.payment_type_id || 'bank_transfer'));
   if (!found) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; aguarde e verifique novamente.' });
   if ((isTestPayment(payment) && found.currency_id !== 'BRL') || (found.currency_id && found.currency_id !== 'BRL')) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Moeda divergente localizada. Fale com a clínica antes de qualquer novo pagamento.' });
-  if (Math.abs(Number(found.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Valor divergente localizado. Fale com a clínica antes de qualquer novo pagamento.' });
+  if (Math.abs(Number(found.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)
+    && !(payment.convertedFromPending && Math.abs(Number(found.transaction_amount) - roundMoney(payment.originalAmount ?? payment.amount)) <= 0.01)) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Valor divergente localizado. Fale com a clínica antes de qualquer novo pagamento.' });
   const confirmed = await confirmPayment(payment, 'mercadopago-check', {
-    mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null,
+    mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null, mpAmount: found.transaction_amount, mpBody: found,
   });
   res.json({ payment: clientPayment(confirmed), confirmed: confirmed.status === 'paid' && !confirmed.needsRefundReview,
     ...(confirmed.needsRefundReview ? { message: 'Pagamento duplicado detectado. A clínica foi avisada para verificar o reembolso; não pague de novo.' } : {}) });
@@ -2405,7 +2474,29 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
       await createInternalNotifications({ roles: ['administrador_geral', 'administrativo'], type: 'pagamento_estorno', title: 'Estorno/contestação no Mercado Pago', body: `Pagamento ${body.external_reference}: ${body.status}. Verifique no Financeiro.`, tab: 'finance', relatedId: String(body.external_reference) }).catch(() => null);
     }
     if (payment) {
-      await store.update('payments', payment.id, { mpStatus: body.status, needsRefundReview: true }).catch(() => null);
+      // Evento financeiro datado: subtrai do fluxo/DRE/saldo como reembolso
+      // até resolução humana. Valor incremental: o que já foi reembolsado
+      // pelo nosso fluxo (refundedAmount) não conta de novo.
+      const gross = body.status === 'refunded'
+        ? roundMoney(body.transaction_amount_refunded ?? body.transaction_amount ?? payment.amount)
+        : roundMoney(body.transaction_amount ?? payment.amount);
+      const incremental = roundMoney(Math.max(0, gross - roundMoney(payment.refundedAmount || 0)));
+      const events = reversalEventsOf(payment).map(e => ({ ...e }));
+      const evKey = `${body.id}:${body.status}`;
+      const existingEv = events.find(e => e.id === evKey);
+      if (incremental > 0) {
+        if (existingEv) {
+          if (incremental > roundMoney(existingEv.amount)) existingEv.amount = incremental;
+          if (existingEv.resolution === 'restored') { existingEv.resolution = null; existingEv.resolvedAt = null; }
+        } else {
+          events.push({ id: evKey, type: body.status, amount: incremental,
+            date: body.date_last_updated || body.date_created || nowIso(),
+            mpPaymentId: String(body.id), resolvedAt: null, resolution: null });
+        }
+      }
+      await store.update('payments', payment.id, {
+        mpStatus: body.status, needsRefundReview: true, mpReversalEvents: events,
+      }).catch(() => null);
       // Congela uso até decisão humana: crédito de plano estornado não
       // pode ser gasto; consulta fica sinalizada em revisão.
       if (payment.userPlanId) {
@@ -2425,7 +2516,8 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
   }
   const typeOk = ['bank_transfer','credit_card','debit_card','account_money'].includes(body.payment_type_id || 'bank_transfer');
   const currencyOk = !body.currency_id || body.currency_id === 'BRL';
-  const amountOk = Math.abs(Number(body.transaction_amount) - payment.amount) <= (isTestPayment(payment) ? 0.001 : 0.01);
+  const amountOk = Math.abs(Number(body.transaction_amount) - payment.amount) <= (isTestPayment(payment) ? 0.001 : 0.01)
+    || (payment.convertedFromPending && Math.abs(Number(body.transaction_amount) - roundMoney(payment.originalAmount ?? payment.amount)) <= 0.01);
   if (!typeOk || !currencyOk || !amountOk) {
     await audit(null, 'payment_mp_mismatch', `${payment.id}:${body.id}:type=${body.payment_type_id || ''}:currency=${body.currency_id || ''}:amount=${roundMoney(body.transaction_amount)}`);
     await notifyAdmin('Pagamento Mercado Pago divergente — PSI Social', 'Pagamento divergente', [`Pagamento ${payment.id} aprovado no MP (${body.id}) com tipo/moeda/valor divergente. Não foi confirmado automaticamente; verifique antes de qualquer reembolso.`], 'admin_payment_mismatch', payment.id).catch(() => null);
@@ -2433,7 +2525,7 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
     return false;
   }
   await confirmPayment(payment, source, {
-    mpPaymentId: body.id, mpStatus: body.status, mpDateApproved: body.date_approved || null,
+    mpPaymentId: body.id, mpStatus: body.status, mpDateApproved: body.date_approved || null, mpAmount: body.transaction_amount, mpBody: body,
   });
   return true;
 }
@@ -3349,8 +3441,17 @@ function manualAppointmentSummary(appt, patient = null, payments = [], actor = n
     paidAmount: roundMoney(appt.paidAmount || 0), remainingDue: roundMoney(appt.remainingDue || 0),
     paymentStatus: appt.paymentStatus || (appt.remainingDue > 0 ? 'pending' : 'paid'),
     paymentMethod: appt.paymentMethod || null, paidAt: appt.paidAt || null,
-    manualPayment: appt.manualPayment || null,
-    paymentHistory: Array.isArray(appt.paymentHistory) ? appt.paymentHistory : [],
+    manualPayment: appt.manualPayment ? {
+      amount: roundMoney(appt.manualPayment.amount || 0), date: appt.manualPayment.date || null,
+      method: appt.manualPayment.method || null, paymentId: appt.manualPayment.paymentId || null,
+    } : null,
+    // Histórico filtrado: só fato administrativo, nunca a nota livre.
+    paymentHistory: (Array.isArray(appt.paymentHistory) ? appt.paymentHistory : []).map(h => ({
+      action: h.action || null, amount: roundMoney(h.amount || 0), date: h.date || null,
+      method: h.method || null, at: h.at || null, actorRole: h.actorRole || null,
+      paymentId: h.paymentId || null, previousPaymentStatus: h.previousPaymentStatus || null,
+      undoneAt: h.undoneAt || null,
+    })),
     ...(isFinance ? {} : { sessionLink: appt.sessionLink || '', adminNotes: appt.adminNotes || '' }),
     refundAmount: roundMoney(appt.refundAmount || 0),
     refundStatus: appt.refundStatus || null,
@@ -3387,28 +3488,53 @@ function teamAppointmentSummary(appt, actor = null) {
     createdAt: appt.createdAt, updatedAt: appt.updatedAt || null,
   };
 }
-function teamPaymentSummary(payment) {
+function teamPaymentSummary(payment, usersById = null) {
   if (!payment) return null;
   const current = paymentWithCurrentCheckout(payment);
+  const client = usersById ? usersById.get(payment.userId) : null;
   return {
     id: payment.id, userId: payment.userId || null, appointmentId: payment.appointmentId || null,
     userPlanId: payment.userPlanId || null, planId: payment.planId || null,
+    clientName: client ? client.name : '',
     type: payment.type || null, amount: roundMoney(payment.amount), status: payment.status,
     description: payment.description || '', source: payment.source || null,
     method: payment.method || payment.paymentMethod || null,
-    mpPaymentId: payment.mpPaymentId || null,
+    mpPaymentId: payment.mpPaymentId || null, mpStatus: payment.mpStatus || null,
+    mpFeeAmount: payment.mpFeeAmount ?? null, mpNetAmount: payment.mpNetAmount ?? null,
+    refundedAmount: roundMoney(payment.refundedAmount || 0),
+    refundStatus: payment.refundStatus || null,
+    convertedFromPending: Boolean(payment.convertedFromPending),
     initPoint: current.initPoint || null, preferenceId: current.preferenceId || null,
     needsRefundReview: Boolean(payment.needsRefundReview),
+    reversalEvents: reversalEventsOf(payment).map(reversalEventSummary),
+    activeReversalAmount: activeReversalAmount(payment),
     paidAt: payment.paidAt || null, createdAt: payment.createdAt, updatedAt: payment.updatedAt || null,
   };
 }
-function teamPlanSummary(plan) {
+function planRefundSuggestion(plan) {
+  const price = roundMoney(plan.price || 0);
+  if (!(price > 0)) return { amount: 0, basis: 'sem valor pago registrado' };
+  const start = new Date(plan.activatedAt || plan.createdAt || '').getTime();
+  if (Number.isFinite(start) && Date.now() - start <= 7 * 86400e3) {
+    return { amount: price, basis: 'integral (contratação há até 7 dias)' };
+  }
+  const total = Number(plan.creditsTotal || 0);
+  const remaining = Number(plan.creditsRemaining || 0);
+  if (total > 0) return { amount: roundMoney(price * remaining / total), basis: `proporcional a ${remaining} de ${total} créditos restantes` };
+  return { amount: 0, basis: 'sem créditos restantes' };
+}
+function teamPlanSummary(plan, usersById = null) {
   if (!plan) return null;
+  const client = usersById ? usersById.get(plan.userId) : null;
   return {
     id: plan.id, userId: plan.userId || null, planId: plan.planId || null,
+    clientName: client ? client.name : '',
     planName: plan.planName || '', status: plan.status,
     creditsTotal: plan.creditsTotal || 0, creditsRemaining: plan.creditsRemaining || 0,
     price: roundMoney(plan.price || 0), expiresAt: plan.expiresAt || null,
+    activatedAt: plan.activatedAt || null,
+    refundSuggestion: ['active', 'review'].includes(plan.status) ? planRefundSuggestion(plan) : null,
+    cancelledAt: plan.cancelledAt || null,
     createdAt: plan.createdAt, updatedAt: plan.updatedAt || null,
   };
 }
@@ -3610,25 +3736,67 @@ async function ensurePendingManualPayment(appt, patient) {
    do fluxo/DRE e usa a conta somente em A receber. */
 async function syncAppointmentReceivable(appt, actor = null) {
   if (!appt || !appt.manual) return null;
-  const entries = await store.all('finance_entries');
-  const existing = entries.find(e => e.appointmentId === appt.id && e.type === 'revenue');
+  const entries = (await store.all('finance_entries'))
+    .filter(e => e.appointmentId === appt.id && e.type === 'revenue')
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  for (const e of entries) {
+    if (e.observations) await store.update('finance_entries', e.id, { observations: '', updatedAt: nowIso() });
+  }
+  const pendingEntries = entries.filter(e => e.status === 'pending');
+  // Dedupe legado: vários espelhos pendentes da mesma consulta viram um só.
+  for (const extra of pendingEntries.slice(1)) {
+    await store.update('finance_entries', extra.id, {
+      status: 'cancelled', settledAt: null, cancelledAt: nowIso(),
+      cancelledReason: 'duplicate_receivable', updatedAt: nowIso(),
+    });
+  }
+  const existingPending = pendingEntries[0] || null;
   if (appt.status === 'cancelled' || appt.paymentStatus === 'courtesy' || !(appt.price > 0)) {
-    if (existing) await store.update('finance_entries', existing.id, { status: 'cancelled', settledAt: null, updatedAt: nowIso() });
-    return existing ? { ...existing, status: 'cancelled' } : null;
+    if (existingPending) {
+      await store.update('finance_entries', existingPending.id, { status: 'cancelled', settledAt: null, updatedAt: nowIso() });
+      return { ...existingPending, status: 'cancelled' };
+    }
+    return null;
   }
   const remaining = roundMoney(appt.remainingDue || 0);
-  const data = {
-    type: 'revenue', appointmentId: appt.id, clientId: appt.clientId, psychologistId: appt.psychologistId || null,
-    description: `Consulta ${appt.service} · ${appt.clientName || 'paciente'}`,
-    category: 'Consultas', amount: remaining > 0 ? remaining : roundMoney(appt.price || 0),
-    date: clinicDayKey(appt.slot), dueDate: clinicDayKey(appt.slot),
-    status: remaining > 0 ? 'pending' : 'paid',
-    settledAt: remaining > 0 ? null : (appt.paidAt || nowIso()),
-    paymentMethod: appt.paymentMethod || null, method: appt.paymentMethod || null,
-    observations: appt.adminNotes || '', source: 'appointment_receivable', updatedAt: nowIso(),
-  };
-  if (existing) return store.update('finance_entries', existing.id, data);
-  return store.insert('finance_entries', { id: uid('fin'), ...data, createdBy: actor ? actor.id : (appt.createdBy || null), createdAt: nowIso() });
+  if (remaining > 0) {
+    if (existingPending) {
+      // Só valor/status/vencimento; descrição/categoria/observação editadas
+      // manualmente nunca são sobrescritas, e nota administrativa da
+      // consulta nunca é copiada para o lançamento.
+      const patch = { status: 'pending', settledAt: null, updatedAt: nowIso() };
+      if (!existingPending.manualEditedAmount) patch.amount = remaining;
+      if (!existingPending.manualEditedDueDate) {
+        patch.date = clinicDayKey(appt.slot); patch.dueDate = clinicDayKey(appt.slot);
+      }
+      if (existingPending.observations) patch.observations = '';
+      return store.update('finance_entries', existingPending.id, patch);
+    }
+    return store.insert('finance_entries', {
+      id: uid('fin'), type: 'revenue', appointmentId: appt.id, clientId: appt.clientId,
+      psychologistId: appt.psychologistId || null,
+      description: `Consulta ${appt.service} · ${appt.clientName || 'paciente'}`,
+      category: 'Consultas', amount: remaining,
+      date: clinicDayKey(appt.slot), dueDate: clinicDayKey(appt.slot),
+      status: 'pending', settledAt: null,
+      paymentMethod: appt.paymentMethod || null, method: appt.paymentMethod || null,
+      observations: '', source: 'appointment_receivable',
+      createdBy: actor ? actor.id : (appt.createdBy || null),
+      createdAt: nowIso(), updatedAt: nowIso(),
+    });
+  }
+  // Quitado: baixa o espelho pendente pelo valor que ele tinha (saldo),
+  // sem inflar para o preço cheio nem tocar em edição manual.
+  const target = existingPending || entries.filter(e => e.status === 'paid').slice(-1)[0] || null;
+  if (!target) return null;
+  if (target.status === 'paid') return target;
+  return store.update('finance_entries', target.id, {
+    status: 'paid', settledAt: appt.paidAt || nowIso(),
+    paymentMethod: appt.paymentMethod || target.paymentMethod || null,
+    method: appt.paymentMethod || target.method || null,
+    ...(target.observations ? { observations: '' } : {}),
+    updatedAt: nowIso(),
+  });
 }
 /* ----- Pacientes manuais: CRUD/arquivar ----- */
 app.get('/api/manual-patients', requireAuth(['administrador_geral', 'administrativo', 'recepcao', 'psicologo']), wrap(async (req, res) => {
@@ -4481,8 +4649,16 @@ app.post('/api/manual-appointments/:id/mark-paid', requireAuth(['administrador_g
   if (!patient) return res.status(404).json({ error: 'Paciente não encontrado.' });
   if (appt.status === 'cancelled') return res.status(409).json({ error: 'Consulta cancelada não pode ser marcada como paga.' });
   const body = req.body || {};
-  const remainingBefore = roundMoney(appt.remainingDue ?? Math.max(0, (appt.price || 0) - (appt.paidAmount || 0)));
+  const markIdempotencyKey = cleanText(body.idempotencyKey || '', 120);
   const paymentsBefore = await store.all('payments');
+  if (markIdempotencyKey && (Array.isArray(appt.paymentHistory) ? appt.paymentHistory : [])
+    .some(h => h.action === 'marked_paid' && h.idempotencyKey === markIdempotencyKey && !h.undoneAt)) {
+    return res.json({
+      appointment: manualAppointmentSummary(appt, patient, paymentsBefore, req.user),
+      idempotent: true, message: 'Este pagamento já tinha sido registrado com a mesma chave. Nada foi lançado de novo.',
+    });
+  }
+  const remainingBefore = roundMoney(appt.remainingDue ?? Math.max(0, (appt.price || 0) - (appt.paidAmount || 0)));
   if (remainingBefore <= 0 && appt.paymentStatus !== 'courtesy') {
     return res.json({
       appointment: manualAppointmentSummary(appt, patient, paymentsBefore, req.user),
@@ -4515,23 +4691,19 @@ app.post('/api/manual-appointments/:id/mark-paid', requireAuth(['administrador_g
   const pendingPayment = linkedPayments.filter(p => p.status === 'pending')
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
   let paidPayment = null;
-  if (pendingPayment && amount >= remaining - 0.001) {
-    // Converte a cobrança pendente em paga: o link do MP deixa de valer no
-    // sistema (webhook posterior é idempotente e não duplica o caixa).
+  if (pendingPayment) {
+    // Converte a cobrança pendente em paga (total ou parcial): webhook
+    // posterior do mesmo valor confirma o mesmo dinheiro, sem duplicidade
+    // falsa. No parcial, o restante ganha novo pendente logo abaixo.
     paidPayment = await store.update('payments', pendingPayment.id, {
       amount, originalAmount: roundMoney(pendingPayment.amount),
       status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid',
       manual: true, method, paymentMethod: method,
       markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
       convertedFromPending: true, initPoint: null, preferenceId: null,
+      ...(markIdempotencyKey ? { markIdempotencyKey } : {}),
     });
   } else {
-    if (pendingPayment) {
-      await store.update('payments', pendingPayment.id, {
-        status: 'cancelled', cancelledAt: nowIso(),
-        cancelReason: 'manual_partial_payment', initPoint: null, preferenceId: null,
-      });
-    }
     paidPayment = await store.insert('payments', {
       id: uid('pay'), userId: patient.id, appointmentId: appt.id, amount,
       status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid',
@@ -4539,6 +4711,7 @@ app.post('/api/manual-appointments/:id/mark-paid', requireAuth(['administrador_g
       markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
       description: `Consulta de ${appt.service} — PSI Social`,
       externalReference: appt.id, createdAt: nowIso(),
+      ...(markIdempotencyKey ? { markIdempotencyKey } : {}),
     });
   }
   const newPaidAmount = roundMoney((appt.paidAmount || 0) + amount);
@@ -4547,6 +4720,7 @@ app.post('/api/manual-appointments/:id/mark-paid', requireAuth(['administrador_g
     action: 'marked_paid', amount, date: paidDate.date, method, note,
     actorId: req.user.id, actorRole: req.user.role, at: nowIso(),
     paymentId: paidPayment.id, previousPaymentStatus,
+    ...(markIdempotencyKey ? { idempotencyKey: markIdempotencyKey } : {}),
   };
   appt = await store.update('appointments', appt.id, {
     price, paidAmount: newPaidAmount, remainingDue: newRemaining,
@@ -4606,6 +4780,16 @@ app.post('/api/manual-appointments/:id/unmark-paid', requireAuth(['administrador
   if (!patient) return res.status(404).json({ error: 'Paciente não encontrado.' });
   const body = req.body || {};
   const paymentsBefore = await store.all('payments');
+  if (appt.status === 'cancelled') {
+    return res.status(409).json({ error: 'Consulta cancelada: a marcação de pago não é desfeita aqui. Trate pelo fluxo de reembolso em Financeiro.', code: 'UNMARK_CANCELLED' });
+  }
+  const refundInvolved = roundMoney(appt.refundAmount || 0) > 0
+    || roundMoney(appt.refundExecutedAmount || 0) > 0
+    || paymentsBefore.some(pay => pay.appointmentId === appt.id
+      && (roundMoney(pay.refundedAmount || 0) > 0 || activeReversalAmount(pay) > 0));
+  if (refundInvolved) {
+    return res.status(409).json({ error: 'Há reembolso/estorno envolvido nesta consulta: desfazer a marcação bagunçaria o financeiro. Trate em Financeiro → Reembolsos.', code: 'UNMARK_REFUND_INVOLVED' });
+  }
   if (!(roundMoney(appt.paidAmount || 0) > 0)) {
     return res.json({
       appointment: manualAppointmentSummary(appt, patient, paymentsBefore, req.user),
@@ -4634,6 +4818,9 @@ app.post('/api/manual-appointments/:id/unmark-paid', requireAuth(['administrador
     return res.status(422).json({ error: `Valor maior que o lançado manualmente (${fmtBRL(manualPaidTotal)}).` });
   }
   const reason = cleanText(body.reason ?? body.note ?? '', 500);
+  if (reason.length < 3) {
+    return res.status(400).json({ error: 'Informe o motivo de desfazer a marcação (fica na auditoria).', code: 'UNMARK_REASON_REQUIRED' });
+  }
   let left = amount;
   const undonePaymentIds = [];
   for (const payment of manualPaidPayments) {
@@ -4645,7 +4832,7 @@ app.post('/api/manual-appointments/:id/unmark-paid', requireAuth(['administrador
       if (payment.convertedFromPending) {
         // Reabre a cobrança pendente original (link novo precisa ser gerado).
         await store.update('payments', payment.id, {
-          amount: alloc, status: 'pending', paidAt: null, source: null,
+          amount: roundMoney(payment.originalAmount ?? alloc), status: 'pending', paidAt: null, source: null,
           method: null, paymentMethod: null, convertedFromPending: false,
           initPoint: null, preferenceId: null,
           unmarkedAt: nowIso(), unmarkedBy: req.user.id, unmarkReason: reason,
@@ -4685,7 +4872,7 @@ app.post('/api/manual-appointments/:id/unmark-paid', requireAuth(['administrador
   }
   await syncAppointmentReceivable(appt, req.user);
   await audit(req.user, 'manual_appointment_unmarked_paid',
-    `${appt.id}:amount=${amount}:remaining=${newRemaining}`);
+    `${appt.id}:amount=${amount}:remaining=${newRemaining}:reason=${reason.slice(0, 160)}`);
   let emailRecord = null;
   if (body.notifyPatient === true && isEmail(patient.email)) {
     emailRecord = await sendTemplateEmail(patient.email,
@@ -4959,6 +5146,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const canRh = roles.includes('rh');
   const canFinanceRole = canAdminGeral || canAdministrativo;
   const normalizedUsers = users.map(withNormalizedRoles);
+  const usersById = new Map(normalizedUsers.map(u => [u.id, u]));
   const paid = payments.filter(p => p.status === 'paid' && !isTestPayment(p));
   const pending = payments.filter(p => p.status === 'pending' && !isTestPayment(p) && paymentReachedCheckout(p));
   const testPayments = payments.filter(isTestPayment);
@@ -5117,38 +5305,38 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const clientsResultRaw = listPage('clients', clientsList, 25);
   const clientsResult = { pagination: clientsResultRaw.pagination, items: clientsResultRaw.items.map(({ _cpfSearch, ...c }) => c) };
 
-  let paymentsList = canSeeFinance ? payments.map(teamPaymentSummary).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+  const wantFinanceLists = canSeeFinance && (!scoped || view === 'finance');
+  let paymentsList = wantFinanceLists ? payments.map(pay => teamPaymentSummary(pay, usersById)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
   if (scoped && view === 'finance') {
     const q = qOf('payments'); const st = statusOf('payments');
-    if (st) paymentsList = paymentsList.filter(pay => pay.status === st);
-    if (q) paymentsList = paymentsList.filter(pay => matchesQuery(q, [pay.description, pay.type]));
+    if (st === 'review') paymentsList = paymentsList.filter(pay => pay.needsRefundReview);
+    else if (st) paymentsList = paymentsList.filter(pay => pay.status === st);
+    if (q) paymentsList = paymentsList.filter(pay => matchesQuery(q, [pay.description, pay.type, pay.clientName, pay.mpPaymentId]));
   }
   const paymentsResult = listPage('payments', paymentsList, 25);
-  let userPlansList = canSeeFinance ? userPlans.map(teamPlanSummary) : [];
+  let userPlansList = wantFinanceLists ? userPlans.map(plan => teamPlanSummary(plan, usersById)) : [];
   if (scoped && view === 'finance') {
     const q = qOf('userPlans'); const st = statusOf('userPlans');
     if (st) userPlansList = userPlansList.filter(plan => plan.status === st);
-    if (q) userPlansList = userPlansList.filter(plan => matchesQuery(q, [plan.planName, plan.status]));
+    if (q) userPlansList = userPlansList.filter(plan => matchesQuery(q, [plan.planName, plan.status, plan.clientName]));
   }
   const userPlansResult = listPage('userPlans', userPlansList, 25);
-  let financeEntriesList = canSeeFinance ? [...financeEntries].sort((a,b)=>b.date.localeCompare(a.date)) : [];
+  let financeEntriesList = wantFinanceLists ? [...financeEntries].sort((a,b)=>String(b.date).localeCompare(String(a.date))) : [];
   if (scoped && view === 'finance') {
     const q = qOf('financeEntries'); const st = statusOf('financeEntries');
     const type = cleanText(req.query.financeEntriesType || '', 20);
     if (type) financeEntriesList = financeEntriesList.filter(entry => entry.type === type);
+    // Cancelados (exclusão lógica) só aparecem com filtro explícito.
     if (st) financeEntriesList = financeEntriesList.filter(entry => entry.status === st);
+    else financeEntriesList = financeEntriesList.filter(entry => entry.status !== 'cancelled');
     if (q) financeEntriesList = financeEntriesList.filter(entry => matchesQuery(q, [entry.description, entry.category, entry.type]));
+  } else if (wantFinanceLists) {
+    financeEntriesList = financeEntriesList.filter(entry => entry.status !== 'cancelled');
   }
   const financeEntriesResultRaw = listPage('financeEntries', financeEntriesList, 25);
   const financeEntriesResult = {
     pagination: financeEntriesResultRaw.pagination,
-    items: financeEntriesResultRaw.items.map(({ receiptContentBase64, ...entry }) => ({
-      ...entry,
-      receipt: entry.receiptFilename ? {
-        filename: entry.receiptFilename, mimeType: entry.receiptMimeType,
-        size: entry.receiptSize, uploadedAt: entry.receiptUploadedAt,
-      } : null,
-    })),
+    items: financeEntriesResultRaw.items.map(financeEntrySummary),
   };
 
   let auditList = canAdminGeral ? [...auditLog].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
@@ -5167,7 +5355,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
       .sort((a, b) => scoped
         ? String(a.cancelledAt || a.createdAt).localeCompare(String(b.cancelledAt || b.createdAt))
         : String(b.cancelledAt || b.createdAt).localeCompare(String(a.cancelledAt || a.createdAt)))
-      .map(a => refundSummary(a, payments, normalizedUsers))
+      .map(a => refundSummary(a, payments, usersById))
     : [];
   let refundsList = refundsAll;
   if (scoped && view === 'finance') {
@@ -5189,40 +5377,62 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     : [];
   const manualAppointmentsAllSorted = (canSeeFinance || canRecepcao)
     ? [...manualAppointmentsAll].sort((a, b) => a.slot.localeCompare(b.slot))
-      .map(a => manualAppointmentSummary(a, normalizedUsers.find(u => u.id === a.clientId), payments, req.user))
+      .map(a => manualAppointmentSummary(a, usersById.get(a.clientId), payments, req.user))
     : [];
 
   /* Financeiro profissional: fluxo realizado, contas futuras, categorias,
      vencimentos, saúde e DRE simples a partir dos dados reais. */
+  const wantFinanceReport = canSeeFinance && (!scoped || view === 'finance');
   const financePeriodDays = [30,90,180,365].includes(Number(req.query.financePeriod)) ? Number(req.query.financePeriod) : 90;
-  const periodStart = new Date(now.getTime() - financePeriodDays * 86400e3);
+  // Fronteira do período no fuso da clínica (dia civil), não no relógio UTC.
+  const periodStartKey = clinicDayKey(new Date(now.getTime() - (financePeriodDays - 1) * 86400e3));
   const dayKeyOf = (v) => clinicDayKey(v);
-  const inPeriod = (v) => { const d = new Date(v); return Number.isFinite(d.getTime()) && d >= periodStart && d <= now; };
-  const refundEvents = appointments.flatMap(a => {
-    const hist = Array.isArray(a.refundHistory) ? a.refundHistory.filter(h => h.amount > 0 && ['completed','partial'].includes(h.status)) : [];
-    if (hist.length) return hist.map(h => ({ amount: roundMoney(h.amount), date: h.createdAt || a.refundedAt || a.cancelledAt }));
-    const executed = refundExecutedAmount(a);
-    return executed > 0 ? [{ amount: executed, date: a.refundedAt || a.lastRefundAt || a.cancelledAt }] : [];
-  }).filter(x => x.date);
-  const operationalEntries = financeEntries.filter(e => !e.appointmentId);
+  const keyOfValue = (v) => {
+    if (!v) return '';
+    const text = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+    const d = new Date(text);
+    return Number.isFinite(d.getTime()) ? clinicDayKey(d) : '';
+  };
+  const inPeriod = (v) => { const k = keyOfValue(v); return Boolean(k) && k >= periodStartKey && k <= todayKey; };
+  // Realizado pela data de baixa (settledAt); vencimento só p/ A pagar/receber.
+  const entryRealizedKey = (e) => keyOfValue(e.settledAt) || keyOfValue(e.date);
+  const entryInPeriod = (e) => { const k = entryRealizedKey(e); return Boolean(k) && k >= periodStartKey && k <= todayKey; };
+  const entryInMonth = (e, key) => entryRealizedKey(e).slice(0, 7) === key;
+  const refundEvents = [
+    ...appointments.flatMap(a => {
+      const hist = Array.isArray(a.refundHistory) ? a.refundHistory.filter(h => h.amount > 0 && ['completed','partial'].includes(h.status)) : [];
+      if (hist.length) return hist.map(h => ({ amount: roundMoney(h.amount), date: h.createdAt || a.refundedAt || a.cancelledAt }));
+      const executed = refundExecutedAmount(a);
+      return executed > 0 ? [{ amount: executed, date: a.refundedAt || a.lastRefundAt || a.cancelledAt }] : [];
+    }),
+    // Estorno/contestação/duplicidade do MP: evento datado subtrai como reembolso.
+    ...payments.flatMap(pay => activeReversalEvents(pay).map(e => ({ amount: roundMoney(e.amount), date: e.date }))),
+  ].filter(x => x.date);
+  const operationalEntries = financeEntries.filter(e => !e.appointmentId && e.status !== 'cancelled');
+  const feeOf = (pay) => (pay.mpFeeAmount === null || pay.mpFeeAmount === undefined ? null : roundMoney(pay.mpFeeAmount));
+  const feesInPeriod = roundMoney(paid.filter(pay => inPeriod(pay.paidAt || pay.createdAt) && feeOf(pay) !== null)
+    .reduce((sum, pay) => sum + feeOf(pay), 0));
+  const feesTotal = roundMoney(paid.filter(pay => feeOf(pay) !== null).reduce((sum, pay) => sum + feeOf(pay), 0));
   const paidEntries = operationalEntries.filter(e => e.status === 'paid');
   const pendingEntries = operationalEntries.filter(e => e.status === 'pending');
   const cashInPeriod = roundMoney(paid.filter(pay => inPeriod(pay.paidAt || pay.createdAt)).reduce((sum,pay)=>sum+pay.amount,0)
-    + paidEntries.filter(e => e.type === 'revenue' && inPeriod(e.date)).reduce((sum,e)=>sum+e.amount,0));
-  const cashOutPeriod = roundMoney(paidEntries.filter(e => e.type === 'expense' && inPeriod(e.date)).reduce((sum,e)=>sum+e.amount,0)
-    + refundEvents.filter(r => inPeriod(r.date)).reduce((sum,r)=>sum+r.amount,0));
+    + paidEntries.filter(e => e.type === 'revenue' && entryInPeriod(e)).reduce((sum,e)=>sum+e.amount,0));
+  const cashOutPeriod = roundMoney(paidEntries.filter(e => e.type === 'expense' && entryInPeriod(e)).reduce((sum,e)=>sum+e.amount,0)
+    + refundEvents.filter(r => inPeriod(r.date)).reduce((sum,r)=>sum+r.amount,0) + feesInPeriod);
   const monthRows = [];
   for (let i = 5; i >= 0; i--) {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 15));
     const key = clinicMonthKey(d);
     const inflow = roundMoney(paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === key).reduce((sum,pay)=>sum+pay.amount,0)
-      + paidEntries.filter(e => e.type === 'revenue' && String(e.date).slice(0,7) === key).reduce((sum,e)=>sum+e.amount,0));
-    const outflow = roundMoney(paidEntries.filter(e => e.type === 'expense' && String(e.date).slice(0,7) === key).reduce((sum,e)=>sum+e.amount,0)
-      + refundEvents.filter(r => clinicMonthKey(r.date) === key).reduce((sum,r)=>sum+r.amount,0));
+      + paidEntries.filter(e => e.type === 'revenue' && entryInMonth(e, key)).reduce((sum,e)=>sum+e.amount,0));
+    const outflow = roundMoney(paidEntries.filter(e => e.type === 'expense' && entryInMonth(e, key)).reduce((sum,e)=>sum+e.amount,0)
+      + refundEvents.filter(r => clinicMonthKey(r.date) === key).reduce((sum,r)=>sum+r.amount,0)
+      + paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === key && feeOf(pay) !== null).reduce((sum,pay)=>sum+feeOf(pay),0));
     monthRows.push({ month: key, inflow, outflow, net: roundMoney(inflow - outflow) });
   }
   const categoryMap = new Map();
-  for (const e of operationalEntries.filter(x => x.type === 'expense')) {
+  for (const e of operationalEntries.filter(x => x.type === 'expense' && ['paid','pending'].includes(x.status))) {
     const name = cleanText(e.category, 80) || 'Sem categoria';
     const row = categoryMap.get(name) || { name, paid: 0, pending: 0, total: 0, count: 0 };
     row[e.status === 'paid' ? 'paid' : 'pending'] = roundMoney(row[e.status === 'paid' ? 'paid' : 'pending'] + e.amount);
@@ -5239,27 +5449,32 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   };
   const payableItems = [
     ...pendingEntries.filter(e => e.type === 'expense').map(e => ({ id:e.id, kind:'entry', title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
-    ...refundsPending.map(a => ({ id:a.id, kind:'refund', title:`Reembolso · ${a.clientName || 'cliente'}`, category:'Reembolsos', amount:roundMoney(refundRemainingAmount(a)), dueDate:dayKeyOf(a.cancelledAt || now), dueState:dueState(dayKeyOf(a.cancelledAt || now)) })),
+    ...refundsPending.map(a => { const due = addDaysToKey(dayKeyOf(a.cancelledAt || now), 5); return { id:a.id, kind:'refund', title:`Reembolso · ${a.clientName || 'cliente'}`, category:'Reembolsos', amount:roundMoney(refundRemainingAmount(a)), dueDate:due, dueState:dueState(due) }; }),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const appointmentReceivableIds = new Set(financeEntries.filter(e => e.appointmentId && e.type === 'revenue' && e.status === 'pending').map(e => e.appointmentId));
   const receivableItems = [
     ...pending.filter(pay => !appointmentReceivableIds.has(pay.appointmentId)).map(pay => ({ id:pay.id, kind:'payment', title:pay.description || 'Pagamento pendente', category:'Consultas e planos', amount:roundMoney(pay.amount), dueDate:dayKeyOf(pay.createdAt), dueState:dueState(dayKeyOf(pay.createdAt)) })),
-    ...manualPendingUpcoming.filter(a => !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
+    ...manualAppointmentsAll.filter(a => ['confirmed','completed','no_show'].includes(a.status) && a.remainingDue > 0
+      && !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     // Saldo online (R$80) é Contas a Receber desde a confirmação, mesmo
-    // antes de o cliente abrir o checkout; dedupe com pagamento pendente
+    // antes de o cliente abrir o checkout e mesmo depois da consulta
+    // (saldo vencido continua cobrável); dedupe com pagamento pendente
     // que já chegou ao checkout e com lançamento financeiro da consulta.
-    ...appointments.filter(a => !a.manual && a.status === 'confirmed' && a.remainingDue > 0 && new Date(a.slot) > now
+    ...appointments.filter(a => !a.manual && ['confirmed','completed','no_show'].includes(a.status) && a.remainingDue > 0
       && !appointmentReceivableIds.has(a.id)
       && !pending.some(pay => pay.appointmentId === a.id))
       .map(a => ({ id:a.id, kind:'balance', title:`Saldo de consulta · ${a.clientName || 'cliente'}`, category:'Consultas e planos', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     ...financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending').map(e => ({ id:e.id, kind:'entry', appointmentId:e.appointmentId || null, title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const sumItems = (items, state) => roundMoney(items.filter(x => !state || x.dueState === state).reduce((sum,x)=>sum+x.amount,0));
-  const dreRevenue = roundMoney(paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === monthKey).reduce((sum,pay)=>sum+pay.amount,0)
-    + paidEntries.filter(e => e.type === 'revenue' && String(e.date).slice(0,7) === monthKey).reduce((sum,e)=>sum+e.amount,0));
+  const drePaidMonth = paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === monthKey);
+  const dreRevenue = roundMoney(drePaidMonth.reduce((sum,pay)=>sum+pay.amount,0)
+    + paidEntries.filter(e => e.type === 'revenue' && entryInMonth(e, monthKey)).reduce((sum,e)=>sum+e.amount,0));
+  const dreFees = roundMoney(drePaidMonth.filter(pay => feeOf(pay) !== null).reduce((sum,pay)=>sum+feeOf(pay),0));
+  const dreFeeDataCount = drePaidMonth.filter(pay => feeOf(pay) !== null).length;
   const dreRefunds = roundMoney(refundEvents.filter(r => clinicMonthKey(r.date) === monthKey).reduce((sum,r)=>sum+r.amount,0));
-  const dreExpenses = roundMoney(paidEntries.filter(e => e.type === 'expense' && String(e.date).slice(0,7) === monthKey).reduce((sum,e)=>sum+e.amount,0));
-  const dreResult = roundMoney(dreRevenue - dreRefunds - dreExpenses);
+  const dreExpenses = roundMoney(paidEntries.filter(e => e.type === 'expense' && entryInMonth(e, monthKey)).reduce((sum,e)=>sum+e.amount,0));
+  const dreResult = roundMoney(dreRevenue - dreFees - dreRefunds - dreExpenses);
   const payableTotal = sumItems(payableItems); const receivableTotal = sumItems(receivableItems);
   const overduePayable = sumItems(payableItems, 'overdue');
   let healthScore = 100;
@@ -5275,11 +5490,12 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     const key = clinicMonthKey(d);
     revenues12Months.push({ month: key, revenue: roundMoney(
       paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === key).reduce((sum,pay)=>sum+pay.amount,0)
-      + paidEntries.filter(e => e.type === 'revenue' && String(e.date).slice(0,7) === key).reduce((sum,e)=>sum+e.amount,0)) });
+      + paidEntries.filter(e => e.type === 'revenue' && entryInMonth(e, key)).reduce((sum,e)=>sum+e.amount,0)),
+      fees: roundMoney(paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === key && feeOf(pay) !== null).reduce((sum,pay)=>sum+feeOf(pay),0)) });
   }
   const clientRevenue = new Map();
   for (const pay of paid) {
-    const client = normalizedUsers.find(u => u.id === pay.userId);
+    const client = usersById.get(pay.userId);
     const row = clientRevenue.get(pay.userId) || { clientId: pay.userId, name: client?.name || 'Cliente', amount: 0, payments: 0 };
     row.amount = roundMoney(row.amount + pay.amount); row.payments++; clientRevenue.set(pay.userId, row);
   }
@@ -5296,20 +5512,22 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const balance = roundMoney(paid.reduce((sum,pay)=>sum+pay.amount,0)
     + paidEntries.filter(e=>e.type==='revenue').reduce((sum,e)=>sum+e.amount,0)
     - paidEntries.filter(e=>e.type==='expense').reduce((sum,e)=>sum+e.amount,0)
-    - refundEvents.reduce((sum,r)=>sum+r.amount,0));
+    - refundEvents.reduce((sum,r)=>sum+r.amount,0) - feesTotal);
   const futureEntries = financeEntries.filter(e => e.status === 'pending')
     .sort((a,b)=>String(a.dueDate || a.date).localeCompare(String(b.dueDate || b.date)))
-    .slice(0,50).map(({ receiptContentBase64, ...e }) => ({ ...e, dueDate: e.dueDate || e.date }));
+    .slice(0,200).map(e => ({ ...financeEntrySummary(e), dueDate: e.dueDate || e.date }));
   const todayAppointments = appointments.filter(a => clinicDayKey(a.slot) === todayKey)
     .sort((a,b)=>a.slot.localeCompare(b.slot))
     .map(a => ({ id: a.id, slot: a.slot, service: a.service, status: a.status, clientName: a.clientName || '', psychologistName: a.psychologistName || '', price: a.price || 0, paidAmount: a.paidAmount || 0, remainingDue: a.remainingDue || 0 }));
-  const financeReport = canSeeFinance ? {
+  const financeReport = wantFinanceReport ? {
     periodDays: financePeriodDays,
-    cashflow: { inflow: cashInPeriod, outflow: cashOutPeriod, net: roundMoney(cashInPeriod - cashOutPeriod), months: monthRows },
+    cashflow: { inflow: cashInPeriod, outflow: cashOutPeriod, net: roundMoney(cashInPeriod - cashOutPeriod), fees: feesInPeriod, months: monthRows },
     categories,
-    payable: { total: payableTotal, overdue: overduePayable, due7: sumItems(payableItems,'due7'), count: payableItems.length, items: payableItems.slice(0,50) },
-    receivable: { total: receivableTotal, overdue: sumItems(receivableItems,'overdue'), due7: sumItems(receivableItems,'due7'), count: receivableItems.length, items: receivableItems.slice(0,50) },
-    dre: { month: monthKey, revenue: dreRevenue, refunds: dreRefunds, expenses: dreExpenses, result: dreResult,
+    payable: { total: payableTotal, overdue: overduePayable, due7: sumItems(payableItems,'due7'), count: payableItems.length, truncated: payableItems.length > 200, items: payableItems.slice(0,200) },
+    receivable: { total: receivableTotal, overdue: sumItems(receivableItems,'overdue'), due7: sumItems(receivableItems,'due7'), count: receivableItems.length, truncated: receivableItems.length > 200, items: receivableItems.slice(0,200) },
+    dre: { month: monthKey, revenue: dreRevenue, fees: dreFees, netRevenue: roundMoney(dreRevenue - dreFees),
+      feeDataCount: dreFeeDataCount, paidCount: drePaidMonth.length,
+      refunds: dreRefunds, expenses: dreExpenses, result: dreResult,
       margin: dreRevenue > 0 ? roundMoney((dreResult / dreRevenue) * 100) : null },
     health: { score: healthScore, label: healthScore >= 80 ? 'Saudável' : healthScore >= 55 ? 'Atenção' : 'Crítica',
       projectedNet: roundMoney(receivableTotal - payableTotal) },
@@ -5929,61 +6147,102 @@ async function settleAppointmentReceivable(entry, actor, method = '') {
   const patient = await store.get('users', appt.clientId).catch(() => null);
   const remaining = roundMoney(appt.remainingDue || 0);
   if (remaining > 0) {
+    // Respeita o valor do lançamento: baixa parcial baixa só aquele valor
+    // e o restante continua a receber (novo espelho pendente).
+    const amount = roundMoney(Math.min(roundMoney(entry.amount), remaining));
+    if (!(amount > 0)) return entry;
     const payments = await store.all('payments');
     const pendingPayment = payments.filter(pay => pay.appointmentId === appt.id && pay.status === 'pending')
       .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0];
     const payMethod = normalizePaymentMethod(method || entry.paymentMethod || appt.paymentMethod || '') || 'manual';
+    let paidPayment;
     if (pendingPayment) {
-      await store.update('payments', pendingPayment.id, {
-        amount: remaining, status: 'paid', paidAt: nowIso(), source: 'manual_marked_paid', manual: true,
+      paidPayment = await store.update('payments', pendingPayment.id, {
+        amount, originalAmount: roundMoney(pendingPayment.amount),
+        status: 'paid', paidAt: entry.settledAt || nowIso(), source: 'manual_marked_paid', manual: true,
         method: payMethod, paymentMethod: payMethod, markedBy: actor.id, markedByRole: userRoles(actor).join('+'),
-        markedAt: nowIso(), initPoint: null, preferenceId: null,
+        markedAt: nowIso(), convertedFromPending: true, initPoint: null, preferenceId: null,
       });
     } else {
-      await store.insert('payments', {
-        id: uid('pay'), userId: appt.clientId, appointmentId: appt.id, amount: remaining,
-        status: 'paid', paidAt: nowIso(), source: 'manual_marked_paid', manual: true,
+      paidPayment = await store.insert('payments', {
+        id: uid('pay'), userId: appt.clientId, appointmentId: appt.id, amount,
+        status: 'paid', paidAt: entry.settledAt || nowIso(), source: 'manual_marked_paid', manual: true,
         method: payMethod, paymentMethod: payMethod, markedBy: actor.id,
         markedByRole: userRoles(actor).join('+'), markedAt: nowIso(),
         description: `Consulta ${appt.service} PSI Social (conta a receber)`,
         externalReference: appt.id, createdAt: nowIso(),
       });
     }
+    const newRemaining = roundMoney(Math.max(0, remaining - amount));
     const updatedAppt = await store.update('appointments', appt.id, {
-      paidAmount: roundMoney((appt.paidAmount || 0) + remaining), remainingDue: 0,
-      paymentStatus: 'paid', paymentMethod: payMethod, paidAt: nowIso(), paidOnSpot: true,
+      paidAmount: roundMoney((appt.paidAmount || 0) + amount), remainingDue: newRemaining,
+      paymentStatus: newRemaining <= 0 ? 'paid' : 'partially_paid',
+      paymentMethod: payMethod, paidAt: newRemaining <= 0 ? (entry.settledAt || nowIso()) : (appt.paidAt || null),
+      paidOnSpot: newRemaining <= 0,
       paymentHistory: [...(Array.isArray(appt.paymentHistory) ? appt.paymentHistory : []), {
-        action: 'marked_paid', amount: remaining, date: nowIso(), method: payMethod,
-        note: 'Baixa pela conta a receber', actorId: actor.id, actorRole: userRoles(actor).join('+'), at: nowIso(),
+        action: 'marked_paid', amount, date: entry.settledAt || nowIso(), method: payMethod,
+        note: 'Baixa pela conta a receber', actorId: actor.id, actorRole: userRoles(actor).join('+'),
+        at: nowIso(), paymentId: paidPayment.id,
       }],
     });
+    if (newRemaining > 0 && patient) await ensurePendingManualPayment(updatedAppt, patient);
+    if (newRemaining <= 0 && patient) await cancelPendingManualPayments(appt.id, 'receivable_settled');
     await syncAppointmentReceivable(updatedAppt, actor);
-    if (patient) await cancelPendingManualPayments(appt.id, 'receivable_settled');
   }
   return store.get('finance_entries', entry.id);
 }
+function validateFinanceDates(body, { requireDue = false } = {}) {
+  const todayKey = clinicDayKey(new Date());
+  const dueRaw = body.dueDate ?? body.date;
+  let dueDate = null;
+  if (dueRaw !== undefined && dueRaw !== null && dueRaw !== '') {
+    if (!parseDateKey(dueRaw)) return { error: 'Data de vencimento inválida (use uma data real AAAA-MM-DD).' };
+    dueDate = dueRaw;
+  } else if (requireDue) dueDate = todayKey;
+  const settledRaw = body.settledDate ?? body.paymentDate ?? body.receiptDate;
+  let settledDate = null;
+  if (settledRaw !== undefined && settledRaw !== null && settledRaw !== '') {
+    if (!parseDateKey(settledRaw)) return { error: 'Data de pagamento/recebimento inválida (use uma data real AAAA-MM-DD).' };
+    if (settledRaw > todayKey) return { error: 'A data de pagamento/recebimento não pode estar no futuro.' };
+    settledDate = settledRaw;
+  }
+  return { dueDate, settledDate };
+}
 app.post('/api/admin/finance-entries', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const body = req.body || {};
-  const { type, description, amount, category, status } = body;
-  const value = Number(amount);
-  const dueDateRaw = body.dueDate || body.date || '';
-  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(dueDateRaw) ? dueDateRaw : clinicDayKey(new Date());
-  const settledDateRaw = body.settledDate || body.paymentDate || body.receiptDate || '';
-  if (!['revenue','expense'].includes(type) || !cleanText(description, 200) || !Number.isFinite(value) || value <= 0) {
-    return res.status(400).json({ error: 'Informe tipo, descrição e valor positivo.' });
+  const idempotencyKey = cleanText(body.idempotencyKey || '', 120);
+  if (idempotencyKey) {
+    const existing = (await store.all('finance_entries'))
+      .find(e => e.idempotencyKey === idempotencyKey && e.createdBy === req.user.id);
+    if (existing) {
+      return res.json({ entry: financeEntrySummary(existing), idempotent: true, message: 'Este lançamento já tinha sido salvo (clique duplo evitado).' });
+    }
   }
-  const finalStatus = ['paid','pending'].includes(status) ? status : 'paid';
+  const { type, description, category, status } = body;
+  if (!['revenue','expense'].includes(type)) return res.status(400).json({ error: 'Informe o tipo: receita ou despesa.' });
+  if (!cleanText(description, 200)) return res.status(400).json({ error: 'Informe a descrição do lançamento.' });
+  const parsedAmount = parseFinanceAmount(body.amount);
+  if (parsedAmount.error) return res.status(400).json({ error: parsedAmount.error });
+  if (status !== undefined && status !== null && status !== '' && !['paid','pending'].includes(status)) {
+    return res.status(400).json({ error: 'Status inválido. Use pago/recebido ou pendente.' });
+  }
+  const dates = validateFinanceDates(body, { requireDue: true });
+  if (dates.error) return res.status(400).json({ error: dates.error });
+  const finalStatus = status === 'pending' ? 'pending' : 'paid';
   const method = normalizePaymentMethod(body.paymentMethod || body.method || '');
   const entry = await store.insert('finance_entries', {
-    id: uid('fin'), type, description: cleanText(description, 200), amount: roundMoney(value),
-    date: dueDate, dueDate, category: cleanText(category, 80), status: finalStatus,
-    settledAt: finalStatus === 'paid' ? (/^\d{4}-\d{2}-\d{2}$/.test(settledDateRaw) ? `${settledDateRaw}T15:00:00.000Z` : nowIso()) : null,
+    id: uid('fin'), type, description: cleanText(description, 200), amount: parsedAmount.value,
+    date: dates.dueDate, dueDate: dates.dueDate, category: cleanText(category, 80), status: finalStatus,
+    settledAt: finalStatus === 'paid'
+      ? (dates.settledDate ? clinicWallTimeToUtc(...dates.settledDate.split('-').map(Number), 12, 0).toISOString() : nowIso())
+      : null,
     paymentMethod: method || null, method: method || null,
     observations: cleanText(body.observations || body.notes || '', 1000),
-    createdBy: req.user.id, createdAt: nowIso(),
+    ...(idempotencyKey ? { idempotencyKey } : {}),
+    createdBy: req.user.id, createdAt: nowIso(), updatedAt: nowIso(),
   });
-  await audit(req.user, 'finance_entry_created', `${type}:${entry.amount}`);
-  res.status(201).json({ entry });
+  await audit(req.user, 'finance_entry_created', `${entry.id}:${type}:amount=${entry.amount}:status=${finalStatus}:due=${entry.dueDate}`);
+  res.status(201).json({ entry: financeEntrySummary(entry) });
 }));
 app.post('/api/admin/finance-entries/bulk-status', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const body = req.body || {};
@@ -5993,6 +6252,7 @@ app.post('/api/admin/finance-entries/bulk-status', requireAuth(['administrador_g
   if (!ids.length) return res.status(400).json({ error: 'Selecione pelo menos um lançamento.' });
   if (status !== 'paid') return res.status(400).json({ error: 'Baixa em lote aceita somente status=paid.' });
   if (type && !['revenue','expense'].includes(type)) return res.status(400).json({ error: 'Tipo inválido.' });
+  // Valida tudo antes de alterar qualquer um.
   const entries = [];
   for (const id of ids) {
     const entry = await store.get('finance_entries', id);
@@ -6002,66 +6262,115 @@ app.post('/api/admin/finance-entries/bulk-status', requireAuth(['administrador_g
     entries.push(entry);
   }
   const method = normalizePaymentMethod(body.paymentMethod || body.method || '');
-  const updated = [];
+  const updated = []; const changedIds = []; let changedTotal = 0;
   for (const entry of entries) {
-    let next = entry.status === 'paid' ? entry : await store.update('finance_entries', entry.id, {
+    if (entry.status === 'paid') { updated.push(financeEntrySummary(entry)); continue; }
+    let next = await store.update('finance_entries', entry.id, {
       status: 'paid', settledAt: nowIso(), paymentMethod: method || entry.paymentMethod || null,
       method: method || entry.method || null, updatedAt: nowIso(),
     });
     if (next.appointmentId) next = await settleAppointmentReceivable(next, req.user, method);
-    const { receiptContentBase64, ...safe } = next || entry;
-    updated.push(safe);
+    changedIds.push(entry.id); changedTotal = roundMoney(changedTotal + roundMoney(entry.amount));
+    updated.push(financeEntrySummary(next || entry));
   }
-  await audit(req.user, 'finance_entries_bulk_paid', `count=${updated.length}:type=${type || 'mixed'}`);
-  res.json({ ok: true, updated, count: updated.length, message: `${updated.length} lançamento(s) baixado(s) como ${type === 'revenue' ? 'recebido(s)' : 'pago(s)'}.` });
+  await audit(req.user, 'finance_entries_bulk_paid',
+    `changed=${changedIds.length}:total=${changedTotal}:type=${type || 'mixed'}:ids=${changedIds.join(',')}`);
+  res.json({ ok: true, updated, count: changedIds.length, skipped: entries.length - changedIds.length,
+    message: changedIds.length
+      ? `${changedIds.length} lançamento(s) baixado(s) como ${type === 'revenue' ? 'recebido(s)' : 'pago(s)'}.`
+      : 'Nenhum lançamento foi alterado (já estavam baixados).' });
 }));
 app.patch('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
-  const body = req.body || {};
-  const patch = {};
-  if (body.description !== undefined) patch.description = cleanText(body.description, 200);
-  if (body.category !== undefined) patch.category = cleanText(body.category, 80);
-  if (body.amount !== undefined) {
-    const value = Number(body.amount);
-    if (!Number.isFinite(value) || value <= 0) return res.status(400).json({ error: 'Informe valor positivo.' });
-    if (entry.appointmentId) return res.status(409).json({ error: 'Valor da conta a receber da consulta é alterado no agendamento.' });
-    patch.amount = roundMoney(value);
+  if (entry.status === 'cancelled') {
+    return res.status(409).json({ error: 'Lançamento cancelado não pode ser editado nem ressuscitado. Crie um novo lançamento se necessário.', code: 'FINANCE_ENTRY_CANCELLED' });
   }
-  const dueDate = body.dueDate || body.date;
-  if (dueDate !== undefined) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return res.status(400).json({ error: 'Data de vencimento inválida.' });
-    patch.date = dueDate; patch.dueDate = dueDate;
+  const body = req.body || {};
+  if (body.type !== undefined && body.type !== entry.type) {
+    return res.status(409).json({ error: 'O tipo do lançamento não pode ser alterado. Cancele e crie outro se foi lançado errado.' });
+  }
+  const patch = {}; const changes = [];
+  if (body.description !== undefined) {
+    const description = cleanText(body.description, 200);
+    if (!description) return res.status(400).json({ error: 'A descrição não pode ficar vazia.' });
+    if (description !== entry.description) { patch.description = description; patch.manualEdited = true; changes.push('description'); }
+  }
+  if (body.category !== undefined) {
+    const category = cleanText(body.category, 80);
+    if (category !== (entry.category || '')) { patch.category = category; patch.manualEdited = true; changes.push('category'); }
+  }
+  if (body.amount !== undefined) {
+    const parsedAmount = parseFinanceAmount(body.amount);
+    if (parsedAmount.error) return res.status(400).json({ error: parsedAmount.error });
+    if (parsedAmount.value !== roundMoney(entry.amount)) {
+      if (entry.status === 'paid') {
+        return res.status(409).json({ error: 'Valor de lançamento já baixado não pode ser alterado. Reabra, corrija e baixe de novo, ou lance um ajuste.' });
+      }
+      if (entry.appointmentId && parsedAmount.value > roundMoney(entry.amount)) {
+        return res.status(409).json({ error: 'Valor da conta a receber da consulta não pode passar do saldo. Ajuste no agendamento.' });
+      }
+      patch.amount = parsedAmount.value; patch.manualEdited = true; patch.manualEditedAmount = true;
+      changes.push(`amount:${roundMoney(entry.amount)}->${parsedAmount.value}`);
+    }
+  }
+  const dates = validateFinanceDates(body);
+  if (dates.error) return res.status(400).json({ error: dates.error });
+  if (dates.dueDate && dates.dueDate !== (entry.dueDate || entry.date)) {
+    if (entry.status === 'paid') {
+      return res.status(409).json({ error: 'Data de lançamento já baixado não pode ser alterada. Reabra, corrija e baixe de novo.' });
+    }
+    patch.date = dates.dueDate; patch.dueDate = dates.dueDate;
+    patch.manualEdited = true; patch.manualEditedDueDate = true;
+    changes.push(`dueDate:${entry.dueDate || entry.date}->${dates.dueDate}`);
   }
   if (body.paymentMethod !== undefined || body.method !== undefined) {
     patch.paymentMethod = normalizePaymentMethod(body.paymentMethod || body.method || '') || null;
-    patch.method = patch.paymentMethod;
+    patch.method = patch.paymentMethod; changes.push('paymentMethod');
   }
-  if (body.observations !== undefined || body.notes !== undefined) patch.observations = cleanText(body.observations ?? body.notes ?? '', 1000);
+  if (body.observations !== undefined || body.notes !== undefined) {
+    if (entry.appointmentId) return res.status(409).json({ error: 'Conta a receber de consulta não guarda observação livre (sigilo).' });
+    patch.observations = cleanText(body.observations ?? body.notes ?? '', 1000);
+    patch.manualEdited = true; changes.push('observations');
+  }
   if (body.status !== undefined) {
     const status = cleanText(body.status, 20);
-    if (!['paid','pending'].includes(status)) return res.status(400).json({ error: 'Status inválido.' });
+    if (!['paid','pending'].includes(status)) return res.status(400).json({ error: 'Status inválido. Use pago/recebido ou pendente.' });
     if (entry.appointmentId && status === 'pending' && entry.status === 'paid') {
       return res.status(409).json({ error: 'Para reabrir conta de consulta, desfaça a marcação de pago no agendamento.' });
     }
-    patch.status = status;
-    patch.settledAt = status === 'paid' ? nowIso() : null;
+    if (status !== entry.status) {
+      patch.status = status;
+      patch.settledAt = status === 'paid'
+        ? (dates.settledDate ? clinicWallTimeToUtc(...dates.settledDate.split('-').map(Number), 12, 0).toISOString() : nowIso())
+        : null;
+      changes.push(`status:${entry.status}->${status}`);
+    }
   }
   if (!Object.keys(patch).length) return res.status(400).json({ error: 'Informe ao menos um campo para atualizar.' });
   patch.updatedAt = nowIso();
   let updated = await store.update('finance_entries', entry.id, patch);
-  if (updated.appointmentId && updated.status === 'paid') updated = await settleAppointmentReceivable(updated, req.user, patch.paymentMethod || '');
-  await audit(req.user, 'finance_entry_updated', `${entry.id}:${Object.keys(patch).join(',')}`);
-  const { receiptContentBase64, ...safeEntry } = updated;
-  res.json({ entry: safeEntry, message: updated.status === 'paid' ? 'Lançamento baixado como pago/recebido.' : 'Lançamento atualizado.' });
+  if (updated.appointmentId && updated.status === 'paid' && entry.status !== 'paid') {
+    updated = await settleAppointmentReceivable(updated, req.user, patch.paymentMethod || '');
+  }
+  await audit(req.user, 'finance_entry_updated', `${entry.id}:amount=${roundMoney(entry.amount)}:${changes.join(',')}`);
+  res.json({ entry: financeEntrySummary(updated), message: updated.status === 'paid' ? 'Lançamento baixado como pago/recebido.' : 'Lançamento atualizado.' });
 }));
 app.delete('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
   if (entry.appointmentId) return res.status(409).json({ error: 'Conta a receber automática da consulta não é excluída; cancele/ajuste o agendamento.' });
-  await store.remove('finance_entries', entry.id);
-  await audit(req.user, 'finance_entry_deleted', entry.id);
-  res.json({ ok: true });
+  if (entry.status === 'cancelled') return res.json({ ok: true, idempotent: true, message: 'Lançamento já estava cancelado.' });
+  // Exclusão lógica auditada: sai das listas/relatórios, continua rastreável
+  // pelo filtro de status "cancelados".
+  const reason = cleanText((req.body || {}).reason || '', 300);
+  await store.update('finance_entries', entry.id, {
+    status: 'cancelled', settledAt: null, cancelledAt: nowIso(),
+    cancelledBy: req.user.id, cancelledReason: reason || 'exclusao_manual', updatedAt: nowIso(),
+  });
+  await audit(req.user, 'finance_entry_deleted',
+    `${entry.id}:amount=${roundMoney(entry.amount)}:before=${entry.status}:type=${entry.type}${reason ? `:reason=${reason.slice(0, 120)}` : ''}`);
+  res.json({ ok: true, message: 'Lançamento cancelado (exclusão lógica auditada; veja em Status → Cancelados).' });
 }));
 
 app.post('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
@@ -6069,14 +6378,17 @@ app.post('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_g
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
   const upload = decodeUpload(req.body || {});
   if (upload.error) return res.status(400).json({ error: upload.error });
+  const replaced = Boolean(entry.receiptContentBase64);
+  const hash = crypto.createHash('sha256').update(Buffer.from(upload.contentBase64, 'base64')).digest('hex');
   const updated = await store.update('finance_entries', entry.id, {
     receiptFilename: upload.filename, receiptMimeType: upload.mimeType,
     receiptSize: upload.size, receiptContentBase64: upload.contentBase64,
-    receiptUploadedBy: req.user.id, receiptUploadedAt: nowIso(),
+    receiptSha256: hash, receiptUploadedBy: req.user.id, receiptUploadedAt: nowIso(),
   });
-  await audit(req.user, 'finance_receipt_uploaded', entry.id);
-  const { receiptContentBase64, ...safe } = updated;
-  res.json({ entry: { ...safe, receipt: { filename: upload.filename, mimeType: upload.mimeType, size: upload.size } }, message: 'Comprovante anexado ao lançamento.' });
+  await audit(req.user, 'finance_receipt_uploaded',
+    `${entry.id}:file=${cleanText(upload.filename, 120)}:size=${upload.size}:sha256=${hash.slice(0, 16)}:replaced=${replaced}`);
+  res.json({ entry: financeEntrySummary(updated), replaced,
+    message: replaced ? 'Comprovante substituído (o anterior foi trocado; troca auditada).' : 'Comprovante anexado ao lançamento.' });
 }));
 app.get('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
@@ -6090,12 +6402,121 @@ app.get('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_ge
 app.delete('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+  await audit(req.user, 'finance_receipt_deleted',
+    `${entry.id}:file=${cleanText(entry.receiptFilename || '', 120)}:size=${entry.receiptSize || 0}:sha256=${String(entry.receiptSha256 || '').slice(0, 16)}`);
   await store.update('finance_entries', entry.id, {
     receiptFilename: null, receiptMimeType: null, receiptSize: null,
-    receiptContentBase64: null, receiptUploadedBy: null, receiptUploadedAt: null,
+    receiptContentBase64: null, receiptSha256: null,
+    receiptUploadedBy: null, receiptUploadedAt: null,
   });
-  await audit(req.user, 'finance_receipt_deleted', entry.id);
   res.json({ ok: true, message: 'Comprovante removido.' });
+}));
+/* Resolver revisão de pagamento (estorno/contestação/duplicidade/órfão):
+   decisão humana auditada com nota obrigatória. */
+app.post('/api/admin/payments/:id/resolve-review', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const payment = await store.get('payments', req.params.id);
+  if (!payment) return res.status(404).json({ error: 'Pagamento não encontrado.' });
+  const body = req.body || {};
+  const resolution = cleanText(body.resolution || '', 30);
+  if (!['money_out', 'restored'].includes(resolution)) {
+    return res.status(400).json({ error: 'Informe a resolução: dinheiro saiu de vez (money_out) ou foi restaurado (restored).' });
+  }
+  const note = cleanText(body.note || '', 500);
+  if (note.length < 3) return res.status(400).json({ error: 'Informe uma nota da decisão (fica na auditoria).' });
+  const events = reversalEventsOf(payment).map(e => ({ ...e }));
+  const open = events.filter(e => !e.resolvedAt);
+  if (!payment.needsRefundReview && !open.length) {
+    return res.status(409).json({ error: 'Este pagamento não está em revisão.' });
+  }
+  for (const e of open) {
+    e.resolvedAt = nowIso(); e.resolution = resolution;
+    e.resolvedBy = req.user.id; e.resolutionNote = note;
+  }
+  const updated = await store.update('payments', payment.id, {
+    mpReversalEvents: events, needsRefundReview: false,
+    reviewResolution: resolution, reviewResolvedAt: nowIso(), reviewResolvedBy: req.user.id,
+  });
+  if (resolution === 'restored') {
+    if (payment.userPlanId) {
+      const up = await store.get('user_plans', payment.userPlanId).catch(() => null);
+      if (up && up.status === 'review' && new Date(up.expiresAt) > new Date()) {
+        await store.update('user_plans', up.id, { status: 'active', reviewReason: null, reviewAt: null });
+      }
+    }
+    if (payment.appointmentId) {
+      await store.update('appointments', payment.appointmentId, { paymentReview: null, paymentReviewAt: null }).catch(() => null);
+    }
+  }
+  await audit(req.user, 'payment_review_resolved',
+    `${payment.id}:resolution=${resolution}:events=${open.map(e => e.id).join(',') || 'flag'}:note=${note.slice(0, 160)}`);
+  const usersById = new Map((await store.all('users')).map(u => [u.id, u]));
+  res.json({ payment: teamPaymentSummary(updated, usersById),
+    message: resolution === 'money_out'
+      ? 'Revisão resolvida: o valor continua subtraído do realizado como reembolso/estorno.'
+      : 'Revisão resolvida: valor restaurado, subtração desfeita.' });
+}));
+/* Cancelar plano: revoga créditos e gera conta a pagar/reembolso rastreável
+   com valor confirmado pelo admin (sugestão integral ≤7 dias, proporcional
+   aos créditos restantes depois). */
+app.post('/api/admin/user-plans/:id/cancel', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const plan = await store.get('user_plans', req.params.id);
+  if (!plan) return res.status(404).json({ error: 'Plano não encontrado.' });
+  if (!['active', 'review'].includes(plan.status)) {
+    return res.status(409).json({ error: `Plano está ${plan.status} e não pode ser cancelado por aqui.` });
+  }
+  const body = req.body || {};
+  if (body.confirm !== true) return res.status(400).json({ error: 'Confirmação necessária: envie confirm=true após conferir cliente, créditos e valor de reembolso.', code: 'PLAN_CANCEL_CONFIRMATION_REQUIRED' });
+  const suggestion = planRefundSuggestion(plan);
+  const refundAmount = body.refundAmount === undefined || body.refundAmount === null || body.refundAmount === ''
+    ? suggestion.amount : roundMoney(body.refundAmount);
+  if (!Number.isFinite(refundAmount) || refundAmount < 0) {
+    return res.status(400).json({ error: 'Informe um valor de reembolso válido (zero ou positivo).' });
+  }
+  if (refundAmount > roundMoney(plan.price || 0) + 0.001) {
+    return res.status(422).json({ error: `Reembolso maior que o valor do plano (${fmtBRL(plan.price || 0)}).` });
+  }
+  const note = cleanText(body.note || '', 500);
+  const client = await store.get('users', plan.userId).catch(() => null);
+  const creditsRevoked = Number(plan.creditsRemaining || 0);
+  const updated = await store.update('user_plans', plan.id, {
+    status: 'cancelled', creditsRemaining: 0, cancelledAt: nowIso(),
+    cancelledBy: req.user.id, cancelRefundAmount: refundAmount, cancelNote: note,
+  });
+  if (creditsRevoked > 0) {
+    await store.insert('credit_ledger', {
+      id: uid('crd'), userId: plan.userId, userPlanId: plan.id,
+      delta: -creditsRevoked, reason: `Plano ${plan.planName || plan.planId} cancelado pela clínica`,
+      createdAt: nowIso(),
+    });
+  }
+  let entry = null;
+  if (refundAmount > 0) {
+    const dueDate = addDaysToKey(clinicDayKey(new Date()), 5);
+    entry = await store.insert('finance_entries', {
+      id: uid('fin'), type: 'expense',
+      description: `Reembolso plano ${plan.planName || plan.planId} · ${client ? client.name : 'cliente'}`,
+      category: 'Reembolsos', amount: refundAmount, date: dueDate, dueDate,
+      status: 'pending', settledAt: null, observations: '',
+      source: 'plan_refund', userPlanId: plan.id, clientId: plan.userId,
+      createdBy: req.user.id, createdAt: nowIso(), updatedAt: nowIso(),
+    });
+  }
+  await audit(req.user, 'user_plan_cancelled',
+    `${plan.id}:creditsRevoked=${creditsRevoked}:refund=${refundAmount}:entry=${entry ? entry.id : 'none'}${note ? `:note=${note.slice(0, 120)}` : ''}`);
+  if (client && client.email) {
+    await sendTemplateEmail(client.email, 'Plano cancelado — PSI Social', 'Cancelamento do seu plano', [
+      `Olá, ${client.name.split(' ')[0]}.`,
+      `O plano ${plan.planName || ''} foi cancelado pela clínica e os créditos restantes foram encerrados.`,
+      refundAmount > 0
+        ? `Reembolso de ${fmtBRL(refundAmount)} registrado para devolução pela clínica.`
+        : 'Não há valor de reembolso neste cancelamento.',
+      'Em caso de dúvida, fale com a clínica pelos canais oficiais.',
+    ], 'plan_cancelled', plan.id).catch(() => null);
+  }
+  const usersById = new Map((await store.all('users')).map(u => [u.id, u]));
+  res.json({ plan: teamPlanSummary(updated, usersById),
+    entry: entry ? financeEntrySummary(entry) : null,
+    message: `Plano cancelado: ${creditsRevoked} crédito(s) revogado(s)${refundAmount > 0 ? ` e reembolso de ${fmtBRL(refundAmount)} em A pagar` : ''}.` });
 }));
 app.get('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const emailQ = cleanText(req.query.emailQ || req.query.q || '', 120);
@@ -6212,8 +6633,16 @@ app.post('/api/admin/payments/:id/confirm', requireAuth(['administrador_geral', 
   const reason = cleanText((req.body || {}).reason || '', 300);
   if (reason.length < 5) return res.status(400).json({ error: 'Informe o motivo/referência da confirmação manual (ex.: Pix recebido, comprovante conferido).' });
   const confirmed = await confirmPayment(payment, 'manual-admin');
+  const usersById = new Map((await store.all('users')).map(u => [u.id, u]));
+  if (!confirmed || confirmed.status !== 'paid' || confirmed.needsRefundReview) {
+    await audit(req.user, 'payment_manual_confirm_blocked', `${payment.id}:${reason}`);
+    return res.status(409).json({
+      error: 'A confirmação manual foi bloqueada (consulta/plano não está ativo ou há revisão pendente). Nada foi confirmado; verifique em Financeiro → Pagamentos.',
+      code: 'PAYMENT_CONFIRM_BLOCKED', payment: teamPaymentSummary(confirmed || payment, usersById),
+    });
+  }
   await audit(req.user, 'payment_manual_confirm', `${payment.id}:${reason}`);
-  res.json({ payment: confirmed });
+  res.json({ payment: teamPaymentSummary(confirmed, usersById), message: 'Pagamento confirmado manualmente.' });
 }));
 app.post('/api/admin/invites', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   return res.status(410).json({ error: 'Convites genéricos desativados. Cadastre o funcionário em Equipe para enviar link pessoal por e-mail.' });
@@ -6515,7 +6944,7 @@ function refundStatusOf(appt) {
   return appt.refundStatus === 'failed' ? 'failed' : 'pending';
 }
 function refundSummary(appt, payments = [], users = []) {
-  const client = users.find(u => u.id === appt.clientId) || null;
+  const client = (users instanceof Map ? users.get(appt.clientId) : users.find(u => u.id === appt.clientId)) || null;
   return {
     appointmentId: appt.id,
     clientId: appt.clientId,
@@ -6539,7 +6968,16 @@ function refundSummary(appt, payments = [], users = []) {
       refundedAmount: roundMoney(p.refundedAmount || 0),
       refundStatus: p.refundStatus || null,
     })),
-    refundHistory: Array.isArray(appt.refundHistory) ? appt.refundHistory : [],
+    // Histórico filtrado: sem nota livre nem referência bancária.
+    refundHistory: (Array.isArray(appt.refundHistory) ? appt.refundHistory : []).map(h => ({
+      id: h.id, amount: roundMoney(h.amount || 0), requestedAmount: roundMoney(h.requestedAmount || 0),
+      mode: h.mode || null, status: h.status || null, createdAt: h.createdAt || null,
+      actorRole: h.actorRole || null,
+      allocations: (Array.isArray(h.allocations) ? h.allocations : []).map(a => ({
+        paymentId: a.paymentId, amount: roundMoney(a.amount || 0),
+        mpRefundId: a.mpRefundId || null, mpRefundStatus: a.mpRefundStatus || null,
+      })),
+    })),
   };
 }
 app.get('/api/admin/refunds', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
@@ -6665,6 +7103,7 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
     const updated = await store.update('appointments', appt.id, {
       refundExecutedAmount: newExecuted,
       refundStatus: remainingAfter <= 0 ? 'refunded' : newExecuted > 0 ? 'partially_refunded' : status === 'failed' ? 'failed' : 'pending',
+      // (status intermediário do MP fica pendente/parcial, nunca concluído)
       refundedAt: remainingAfter <= 0 ? nowIso() : (appt.refundedAt || null),
       lastRefundAt: nowIso(),
       refundMethod: mode,
@@ -6700,6 +7139,22 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   }
 
   if (mode === 'manual') {
+    if (!manualReference) {
+      return res.status(400).json({
+        error: 'Registro manual exige a referência da devolução (ex.: ID do reembolso no Mercado Pago ou comprovante do banco).',
+        code: 'REFUND_REFERENCE_REQUIRED', refund: refundSummary(appt, paymentsAll, users),
+      });
+    }
+    const manualCapacity = roundMoney(linkedPaid.reduce((sum, payment) => sum
+      + Math.max(0, roundMoney(payment.amount) - roundMoney(payment.refundedAmount || 0) - activeReversalAmount(payment)), 0));
+    if (manualCapacity < amount - 0.001) {
+      await audit(req.user, 'appointment_refund_blocked', `${appt.id}:mode=manual:capacity=${manualCapacity}:amount=${amount}`);
+      return res.status(422).json({
+        error: `Os pagamentos pagos desta consulta permitem registrar até ${fmtBRL(manualCapacity)} de devolução. Confira o valor; nada foi concluído nem avisado ao cliente.`,
+        code: 'REFUND_CAPACITY_INSUFFICIENT', capacity: manualCapacity,
+        refund: refundSummary(appt, paymentsAll, users),
+      });
+    }
     // Registro de execução feita fora do sistema: distribui o valor entre os
     // pagamentos pagos só para contabilidade interna de cada pagamento.
     let left = amount;
@@ -6739,7 +7194,7 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   }
   for (const payment of linkedPaid) await discoverMpPaymentId(req.user, payment);
   const eligible = linkedPaid
-    .map(p => ({ payment: p, capacity: roundMoney(Math.max(0, roundMoney(p.amount) - roundMoney(p.refundedAmount || 0))) }))
+    .map(p => ({ payment: p, capacity: roundMoney(Math.max(0, roundMoney(p.amount) - roundMoney(p.refundedAmount || 0) - activeReversalAmount(p))) }))
     .filter(x => x.payment.mpPaymentId && x.capacity > 0);
   if (!eligible.length) {
     await audit(req.user, 'appointment_refund_blocked', `${appt.id}:mode=${mode}:mp_payment_id_not_found`);
@@ -6759,6 +7214,7 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   let left = amount;
   const allocations = [];
   let failure = null;
+  let pendingMp = false;
   for (const { payment, capacity } of eligible) {
     if (left <= 0) break;
     const alloc = roundMoney(Math.min(capacity, left));
@@ -6770,10 +7226,21 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
       body: JSON.stringify({ amount: alloc }),
     });
     const mpRefundStatus = cleanText(mpBody.status || '', 40).toLowerCase();
-    if (status < 200 || status >= 300 || ['rejected', 'cancelled', 'canceled'].includes(mpRefundStatus)) {
+    if (status < 200 || status >= 300 || ['rejected', 'cancelled', 'canceled', 'failed'].includes(mpRefundStatus)) {
       failure = mpErrorInfo(status, mpBody, 'Mercado Pago recusou a solicitação de reembolso.');
       await logMpError(req.user, 'mercado_pago_refund_error', payment.id, failure);
       break;
+    }
+    if (mpRefundStatus && mpRefundStatus !== 'approved') {
+      // Status intermediário (pending/in_process/...): solicitado, ainda não
+      // devolvido. Não baixa o restante nem gera e-mail de conclusão.
+      allocations.push({
+        paymentId: payment.id, mpPaymentId: String(payment.mpPaymentId), amount: 0,
+        requestedAmount: alloc,
+        mpRefundId: mpBody.id ? String(mpBody.id) : null, mpRefundStatus,
+      });
+      pendingMp = true;
+      continue;
     }
     const newRefunded = roundMoney(roundMoney(payment.refundedAmount || 0) + alloc);
     await store.update('payments', payment.id, {
@@ -6807,11 +7274,22 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   }
   const partial = executedAmount < amount - 0.001;
   const { updated, entry } = await recordExecution({
-    executedAmount, status: partial ? 'partial' : 'completed', allocations,
+    executedAmount, status: partial ? (pendingMp && executedAmount <= 0 ? 'pending' : 'partial') : 'completed', allocations,
     errorInfo: failure || null,
   });
   await audit(req.user, partial ? 'appointment_refund_partial' : 'appointment_refund_mercadopago',
-    `${appt.id}:amount=${executedAmount}:requested=${amount}:entry=${entry.id}`);
+    `${appt.id}:amount=${executedAmount}:requested=${amount}:entry=${entry.id}:pendingMp=${pendingMp}`);
+  if (pendingMp) {
+    await notifyAdmin('Reembolso aguardando Mercado Pago — PSI Social', 'Reembolso em processamento', [
+      client ? `Cliente: ${client.name} (${client.email}).` : '',
+      `Devolução de ${fmtBRL(amount)} solicitada ao Mercado Pago ainda está em status intermediário; o restante continua pendente e o cliente não foi avisado de conclusão. Confira depois no painel do Mercado Pago.`,
+    ], 'admin_refund_pending_mp', `${appt.id}:${entry.id}`).catch(() => null);
+    return res.status(202).json({
+      ok: false, pending: true, partial: executedAmount > 0,
+      error: `Reembolso solicitado ao Mercado Pago, mas ainda não confirmado por lá (status intermediário). ${executedAmount > 0 ? `Confirmado até agora: ${fmtBRL(executedAmount)}. ` : ''}O restante continua pendente; confira no Mercado Pago antes de repetir para não duplicar.`,
+      code: 'REFUND_PENDING_MP', refund: refundSummary(updated, await store.all('payments'), users), historyEntry: entry,
+    });
+  }
   await sendRefundEmails(updated, entry, executedAmount);
   const refund = refundSummary(updated, await store.all('payments'), users);
   if (partial) {
@@ -6838,31 +7316,60 @@ function sanitizeForBackup(value) {
   const out = {};
   for (const [key, item] of Object.entries(value)) {
     if (key !== 'hasPassword' && key !== 'mustChangePassword'
-      && /password|secret|token|payloadcipher|codehash|sessionlink|initpoint|authorization|cookie|contentbase64|receiptcontent/i.test(key)) continue;
+      && /password|secret|token|payloadcipher|codehash|sessionlink|initpoint|preference|authorization|cookie|contentbase64|receiptcontent/i.test(key)) continue;
     out[key] = sanitizeForBackup(item);
   }
   return out;
+}
+/* Allowlist por tabela: só o necessário administrativo. Fora sempre:
+   anotações (adminNotes/observations/employeeNotes), notas de
+   paymentHistory/refundHistory, initPoint/preference, SMTP (user/host),
+   salário/repasse de funcionário, link de sessão e arquivos. */
+const BACKUP_ALLOWLIST = {
+  users: ['id','name','email','phone','cpf','birthDate','address','addressParts','role','roles','status','active','manual','manualOrigin','assignedPsychologistId','assignedPsychologistName','crp','bookable','availability','admissionDate','startDate','terminationDate','hasPassword','mustChangePassword','createdAt','updatedAt','lastLoginAt','archivedAt','linkedAt'],
+  appointments: ['id','clientId','clientName','clientEmail','clientPhone','manual','psychologistId','psychologistName','psychologistCrp','service','slot','status','psychologistDecision','price','paidAmount','remainingDue','paymentStatus','paymentMethod','paidAt','userPlanId','refundAmount','refundExecutedAmount','refundStatus','refundedAt','cancelledAt','cancelPolicy','rescheduleCount','createdBy','createdAt','updatedAt'],
+  payments: ['id','userId','appointmentId','userPlanId','planId','type','amount','status','description','source','method','paymentMethod','manual','mpPaymentId','mpStatus','mpDateApproved','mpFeeAmount','mpNetAmount','refundedAmount','refundStatus','convertedFromPending','originalAmount','needsRefundReview','mpDuplicateIds','markedBy','markedAt','paidAt','createdAt','updatedAt'],
+  user_plans: ['id','userId','planId','planName','status','creditsTotal','creditsRemaining','price','activatedAt','expiresAt','cancelledAt','cancelRefundAmount','createdAt','updatedAt'],
+  credit_ledger: ['id','userId','userPlanId','paymentId','appointmentId','delta','reason','createdAt'],
+  finance_entries: ['id','type','description','category','amount','date','dueDate','status','settledAt','paymentMethod','method','appointmentId','clientId','userPlanId','source','receiptFilename','receiptMimeType','receiptSize','receiptUploadedAt','cancelledAt','createdBy','createdAt','updatedAt'],
+  marketing_ideas: ['id','title','format','theme','script','caption','status','priority','favorite','createdAt','updatedAt'],
+  settings: ['id','acceptNewBookings','supportEmail','supportWhatsapp','sessionLinkWindow','bookingHoldMinutes','updatedAt','updatedBy'],
+  schedule_change_requests: ['id','appointmentId','psychologistId','status','currentSlot','requestedSlot','proposedSlot','patientContactStatus','createdAt','updatedAt','decidedAt'],
+  waitlist_entries: ['id','name','email','phone','service','preferredTimes','status','contactedAt','createdAt','updatedAt'],
+};
+function backupRow(table, row) {
+  const fields = BACKUP_ALLOWLIST[table] || ['id', 'createdAt'];
+  const out = {};
+  for (const field of fields) {
+    if (row && row[field] !== undefined) out[field] = row[field];
+  }
+  if (table === 'payments' && Array.isArray(row.mpReversalEvents)) {
+    out.mpReversalEvents = row.mpReversalEvents.map(reversalEventSummary);
+  }
+  return sanitizeForBackup(out);
 }
 async function buildAdminBackup() {
   const tables = {};
   const counts = {};
   for (const table of BACKUP_TABLES) {
     const rows = await store.all(table);
-    const prepared = table === 'users' ? rows.map(u => publicUser(u, { admin: true, patientDetail: true })) : rows;
-    tables[table] = prepared.map(sanitizeForBackup);
+    const prepared = table === 'users'
+      ? rows.map(u => ({ ...u, cpf: formatCpf(u.cpf), hasPassword: Boolean(u.passwordHash) }))
+      : rows;
+    tables[table] = prepared.map(row => backupRow(table, row));
     counts[table] = tables[table].length;
   }
   return {
     service: 'psi-social',
-    formatVersion: 1,
+    formatVersion: 2,
     exportedAt: nowIso(),
     tables,
     counts,
     excluded: ['clinical_notes', 'sessions', 'invites', 'password_change_codes', 'patient_files', 'employee_files', 'notifications'],
     notes: [
-      'Exportação administrativa sem senhas, sem anotações clínicas e sem tokens/links de sessão.',
+      'Exportação administrativa: sem prontuário/anotações clínicas, sem arquivos, sem senhas/tokens e sem observações livres.',
       'Guarde em local seguro: contém dados pessoais e financeiros administrativos.',
-      'Não é restauração automática; para backup completo do banco use o hPanel/MySQL.',
+      'Não restaura sozinha: é cópia para guarda/conferência. Para backup completo do banco use o hPanel/MySQL.',
     ],
   };
 }
@@ -6870,20 +7377,39 @@ function backupFileStamp() {
   return new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').replace(/(\d{8})(\d{4})/, '$1-$2');
 }
 function csvCell(value) {
-  let text = value === null || value === undefined
-    ? ''
-    : typeof value === 'object' ? JSON.stringify(value) : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`; // anti fórmula em planilha
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+  if (typeof value === 'boolean') return value ? 'sim' : 'não';
+  let text = String(value);
+  // Anti-fórmula em planilha, sem quebrar número negativo de verdade.
+  if (/^[=+@\t\r]/.test(text) || (/^-/.test(text) && !/^-\d+(\.\d+)?$/.test(text))) text = `'${text}`;
   if (/[;"\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }
-function rowsToCsv(rows) {
-  const headers = [];
-  for (const row of rows) {
-    for (const key of Object.keys(row || {})) if (!headers.includes(key)) headers.push(key);
+function flattenCsvRow(row, prefix = '', out = {}) {
+  for (const [key, value] of Object.entries(row || {})) {
+    const name = prefix ? `${prefix}.${key}` : key;
+    if (Array.isArray(value)) {
+      const primitives = value.filter(v => v === null || typeof v !== 'object');
+      out[name] = primitives.length === value.length
+        ? primitives.join(' | ')
+        : `${value.length} item(ns)`;
+    } else if (value && typeof value === 'object') {
+      flattenCsvRow(value, name, out);
+    } else {
+      out[name] = value;
+    }
   }
-  const lines = [headers.join(';')];
-  for (const row of rows) lines.push(headers.map(h => csvCell(row ? row[h] : '')).join(';'));
+  return out;
+}
+function rowsToCsv(rows) {
+  const flat = rows.map(row => flattenCsvRow(row));
+  const headers = [];
+  for (const row of flat) {
+    for (const key of Object.keys(row)) if (!headers.includes(key)) headers.push(key);
+  }
+  const lines = [headers.map(csvCell).join(';')];
+  for (const row of flat) lines.push(headers.map(h => csvCell(row[h])).join(';'));
   return `\ufeff${lines.join('\r\n')}\r\n`; // BOM p/ Excel; separador ; (pt-BR)
 }
 function requireBackupReauth(req, res) {
@@ -6920,9 +7446,9 @@ app.post('/api/admin/backup.csv', requireAuth(['administrador_geral']),
       rows = backup.tables[table];
       filename = `psi-social-backup-${table}-${backupFileStamp()}.csv`;
     } else {
-      // CSV combinado: uma linha por registro, com o JSON sanitizado em data.
+      // CSV combinado plano: colunas primitivas achatadas, sem JSON em célula.
       rows = Object.entries(backup.tables).flatMap(([name, items]) => items.map(row => ({
-        table: name, id: row.id || '', createdAt: row.createdAt || '', data: JSON.stringify(row),
+        table: name, ...row,
       })));
       filename = `psi-social-backup-completo-${backupFileStamp()}.csv`;
     }
