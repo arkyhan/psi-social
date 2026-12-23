@@ -1,6 +1,7 @@
 'use strict';
 const express = require('express');
 const crypto = require('crypto');
+const { AsyncLocalStorage } = require('async_hooks');
 const path = require('path');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
@@ -211,9 +212,10 @@ app.use((req, res, next) => {
 // Mutex em processo: instância única na Hostinger; serializa escritas da API
 // para evitar dupla reserva, crédito gasto 2x e confirmação duplicada.
 let writeQueue = Promise.resolve();
+const writeContext = new AsyncLocalStorage();
 app.use('/api', (req, res, next) => {
   if (!['POST','PATCH','PUT','DELETE'].includes(req.method) && !req.path.includes('webhook')) return next();
-  writeQueue = writeQueue.then(() => new Promise(resolve => { res.on('finish', resolve); res.on('close', resolve); next(); }));
+  writeQueue = writeQueue.then(() => new Promise(resolve => { res.on('finish', resolve); res.on('close', resolve); writeContext.run(true, next); }));
 });
 app.use((err, req, res, next) => { // JSON malformado: erro limpo, sem stack/HTML
   if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
@@ -811,17 +813,19 @@ async function isSlotAvailable(slotDate, psychologistId, excludeAppointmentId = 
    tocado; pagamento aprovado depois da expiração vira alerta órfão. */
 let expireChain = Promise.resolve();
 function expireHolds() {
+  // GET público/cliente também expira, mas sempre na mesma fila das
+  // escritas: nunca apaga operação no meio de webhook/checkout. Dentro
+  // de uma mutação já estamos na fila (AsyncLocalStorage), sem deadlock.
+  if (!writeContext.getStore()) {
+    const queued = writeQueue.then(() => writeContext.run(true, () => expireHolds()));
+    writeQueue = queued.catch(() => null);
+    return queued;
+  }
   const run = expireChain.then(() => expireUnpaidOperations());
   expireChain = run.catch(() => null);
   return run;
 }
-// Agendador entra na mesma fila das escritas da API (sem deadlock: chamadas
-// internas de rota já estão dentro da fila e usam expireHolds direto).
-function expireHoldsFromScheduler() {
-  const run = writeQueue.then(() => expireHolds());
-  writeQueue = run.catch(() => null);
-  return run;
-}
+function expireHoldsFromScheduler() { return expireHolds(); }
 /* Antes de apagar operação vencida que chegou ao checkout, reconcilia no
    Mercado Pago: aprovado no minuto 9 com webhook atrasado confirma em vez
    de sumir. Falha de consulta adia a exclusão (retry a cada 5 min, teto
@@ -850,7 +854,7 @@ async function reconcilePaymentBeforeExpire(payment) {
   const approved = (body.results || []).find(x => x.status === 'approved'
     && (!x.currency_id || x.currency_id === 'BRL')
     && Math.abs(Number(x.transaction_amount) - payment.amount) <= 0.01
-    && ['bank_transfer','credit_card','debit_card'].includes(x.payment_type_id || 'bank_transfer'));
+    && ['bank_transfer','credit_card','debit_card','account_money'].includes(x.payment_type_id || 'bank_transfer'));
   if (!approved) return 'clear';
   await confirmPayment(payment, 'mercadopago-reconcile-expire', {
     mpPaymentId: approved.id, mpStatus: approved.status, mpDateApproved: approved.date_approved || null,
@@ -896,7 +900,10 @@ async function expireUnpaidOperations() {
     const unpaidHeld = a.status === 'held' && !(Number(a.paidAmount) > 0);
     const legacyExpired = a.status === 'expired' && !(Number(a.paidAmount) > 0);
     if (!unpaidHeld && !legacyExpired) continue;
-    if (unpaidHeld && deadlineOf(a.holdExpiresAt, new Date(createdDeadline(a)).toISOString()) > nowMs) continue;
+    // holdExpiresAt é o prazo autoritativo: remarcar reserva renova os
+    // 10 minutos de verdade. Legado sem o campo cai para createdAt+10.
+    const holdDeadline = a.holdExpiresAt ? new Date(a.holdExpiresAt).getTime() : createdDeadline(a);
+    if (unpaidHeld && holdDeadline > nowMs) continue;
     const pays = (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status !== 'paid');
     if (await reconcilePaymentsBeforeExpire(pays) !== 'clear') continue;
     await deleteRelatedOperational([a.id, ...pays.map(x => x.id)]);
@@ -922,8 +929,9 @@ async function expireUnpaidOperations() {
   // também sai do histórico financeiro.
   for (const pay of await store.all('payments')) {
     if (pay.status === 'paid') continue;
-    const checkoutDeadline = pay.checkoutCreatedAt
-      ? new Date(pay.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS : Infinity;
+    const checkoutDeadline = pay.preferenceExpiresAt
+      ? new Date(pay.preferenceExpiresAt).getTime()
+      : pay.checkoutCreatedAt ? new Date(pay.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS : Infinity;
     const expiredCheckout = pay.status === 'pending' && checkoutDeadline <= nowMs;
     const legacyDead = ['expired', 'cancelled'].includes(pay.status) && !pay.needsRefundReview;
     if (!expiredCheckout && !legacyDead) continue;
@@ -937,7 +945,12 @@ async function expireUnpaidOperations() {
 /* ---------- Pagamentos ---------- */
 async function confirmPayment(paymentInput, source, mpInfo = {}) {
   // Relê o registro: expiração/webhook concorrentes não confirmam estado velho.
-  const payment = (await store.get('payments', paymentInput.id).catch(() => null)) || paymentInput;
+  const payment = await store.get('payments', paymentInput.id).catch(() => null);
+  if (!payment) {
+    // Registro apagado pela expiração: nunca confirmar estado fantasma.
+    if (mpInfo && mpInfo.mpPaymentId) await alertOrphanMpPayment(mpInfo.mpPaymentId, paymentInput.id, paymentInput.amount, source).catch(() => null);
+    return { ...paymentInput, status: 'expired', orphan: true, needsRefundReview: true };
+  }
   const mpPaymentId = mpInfo && mpInfo.mpPaymentId ? String(mpInfo.mpPaymentId) : '';
   if (payment.status === 'paid') {
     // Reparo de confirmação parcial: pago mas consulta/plano não ativou.
@@ -1206,15 +1219,20 @@ app.get('/api/public', wrap(async (req, res) => {
 
 /* ---------- Autenticação ---------- */
 app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipKey('register') }), wrap(async (req, res) => {
-  const { name, email, password, phone, inviteCode } = req.body || {};
+  const { name, email, password, phone, inviteCode, termsAccepted } = req.body || {};
   const identity = patientIdentity(req.body || {});
   if (identity.error) return res.status(400).json({ error: identity.error });
   const cleanMail = cleanEmail(email);
   const registerPasswordError = validateNewPassword(password);
-  if (!name || !isEmail(cleanMail) || registerPasswordError) return res.status(400).json({ error: registerPasswordError || 'Informe nome e e-mail válido.' });
+  if (termsAccepted !== true) return res.status(400).json({ error: 'Aceite os Termos e a política de privacidade para criar a conta.' });
+  if (!String(name || '').trim() || String(name).trim().split(/\s+/).filter(Boolean).length < 2 || !isEmail(cleanMail) || registerPasswordError) return res.status(400).json({ error: registerPasswordError || 'Informe nome completo e e-mail válido.' });
+  if (phone && !normalizeBrPhone(phone)) return res.status(400).json({ error: 'Informe um telefone/WhatsApp válido com DDD ou deixe em branco.' });
   if (/[<>&]/.test(String(name))) return res.status(400).json({ error: 'Informe o nome sem símbolos especiais.' });
   const users = await store.all('users');
   const existingByEmail = users.find(u => String(u.email || '').toLowerCase() === cleanMail);
+  if (identity.cpf && users.some(u => cpfDigits(u.cpf) === identity.cpf && u.id !== existingByEmail?.id)) {
+    return res.status(409).json({ error: 'Este CPF já está vinculado a outra conta. Entre na sua conta ou fale com a clínica.' });
+  }
   // Paciente manual (sem login/senha) cadastrado pela clínica com este
   // e-mail: o cadastro vincula a conta ao mesmo registro, preservando
   // consultas e pagamentos manuais já lançados.
@@ -1250,7 +1268,7 @@ app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipK
       id: uid('usr'), name: cleanText(name, 160), email: cleanMail,
       phone: cleanText(phone, 40), cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address,
       role, roles: [role], status: 'active', startDate: '', notesAdmin: '',
-      passwordHash: hashPassword(String(password)), createdAt: nowIso(), lastLoginAt: nowIso(),
+      passwordHash: hashPassword(String(password)), termsAcceptedAt: nowIso(), createdAt: nowIso(), lastLoginAt: nowIso(),
     });
   if (invite) await store.update('invites', invite.id, { usedAt: nowIso(), usedBy: user.id });
   await audit(user, 'register', role);
@@ -1313,6 +1331,7 @@ app.post('/api/auth/activate', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipK
     ...(isManualPatient(user) ? { manualOrigin: true, linkedAt: nowIso(), archivedAt: null, archivedBy: null } : {}),
   });
   await store.update('invites', invite.id, { usedAt: nowIso(), usedBy: user.id });
+  await invalidateInvites(user.id, 'password_set'); // link antigo de outro tipo não troca a senha depois
   await invalidateUserSessions(user.id);
   await audit(updated, ['reset','password_reset'].includes(invite.purpose) ? 'access_reset_completed' : 'invite_activated', updated.role);
   await sendTemplateEmail(updated.email, 'Acesso ativado — PSI Social', 'Seu acesso foi ativado', [
@@ -1363,6 +1382,7 @@ app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 15, keyFn: (re
   if (!verifyPassword(String(password || ''), user.passwordHash)) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
   if ((user.status || 'active') === 'inactive') return res.status(403).json({ error: 'Conta desativada. Fale com o administrador.' });
   if ((user.status || 'active') === 'pending') return res.status(403).json({ error: 'Conta pendente de ativação pelo convite.' });
+  if ((user.status || 'active') !== 'active') return res.status(403).json({ error: 'Esta conta ainda não está ativa. Use o link enviado ao seu e-mail ou fale com a clínica.' });
   const updated = await store.update('users', user.id, { lastLoginAt: nowIso() });
   await createSession(req, res, updated);
   await audit(updated, 'login', '');
@@ -1516,7 +1536,9 @@ function clientAppointment(a) {
     service: a.service || '', slot: a.slot, status: a.status, price: a.price ?? null,
     paidAmount: a.paidAmount ?? 0, remainingDue: a.remainingDue ?? 0, paymentMethod: a.paymentMethod || '',
     paymentStatus: a.paymentStatus || '', isFirst: Boolean(a.isFirst), manual: Boolean(a.manual),
-    sessionLink: a.sessionLink || '', holdExpiresAt: a.holdExpiresAt || null,
+    sessionLink: (a.status === 'confirmed' && new Date(a.slot).getTime() > Date.now() - 60*60e3
+      && new Date(a.slot).getTime() - Date.now() <= 24*3600e3) ? (a.sessionLink || '') : '',
+    holdExpiresAt: a.holdExpiresAt || null,
     refundAmount: a.refundAmount ?? null, refundStatus: a.refundStatus || null,
     userPlanId: a.userPlanId || null, createdAt: a.createdAt || null,
   };
@@ -1526,7 +1548,7 @@ function clientPayment(pay) {
   return {
     id: pay.id, userId: pay.userId, appointmentId: pay.appointmentId || null, userPlanId: pay.userPlanId || null,
     amount: pay.amount, status: pay.status, description: pay.description || '', manual: Boolean(pay.manual),
-    initPoint: current.initPoint || null, checkoutCreatedAt: pay.checkoutCreatedAt || null,
+    initPoint: current.initPoint || null, checkoutCreatedAt: pay.checkoutCreatedAt || null, preferenceExpiresAt: pay.preferenceExpiresAt || null,
     createdAt: pay.createdAt || null, paidAt: pay.paidAt || null,
   };
 }
@@ -1661,7 +1683,7 @@ function guestBookingSummary(resolved) {
       service: resolved.service, slot: resolved.slotDate.toISOString(), status: 'held',
       psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
       price: resolved.price, remainingDue: resolved.price - resolved.dueNow,
-      holdExpiresAt: paymentWaitExpiresAt(),
+      holdExpiresAt: null, // cotação não trava: trava nasce no Continuar pagamento
     },
   };
 }
@@ -1670,6 +1692,8 @@ app.post('/api/public/booking/quote',
   rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `guest-quote-id:${cleanEmail((req.body || {}).email)}` }),
   wrap(async (req, res) => {
   await expireHolds();
+  const settings = await getSettings();
+  if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
   const resolved = await resolveGuestBooking(req.body || {});
   if (resolved.error) return res.status(resolved.status || 400).json({ error: resolved.error, code: resolved.code || null });
   if (!(await isSlotAvailable(resolved.slotDate, resolved.psychologist.id))) {
@@ -1686,6 +1710,18 @@ app.post('/api/public/booking/checkout',
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
   const resolved = await resolveGuestBooking(req.body || {});
   if (resolved.error) return res.status(resolved.status || 400).json({ error: resolved.error, code: resolved.code || null });
+  // Validar horário/hold ANTES de criar conta pendente: slot que caiu
+  // não deixa cadastro órfão nem aceite de termos gravado à toa.
+  const appointments = await store.all('appointments');
+  const payments = await store.all('payments');
+  const held = resolved.existing ? appointments
+    .filter(a => a.clientId === resolved.existing.id && a.status === 'held' && new Date(a.holdExpiresAt) > new Date())
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] : null;
+  const sameHeld = held && held.slot === resolved.slotDate.toISOString()
+    && held.service === resolved.service && held.psychologistId === resolved.psychologist.id;
+  if (!sameHeld && !(await isSlotAvailable(resolved.slotDate, resolved.psychologist.id))) {
+    return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.', code: 'SLOT_UNAVAILABLE' });
+  }
   let user = resolved.existing;
   if (!user) {
     user = await store.insert('users', {
@@ -1695,14 +1731,10 @@ app.post('/api/public/booking/checkout',
     });
     await audit(user, 'guest_booking_account_pending', 'created_at_checkout');
   } else {
-    // Visitante nunca altera telefone/CPF/status de registro existente.
-    user = await store.update('users', user.id, { termsAcceptedAt: nowIso() });
+    // Visitante nunca altera telefone/CPF/status de registro existente;
+    // CPF ausente no registro é vinculado (conferido com e-mail na quote).
+    user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), ...(user.cpf ? {} : { cpf: resolved.cpf }) });
   }
-  const appointments = await store.all('appointments');
-  const payments = await store.all('payments');
-  const held = appointments
-    .filter(a => a.clientId === user.id && a.status === 'held' && new Date(a.holdExpiresAt) > new Date())
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
   if (held) {
     const heldPayment = payments.find(p => p.appointmentId === held.id && p.status === 'pending');
     if (held.slot !== resolved.slotDate.toISOString() || held.service !== resolved.service || held.psychologistId !== resolved.psychologist.id) {
@@ -1713,12 +1745,9 @@ app.post('/api/public/booking/checkout',
     }
     if (heldPayment) {
       const checkout = await createMpCheckoutForPayment(user, heldPayment);
-      if (!checkout.ok) return res.status(checkout.status || 502).json({ error: checkout.error, diagnosticCode: checkout.diagnosticCode || null, appointment: held, payment: heldPayment, reused: true });
-      return res.json({ appointment: held, payment: checkout.payment || heldPayment, initPoint: checkout.initPoint, reused: true, summary: await paymentCheckoutSummary(checkout.payment || heldPayment) });
+      if (!checkout.ok) return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(held), payment: clientPayment(heldPayment), reused: true });
+      return res.json({ appointment: clientAppointment(held), payment: clientPayment(checkout.payment || heldPayment), initPoint: checkout.initPoint, reused: true, summary: await paymentCheckoutSummary(checkout.payment || heldPayment) });
     }
-  }
-  if (!(await isSlotAvailable(resolved.slotDate, resolved.psychologist.id))) {
-    return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.', code: 'SLOT_UNAVAILABLE' });
   }
   const appt = await store.insert('appointments', {
     id: uid('apt'), clientId: user.id, clientName: user.name, psychologistId: resolved.psychologist.id,
@@ -1748,9 +1777,9 @@ app.post('/api/public/booking/checkout',
   ], 'admin_payment_pending', appt.id);
   const checkout = await createMpCheckoutForPayment(user, payment);
   if (!checkout.ok) {
-    return res.status(checkout.status || 502).json({ error: checkout.error, diagnosticCode: checkout.diagnosticCode || null, appointment: appt, payment, summary: guestBookingSummary(resolved) });
+    return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(appt), payment: clientPayment(payment), summary: guestBookingSummary(resolved) });
   }
-  res.status(201).json({ appointment: appt, payment: checkout.payment || payment, initPoint: checkout.initPoint, summary: await paymentCheckoutSummary(checkout.payment || payment) });
+  res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(checkout.payment || payment), initPoint: checkout.initPoint, summary: await paymentCheckoutSummary(checkout.payment || payment) });
 }));
 
 app.post('/api/appointments', requireAuth(['cliente']),
@@ -1770,21 +1799,39 @@ app.post('/api/appointments', requireAuth(['cliente']),
   if (!(await isSlotAvailable(slotDate, psychologist.id))) return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.' });
 
   const appointments = await store.all('appointments');
+  const slotStart = slotDate.getTime();
+  const ownOverlap = appointments.some(a => a.clientId === req.user.id
+    && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
+    && Math.abs(new Date(a.slot).getTime() - slotStart) < 50*60e3);
+  if (ownOverlap) return res.status(409).json({ error: 'Você já tem uma consulta neste horário. Escolha outro horário.' });
+  const existingHoldEarly = appointments.find(a => a.clientId === req.user.id && a.status === 'held'
+    && new Date(a.holdExpiresAt) > new Date());
+  if (existingHoldEarly) {
+    return res.status(409).json({
+      error: `Você já tem um horário reservado até ${fmtDateTimeBr(existingHoldEarly.holdExpiresAt)}. Conclua esse pagamento ou aguarde a reserva expirar para escolher outro horário.`,
+      code: 'EXISTING_HOLD',
+    });
+  }
   const hasHistory = appointments.some(a => a.clientId === req.user.id && ['confirmed', 'completed'].includes(a.status));
   const isFirst = !hasHistory;
   const price = isFirst ? PRICES.first : PRICES.follow;
 
-  if (useCredit) {
+  if (useCredit === true) {
     const userPlans = await store.all('user_plans');
     const active = userPlans.filter(p => p.userId === req.user.id && p.status === 'active' && p.creditsRemaining > 0 && new Date(p.expiresAt) > slotDate).sort((a,b)=>new Date(a.expiresAt)-new Date(b.expiresAt))[0];
     if (!active) return res.status(400).json({ error: 'Você não tem créditos ativos disponíveis.' });
-    await store.update('user_plans', active.id, { creditsRemaining: active.creditsRemaining - 1 });
-    await store.insert('credit_ledger', { id: uid('crd'), userId: req.user.id, delta: -1, reason: `Consulta ${service} em ${slotDate.toISOString()}`, createdAt: nowIso() });
     const appt = await store.insert('appointments', {
       id: uid('apt'), clientId: req.user.id, clientName: req.user.name, psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '', service, slot: slotDate.toISOString(),
       status: 'confirmed', paymentMethod: 'credit', userPlanId: active.id, price, paidAmount: price, remainingDue: 0, psychologistDecision: 'pending', needsReassignment: false,
       sessionLink: '', createdAt: nowIso(),
     });
+    try {
+      await store.update('user_plans', active.id, { creditsRemaining: active.creditsRemaining - 1 });
+      await store.insert('credit_ledger', { id: uid('crd'), userId: req.user.id, userPlanId: active.id, appointmentId: appt.id, delta: -1, reason: `Consulta ${service} em ${slotDate.toISOString()}`, createdAt: nowIso() });
+    } catch (err) {
+      await store.remove('appointments', appt.id).catch(() => null); // compensação: sem débito, sem consulta
+      throw err;
+    }
     await audit(req.user, 'appointment_credit', appt.id);
     await sendTemplateEmail(req.user.email, 'Consulta confirmada — PSI Social', 'Consulta confirmada', [
       `Olá, ${req.user.name.split(' ')[0]}.`,
@@ -1795,7 +1842,7 @@ app.post('/api/appointments', requireAuth(['cliente']),
       `Cliente: ${req.user.name} (${req.user.email}).`,
       ...appointmentLines(appt, ['Confirmado com crédito de plano.']),
     ], 'admin_new_appointment', appt.id);
-    return res.status(201).json({ appointment: appt });
+    return res.status(201).json({ appointment: clientAppointment(appt) });
   }
 
   const existingHold = appointments.find(a => a.clientId === req.user.id && a.status === 'held'
@@ -1830,17 +1877,17 @@ app.post('/api/appointments', requireAuth(['cliente']),
     `Cliente: ${req.user.name} (${req.user.email}).`,
     ...appointmentLines(appt, ['Pré-marcação aguardando pagamento por até 10 minutos.']),
   ], 'admin_payment_pending', appt.id);
-  res.status(201).json({ appointment: appt, payment, message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
+  res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(payment), message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
 }));
 app.post('/api/appointments/:id/balance-payment', requireAuth(['cliente']), rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `balance-pay:${req.user.id}` }), wrap(async (req, res) => {
   const appt = await store.get('appointments', req.params.id);
   if (!appt || appt.clientId !== req.user.id) return res.status(404).json({ error: 'Consulta não encontrada.' });
   if (appt.status !== 'confirmed' || !(appt.remainingDue > 0)) return res.status(400).json({ error: 'Não há saldo restante para esta consulta.' });
   const existing = (await store.all('payments')).filter(p => p.appointmentId === appt.id && p.status === 'pending' && Math.abs(p.amount - appt.remainingDue) < 0.01).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0];
-  if (existing) return res.json({ payment: existing, reused: true });
+  if (existing) return res.json({ payment: clientPayment(existing), reused: true });
   const payment = await store.insert('payments', { id: uid('pay'), userId: req.user.id, appointmentId: appt.id, amount: appt.remainingDue, status: 'pending', description: 'Saldo restante de consulta PSI Social', externalReference: appt.id, createdAt: nowIso() });
   await audit(req.user, 'appointment_balance_payment_created', appt.id);
-  res.status(201).json({ payment });
+  res.status(201).json({ payment: clientPayment(payment) });
 }));
 app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_geral', 'recepcao']), wrap(async (req, res) => {
   const appt = await store.get('appointments', req.params.id);
@@ -1851,7 +1898,19 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   const hoursUntil = (new Date(appt.slot) - Date.now()) / 3600e3;
   const daysSinceBooking = (Date.now() - new Date(appt.createdAt)) / 864e5;
   let refund = 0; let policy = '';
-  if (appt.status === 'held' && !(appt.paidAmount > 0)) {
+  const clinicInitiated = appt.clientId !== req.user.id;
+  if (clinicInitiated && appt.paymentMethod === 'credit' && appt.status === 'confirmed') {
+    const userPlans = await store.all('user_plans');
+    const plan = userPlans.find(p => p.id === appt.userPlanId);
+    if (plan && plan.creditsRemaining < plan.creditsTotal) {
+      const expiresAt = new Date(plan.expiresAt) > new Date() ? plan.expiresAt : new Date(Date.now() + 30*864e5).toISOString();
+      await store.update('user_plans', plan.id, { status: 'active', creditsRemaining: plan.creditsRemaining + 1, expiresAt });
+      await store.insert('credit_ledger', { id: uid('crd'), userId: appt.clientId, userPlanId: plan.id, appointmentId: appt.id, delta: 1, reason: 'Crédito devolvido: cancelamento pela clínica', createdAt: nowIso() });
+    }
+    policy = 'Cancelamento pela clínica: crédito devolvido ao plano.';
+  } else if (clinicInitiated && appt.paidAmount > 0) {
+    refund = appt.paidAmount; policy = 'Cancelamento pela clínica: reembolso integral do valor pago.';
+  } else if (appt.status === 'held' && !(appt.paidAmount > 0)) {
     policy = 'Reserva cancelada e horário liberado. Nenhum pagamento tinha sido confirmado.';
   } else if (appt.paymentMethod === 'credit') {
     if (hoursUntil >= 24) {
@@ -1894,11 +1953,12 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
       ...appointmentLines(updated, [`Política aplicada: ${policy}`]),
     ], 'appointment_cancelled', appt.id);
   }
+  if (appt.psychologistId && appt.psychologistId !== req.user.id) await createInternalNotifications({ userIds: [appt.psychologistId], type: 'consulta_cancelada', title: 'Consulta cancelada', body: `${client?.name || 'Paciente'} · ${fmtDateTimeBr(appt.slot)}. ${policy}`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user }).catch(() => null);
   await notifyAdmin('Consulta cancelada — PSI Social', 'Cancelamento de consulta', [
     client ? `Cliente: ${client.name} (${client.email}).` : '',
     ...appointmentLines(updated, [`Política aplicada: ${policy}`]),
   ], 'admin_appointment_cancelled', appt.id);
-  res.json({ appointment: updated, refund, policy });
+  res.json({ appointment: clientAppointment(updated), refund, policy });
 }));
 app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administrador_geral', 'recepcao']), wrap(async (req, res) => {
   await expireHolds();
@@ -1912,6 +1972,14 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um novo horário futuro.' });
   if (slotDate.toISOString() === new Date(appt.slot).toISOString()) return res.status(400).json({ error: 'Escolha um horário diferente do atual.' });
   if (!(await isSlotAvailable(slotDate, appt.psychologistId || null, appt.id))) return res.status(409).json({ error: 'Este horário não está disponível. Escolha outro dia ou horário no calendário.' });
+  const ownOverlap = (await store.all('appointments')).some(a => a.id !== appt.id && a.clientId === appt.clientId
+    && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
+    && Math.abs(new Date(a.slot).getTime() - slotDate.getTime()) < 50*60e3);
+  if (ownOverlap) return res.status(409).json({ error: 'Este cliente já tem uma consulta neste horário. Escolha outro horário.' });
+  if (appt.paymentMethod === 'credit' && appt.userPlanId) {
+    const plan = await store.get('user_plans', appt.userPlanId).catch(() => null);
+    if (plan && new Date(plan.expiresAt) <= slotDate) return res.status(400).json({ error: `O crédito deste plano vale até ${fmtDateTimeBr(plan.expiresAt)}. Escolha um horário dentro da validade ou fale com a clínica.` });
+  }
   if (appt.status === 'held' && (appt.holdRenewals || 0) >= 2) return res.status(400).json({ error: 'Esta reserva já foi remarcada 2 vezes. Conclua o pagamento ou fale com a clínica.' });
   const oldSlot = appt.slot;
   const updated = await store.update('appointments', appt.id, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, holdRenewals: appt.status === 'held' ? (appt.holdRenewals || 0) + 1 : (appt.holdRenewals || 0),
@@ -1932,7 +2000,7 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
     `Horário anterior: ${fmtDateTimeBr(oldSlot)}.`,
     ...appointmentLines(updated),
   ], 'admin_appointment_rescheduled', appt.id);
-  res.json({ appointment: updated, message: 'Consulta remarcada.' });
+  res.json({ appointment: clientAppointment(updated), message: 'Consulta remarcada.' });
 }));
 /* ---------- Produto de teste interno (desligado por padrão) ---------- */
 const requireTestProductEnabled = (req, res, next) => TEST_PRODUCT_ENABLED
@@ -1969,9 +2037,13 @@ app.post('/api/plans/purchase', requireAuth(['cliente']), rateLimit({ windowMs: 
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const freshUps = pendingUps.filter(u => (Date.now() - new Date(u.createdAt)) < PAYMENT_WAIT_MS);
   for (const stale of pendingUps.filter(u => !freshUps.includes(u))) {
-    for (const stalePay of allPayments.filter(pay2 => pay2.userPlanId === stale.id && pay2.status !== 'paid')) {
-      await store.remove('payments', stalePay.id);
+    const stalePays = allPayments.filter(pay2 => pay2.userPlanId === stale.id && pay2.status !== 'paid');
+    // Nunca apagar plano que chegou ao checkout sem reconciliar no MP:
+    // aprovado com webhook atrasado confirma em vez de sumir.
+    if (await reconcilePaymentsBeforeExpire(stalePays) !== 'clear') {
+      return res.status(409).json({ error: 'Estamos verificando um pagamento anterior deste plano no Mercado Pago. Aguarde alguns minutos e confira em Pagamentos e créditos; não pague de novo.', code: 'PLAN_RECONCILING' });
     }
+    for (const stalePay of stalePays) await store.remove('payments', stalePay.id);
     await store.remove('user_plans', stale.id);
   }
   if (freshUps.length) {
@@ -1985,12 +2057,12 @@ app.post('/api/plans/purchase', requireAuth(['cliente']), rateLimit({ windowMs: 
     }
     for (const extra of freshUps.slice(1)) {
       const extraPays = allPayments.filter(pay2 => pay2.userPlanId === extra.id && pay2.status === 'pending');
-      if (extraPays.every(pay2 => !pay2.mpPaymentId)) {
+      if (extraPays.every(pay2 => !paymentReachedCheckout(pay2))) {
         for (const extraPay of extraPays) await store.remove('payments', extraPay.id);
         await store.remove('user_plans', extra.id);
       }
     }
-    return res.json({ userPlan: keep, payment: pay, reused: true, message: 'Você já tem este plano aguardando pagamento. Continue pelo pagamento pendente; não pague duas vezes.' });
+    return res.json({ userPlan: clientUserPlan(keep), payment: clientPayment(pay), reused: true, message: 'Você já tem este plano aguardando pagamento. Continue pelo pagamento pendente; não pague duas vezes.' });
   }
   const up = await store.insert('user_plans', {
     id: uid('upl'), userId: req.user.id, planId: plan.id, planName: plan.name, status: 'pending',
@@ -2003,7 +2075,7 @@ app.post('/api/plans/purchase', requireAuth(['cliente']), rateLimit({ windowMs: 
   await audit(req.user, 'plan_purchase_started', plan.id);
   // Sem e-mail/aviso/A Receber aqui: pedido só vira cobrança quando o
   // checkout é gerado no Continuar pagamento (createMpCheckoutForPayment).
-  res.status(201).json({ userPlan: up, payment, message: 'Créditos liberados após a confirmação do pagamento. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente; confira o total final antes de pagar.' });
+  res.status(201).json({ userPlan: clientUserPlan(up), payment: clientPayment(payment), message: 'Créditos liberados após a confirmação do pagamento. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente; confira o total final antes de pagar.' });
 }));
 
 /* ---------- Mercado Pago ---------- */
@@ -2019,7 +2091,7 @@ async function paymentCheckoutSummary(payment) {
     amount: roundMoney(payment.amount),
     currency: 'BRL',
     methods: ['Pix', 'Cartão de crédito', 'Cartão de débito'],
-    installmentsMax: isTestPayment(payment) ? 1 : 10,
+    installmentsMax: payment.userPlanId ? 10 : 1,
     installmentNote: 'No cartão de crédito, o parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente. Confira o total final antes de confirmar.',
     returnNote: 'Após pagar, você retorna automaticamente para a PSI Social e a confirmação também é verificada pelo sistema.',
   };
@@ -2062,7 +2134,7 @@ async function createMpCheckoutForPayment(actor, payment) {
   // Reuso: mesmo link pagável enquanto a operação vive (visitante/manual/
   // cliente), sem multiplicar preferências do mesmo pagamento.
   if (hasCurrentMpCheckout(payment) && payment.checkoutCreatedAt) {
-    const expiresAt = await paymentOperationExpiresAt(payment);
+    const expiresAt = payment.preferenceExpiresAt ? new Date(payment.preferenceExpiresAt) : await paymentOperationExpiresAt(payment);
     if (expiresAt.getTime() - Date.now() > 30e3) {
       return { ok: true, initPoint: payment.initPoint, preferenceId: payment.preferenceId, reused: true, payment };
     }
@@ -2115,7 +2187,7 @@ async function createMpCheckoutForPayment(actor, payment) {
       // crédito/débito continuam disponíveis no Checkout Pro.
       excluded_payment_types: [{ id: 'ticket' }], // account_money NÃO pode ser excluído: MP retorna 400 bad_request
       excluded_payment_methods: [{ id: 'bolbradesco' }, { id: 'pec' }],
-      installments: isTestPayment(payment) ? 1 : 10,
+      installments: payment.userPlanId ? 10 : 1, // parcelamento é regra de plano; avulsa/saldo à vista
       default_installments: 1,
     },
     expires: true,
@@ -2164,7 +2236,9 @@ async function createMpCheckoutForPayment(actor, payment) {
     initPoint,
     checkoutError: null,
     checkoutErrorAt: null,
-    checkoutCreatedAt: nowIso(),
+    checkoutCreatedAt: payment.checkoutCreatedAt || nowIso(),
+    preferenceCreatedAt: nowIso(),
+    preferenceExpiresAt: operationExpiresAt.toISOString(),
     checkoutPreferenceVersion: MP_CHECKOUT_PREFERENCE_VERSION,
     returnTokenHash: sha(returnToken),
     mpLinkIssuedAt: nowIso(),
@@ -2186,17 +2260,32 @@ app.post('/api/public/payment-return',
   wrap(async (req, res) => {
     const paymentId = cleanText((req.body || {}).paymentId, 80);
     const token = String((req.body || {}).token || '');
+    await expireHolds();
     const payment = paymentId ? await store.get('payments', paymentId).catch(() => null) : null;
-    const tokenOk = payment && payment.returnTokenHash && token
-      && crypto.timingSafeEqual(Buffer.from(sha(token), 'hex'), Buffer.from(String(payment.returnTokenHash), 'hex'));
-    if (!payment || !tokenOk) return res.status(404).json({ error: 'Retorno de pagamento não reconhecido. Confira seu e-mail ou fale com a clínica; não pague duas vezes.' });
+    const storedHash = Buffer.from(String(payment?.returnTokenHash || ''), 'hex');
+    const tokenOk = Boolean(payment && token && storedHash.length === 32
+      && crypto.timingSafeEqual(Buffer.from(sha(token), 'hex'), storedHash));
+    if (!payment) {
+      // Operação expirou e sumiu: se o MP aprovou, alerta órfão em vez
+      // de 404 genérico (mesmo cuidado do /payments/:id/check).
+      if (MP_TOKEN && paymentId) {
+        const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(paymentId)}`);
+        const found = status >= 200 && status < 300 ? (body.results || []).find(x => x.status === 'approved') : null;
+        if (found) {
+          await alertOrphanMpPayment(found.id, paymentId, found.transaction_amount, 'mercadopago-return-expired');
+          return res.json({ confirmed: false, status: 'expired', code: 'PAYMENT_EXPIRED_ORPHAN', message: 'Este pagamento foi aprovado depois que a reserva expirou. Não pague de novo: a clínica foi avisada e vai resolver com você.' });
+        }
+      }
+      return res.status(404).json({ error: 'Retorno de pagamento não reconhecido. Confira seu e-mail ou fale com a clínica; não pague duas vezes.' });
+    }
+    if (!tokenOk) return res.status(404).json({ error: 'Retorno de pagamento não reconhecido. Confira seu e-mail ou fale com a clínica; não pague duas vezes.' });
     if (payment.status === 'paid') return res.json({ confirmed: true, status: 'paid', message: 'Pagamento confirmado. Confira a confirmação no seu e-mail.' });
     if (!MP_TOKEN) return res.json({ confirmed: false, status: payment.status, message: 'Pagamento ainda em verificação. Confira seu e-mail em alguns minutos; não pague duas vezes.' });
     const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}`);
     const found = status >= 200 && status < 300 ? (body.results || []).find(x => x.status === 'approved'
       && (!x.currency_id || x.currency_id === 'BRL')
       && Math.abs(Number(x.transaction_amount) - payment.amount) <= 0.01
-      && ['bank_transfer','credit_card','debit_card'].includes(x.payment_type_id || 'bank_transfer')) : null;
+      && ['bank_transfer','credit_card','debit_card','account_money'].includes(x.payment_type_id || 'bank_transfer')) : null;
     if (!found) return res.json({ confirmed: false, status: payment.status, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; confira seu e-mail em alguns minutos.' });
     await confirmPayment(payment, 'mercadopago-return', { mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null });
     return res.json({ confirmed: true, status: 'paid', message: 'Pagamento confirmado. Confira a confirmação e o link para criar sua senha no seu e-mail.' });
@@ -2217,16 +2306,14 @@ app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_ge
     const up = await store.get('user_plans', payment.userPlanId);
     if (!up || up.status !== 'pending') return res.status(409).json({ error: 'Este plano não está aguardando pagamento. Fale com a clínica.' });
   }
-  if (hasCurrentMpCheckout(payment) && payment.checkoutCreatedAt && (Date.now() - new Date(payment.checkoutCreatedAt)) < (PAYMENT_WAIT_MS - 30e3)) {
+  const prefDeadline = payment.preferenceExpiresAt ? new Date(payment.preferenceExpiresAt).getTime()
+    : payment.checkoutCreatedAt ? new Date(payment.checkoutCreatedAt).getTime() + PAYMENT_WAIT_MS : 0;
+  if (hasCurrentMpCheckout(payment) && prefDeadline - Date.now() > 30e3) {
     return res.json({ initPoint: payment.initPoint, preferenceId: payment.preferenceId, reused: true, summary: await paymentCheckoutSummary(payment) });
   }
   const result = await createMpCheckoutForPayment(req.user, payment);
   if (!result.ok) {
-    return res.status(result.status || 502).json({
-      error: result.error,
-      ...(result.diagnosticCode ? { diagnosticCode: result.diagnosticCode } : {}),
-      ...(result.mercadoPago ? { mercadoPago: result.mercadoPago } : {}),
-    });
+    return res.status(result.status || 502).json({ error: result.error });
   }
   res.json({ initPoint: result.initPoint, preferenceId: result.preferenceId, mercadoPagoMode: result.mercadoPagoMode, summary: await paymentCheckoutSummary(result.payment || payment) });
 }));
@@ -2250,10 +2337,10 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
     return res.status(404).json({ error: 'Pagamento não encontrado. Se a espera de 10 minutos passou, a operação expirou; agende novamente.' });
   }
   if (payment.userId !== req.user.id && !hasAnyRole(req.user, ['administrador_geral','administrativo','recepcao'])) return res.status(403).json({ error: 'Sem acesso.' });
-  if (payment.status === 'paid' && payment.mpPaymentId) return res.json({ payment, confirmed: true });
+  if (payment.status === 'paid' && payment.mpPaymentId) return res.json({ payment: clientPayment(payment), confirmed: true });
   // Pago sem ID do MP (manual/outra via): ainda consulta o MP para
   // detectar duplicidade se o link também foi pago.
-  if (!MP_TOKEN) return res.status(503).json({ error: 'Mercado Pago ainda não configurado no servidor.', diagnosticCode: 'MP_0_NOT_CONFIGURED' });
+  if (!MP_TOKEN) return res.status(503).json({ error: 'Verificação de pagamento temporariamente indisponível. Não pague duas vezes; fale com a clínica.' });
   const { status, body } = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(payment.id)}`);
   if (status < 200 || status >= 300) {
     const info = mpErrorInfo(status, body, 'Não foi possível consultar o pagamento no Mercado Pago.');
@@ -2263,14 +2350,14 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
     });
   }
   const found = (body.results || []).find(p => p.status === 'approved'
-    && ['bank_transfer','credit_card','debit_card'].includes(p.payment_type_id || 'bank_transfer'));
-  if (!found) return res.json({ payment, confirmed: false, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; aguarde e verifique novamente.' });
-  if ((isTestPayment(payment) && found.currency_id !== 'BRL') || (found.currency_id && found.currency_id !== 'BRL')) return res.json({ payment, confirmed: false, message: 'Moeda divergente localizada. Fale com a clínica antes de qualquer novo pagamento.' });
-  if (Math.abs(Number(found.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return res.json({ payment, confirmed: false, message: 'Valor divergente localizado. Fale com a clínica antes de qualquer novo pagamento.' });
+    && ['bank_transfer','credit_card','debit_card','account_money'].includes(p.payment_type_id || 'bank_transfer'));
+  if (!found) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Pagamento ainda não localizado/aprovado. Não pague duas vezes; aguarde e verifique novamente.' });
+  if ((isTestPayment(payment) && found.currency_id !== 'BRL') || (found.currency_id && found.currency_id !== 'BRL')) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Moeda divergente localizada. Fale com a clínica antes de qualquer novo pagamento.' });
+  if (Math.abs(Number(found.transaction_amount) - payment.amount) > (isTestPayment(payment) ? 0.001 : 0.01)) return res.json({ payment: clientPayment(payment), confirmed: false, message: 'Valor divergente localizado. Fale com a clínica antes de qualquer novo pagamento.' });
   const confirmed = await confirmPayment(payment, 'mercadopago-check', {
     mpPaymentId: found.id, mpStatus: found.status, mpDateApproved: found.date_approved || null,
   });
-  res.json({ payment: confirmed, confirmed: confirmed.status === 'paid' && !confirmed.needsRefundReview,
+  res.json({ payment: clientPayment(confirmed), confirmed: confirmed.status === 'paid' && !confirmed.needsRefundReview,
     ...(confirmed.needsRefundReview ? { message: 'Pagamento duplicado detectado. A clínica foi avisada para verificar o reembolso; não pague de novo.' } : {}) });
 }));
 /* Pagamento aprovado depois que a operação expirou (10 min) e sumiu:
@@ -2313,7 +2400,18 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
       ], 'admin_payment_status', String(body.external_reference)).catch(() => null);
       await createInternalNotifications({ roles: ['administrador_geral', 'administrativo'], type: 'pagamento_estorno', title: 'Estorno/contestação no Mercado Pago', body: `Pagamento ${body.external_reference}: ${body.status}. Verifique no Financeiro.`, tab: 'finance', relatedId: String(body.external_reference) }).catch(() => null);
     }
-    if (payment) await store.update('payments', payment.id, { mpStatus: body.status, needsRefundReview: true }).catch(() => null);
+    if (payment) {
+      await store.update('payments', payment.id, { mpStatus: body.status, needsRefundReview: true }).catch(() => null);
+      // Congela uso até decisão humana: crédito de plano estornado não
+      // pode ser gasto; consulta fica sinalizada em revisão.
+      if (payment.userPlanId) {
+        const up = await store.get('user_plans', payment.userPlanId).catch(() => null);
+        if (up && up.status === 'active') await store.update('user_plans', up.id, { status: 'review', reviewReason: body.status, reviewAt: nowIso() }).catch(() => null);
+      }
+      if (payment.appointmentId) {
+        await store.update('appointments', payment.appointmentId, { paymentReview: body.status, paymentReviewAt: nowIso() }).catch(() => null);
+      }
+    }
     return true;
   }
   if (body.status !== 'approved') return false;
@@ -2321,7 +2419,7 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
     await alertOrphanMpPayment(body.id, body.external_reference, body.transaction_amount, source);
     return false;
   }
-  const typeOk = ['bank_transfer','credit_card','debit_card'].includes(body.payment_type_id || 'bank_transfer');
+  const typeOk = ['bank_transfer','credit_card','debit_card','account_money'].includes(body.payment_type_id || 'bank_transfer');
   const currencyOk = !body.currency_id || body.currency_id === 'BRL';
   const amountOk = Math.abs(Number(body.transaction_amount) - payment.amount) <= (isTestPayment(payment) ? 0.001 : 0.01);
   if (!typeOk || !currencyOk || !amountOk) {

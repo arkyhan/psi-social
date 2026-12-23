@@ -4053,3 +4053,55 @@ footer a,.site-footer a{min-height:44px;display:inline-flex;align-items:center}
 }
 .fin-due-main strong{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 @media(max-width:400px){.finance-tabs button{font-size:.76rem;letter-spacing:-.01em;padding-inline:0}}
+
+/* v66 — QA noite rodada 1 (visitante/cliente/pagamento) */
+/* Rodapé de agendamento do cliente: botões em linha compacta no celular.
+   Causa do bloco gigante: coluna flex + flex-basis 140px virava altura. */
+@media(max-width:760px){
+  .client-area .booking-footer{padding:.65rem;bottom:.35rem}
+  .client-area .booking-actions{flex-direction:row;flex-wrap:wrap;gap:.5rem}
+  .client-area .booking-actions .btn{flex:1 1 150px;width:auto;min-height:48px;height:auto}
+  .client-area .booking-chosen .muted.small:last-of-type{display:none}
+}
+/* Abas do cliente: todas visíveis (grade), sem corte sem indicação */
+@media(max-width:900px){
+  .client-tabs{flex-wrap:wrap;overflow:visible}
+  .client-tab{flex:1 1 30%;min-height:44px;white-space:normal;line-height:1.15;padding:.45rem .3rem}
+}
+@media(max-width:430px){.client-tab{flex-basis:31%;font-size:.86rem}}
+/* Alvos de toque mínimos */
+.link-btn{display:inline-flex;align-items:center;min-height:40px;padding:.2rem .1rem}
+label.check input[type="checkbox"]{width:24px;height:24px;flex:0 0 auto}
+/* Dias sem vaga: desativados e visualmente fechados */
+.guest-day:disabled{opacity:.38;cursor:not-allowed;text-decoration:line-through}
+.guest-day.has-slots{font-weight:800}
+/* Seletor mês/ano do remarcar/cliente: ano nunca espremido */
+.calendar-controls select{min-width:76px}
+.calendar-controls select#calYear,.calendar-controls select[id$="Year"]{flex:0 0 92px}
+/* WhatsApp flutuante acima do rodapé de agendamento do cliente */
+body:has(.client-area .booking-panel:not([hidden])) .whatsapp-float{bottom:calc(9.5rem + env(safe-area-inset-bottom))}
+@media(prefers-color-scheme:dark){
+  /* Serviço selecionado legível: texto escuro sobre verde-menta */
+  .guest-choice.selected,.guest-time.selected,.guest-day.selected{background:#9fd8c3;border-color:#9fd8c3;color:#0d3442}
+  .guest-choice.selected span{color:#17455a}
+  .guest-day:disabled{opacity:.3}
+}
+/* v66b: flutuante não cobre formulário/rodapé de agendamento */
+body:has(.auth-shell) .whatsapp-float,
+body:has(.client-area .booking-panel:not([hidden])) .whatsapp-float,
+body:has(.guest-booking-footer) .whatsapp-float{display:none!important}
+@media(max-width:430px){
+  .calendar-controls .calendar-today{display:none}
+  .calendar-controls select#calYear,.calendar-controls select[id$="Year"]{flex:0 0 88px;min-width:88px}
+}
+@media(max-width:430px){
+  .calendar-controls select{padding-inline:.35rem}
+  .calendar-controls select#calYear,.calendar-controls select[id$="Year"]{flex-basis:96px;min-width:96px}
+}
+#calYear,#rCalYear,#mpCalYear{flex:0 0 96px;min-width:96px}
+.calendar-controls select[id$="Month"]{flex:1 1 0;min-width:0}
+@media(max-width:430px){
+  .calendar-controls{gap:.3rem}
+  .calendar-controls .calendar-nav{width:40px;min-width:40px}
+  #calYear,#rCalYear,#mpCalYear{flex-basis:88px;min-width:88px;padding-inline:.25rem;font-size:.92rem}
+}

@@ -855,7 +855,7 @@ const views = {
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
     <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Minuta operacional para revisão jurídica e validação no CRP regional antes da divulgação comercial ampla.</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
     </div>`;
   },
   booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return views.dashboard(); return guestBooking(); },
@@ -1019,8 +1019,17 @@ function maskPhoneClient(value) {
   return d;
 }
 async function guestBooking() {
+  if (pub.bookingOpen === false) {
+    app.innerHTML = `<section class="guest-booking"><div class="page-head guest-booking-head">
+      <p class="eyebrow">Agendar</p><h1>Agendamentos temporariamente fechados</h1>
+      <p class="lead">A clínica pausou novos agendamentos pelo site neste momento. Fale pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY} para saber quando a agenda reabre.</p>
+      <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>
+      ${whatsappLinkHtml()}</div></section>`;
+    return;
+  }
   const psychologists = pub.psychologists || [];
-  if (!guestBookingState.psychologistId && psychologists[0]) guestBookingState.psychologistId = psychologists[0].id;
+  if (!psychologists.some(x => x.id === guestBookingState.psychologistId)) guestBookingState.psychologistId = psychologists[0]?.id || '';
+  if (guestBookingState.slot && new Date(guestBookingState.slot) <= new Date()) guestBookingState.slot = '';
   const psych = psychologists.find(x => x.id === guestBookingState.psychologistId) || psychologists[0] || pub.psychologist;
   const bookingWindow = pub.bookingWindow || { minDate: new Date().toISOString().slice(0, 10), maxDate: '9999-12-31' };
   if (bookingEntryMode !== 'avulsa') {
@@ -1104,6 +1113,7 @@ async function guestBooking() {
   const showTimesBtn = document.getElementById('guestShowTimes');
   const timesCard = document.getElementById('guestTimesCard');
   let timesOpen = Boolean(guestBookingState.slot);
+  let guestSeq = 0;
   const longDate = (key) => { const [y, m, d] = key.split('-').map(Number); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })); };
   const renderDayBar = () => {
     dayStatus.innerHTML = guestBookingState.date
@@ -1135,8 +1145,10 @@ async function guestBooking() {
     timesCard.hidden = false;
     document.getElementById('guestTimesTitle').textContent = `3. Horários de ${longDate(guestBookingState.date)}`;
     timesEl.innerHTML = '<p class="muted">Carregando horários…</p>';
+    const seq = ++guestSeq; const reqDate = guestBookingState.date;
     try {
-      const out = await api(`/api/availability/day?date=${encodeURIComponent(guestBookingState.date)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
+      const out = await api(`/api/availability/day?date=${encodeURIComponent(reqDate)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
+      if (seq !== guestSeq || reqDate !== guestBookingState.date) return; // resposta fora de ordem não sobrescreve
       const slots = out.slots || [];
       if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) guestBookingState.slot = '';
       const schedule = (out.schedule && out.schedule.length)
@@ -1174,8 +1186,10 @@ async function guestBooking() {
     document.getElementById('guestNextMonth').disabled = guestBookingState.month >= bookingWindow.maxDate.slice(0, 7);
     calendarEl.innerHTML = '<p class="muted">Carregando calendário…</p>';
     let days = {};
+    const seq = ++guestSeq; const reqMonth = guestBookingState.month;
     try {
-      const out = await api(`/api/availability/month?month=${encodeURIComponent(guestBookingState.month)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
+      const out = await api(`/api/availability/month?month=${encodeURIComponent(reqMonth)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
+      if (seq !== guestSeq || reqMonth !== guestBookingState.month) return;
       days = out.days || {};
     } catch (err) {
       calendarEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p>`;
@@ -1188,8 +1202,8 @@ async function guestBooking() {
     for (let day = 1; day <= daysInMonth; day++) {
       const key = `${guestBookingState.month}-${String(day).padStart(2, '0')}`;
       const info = days[key] || { slots: 0, reason: 'full' };
-      const disabled = key < bookingWindow.minDate || key > bookingWindow.maxDate;
-      html += `<button type="button" class="guest-day ${guestBookingState.date === key ? 'selected' : ''} ${info.slots ? 'has-slots' : 'no-slots'}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${guestBookingState.date === key}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${disabled ? ', fora do período' : info.slots ? `, ${info.slots} horário(s) livre(s)` : ', sem horários livres'}">${day}</button>`;
+      const disabled = key < bookingWindow.minDate || key > bookingWindow.maxDate || !info.slots;
+      html += `<button type="button" class="guest-day ${guestBookingState.date === key ? 'selected' : ''} ${info.slots ? 'has-slots' : 'no-slots'}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${guestBookingState.date === key}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${info.slots ? `, ${info.slots} horário(s) livre(s)` : ', sem horários livres'}">${day}</button>`;
     }
     calendarEl.innerHTML = html;
     calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', () => {
@@ -1358,8 +1372,8 @@ function authForm(isRegister) {
   <form id="authForm">
     ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
     <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
-    <label>Senha<input name="password" type="password" required minlength="10" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 8 caracteres. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
-    ${isRegister ? '<label class="small check"><input type="checkbox" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
+    <label>Senha<input name="password" type="password" required minlength="10" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 10 caracteres, com letra e número. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
+    ${isRegister ? '<label class="small check"><input type="checkbox" name="termsAccepted" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
     <p class="error" id="authError" role="alert"></p>
     <button class="btn primary btn-block" id="authSubmit">${isRegister ? 'Criar conta' : 'Entrar'}</button>
     ${isRegister ? '' : '<p><button type="button" class="link-btn" data-nav="forgot">Esqueci minha senha</button></p>'}
@@ -1368,12 +1382,15 @@ function authForm(isRegister) {
   document.getElementById('authForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target).entries());
+    if (isRegister) data.termsAccepted = e.target.elements.termsAccepted?.checked === true;
     const submitBtn = document.getElementById('authSubmit');
     submitBtn.disabled = true; submitBtn.textContent = 'Aguarde…';
     try {
       const out = await api(isRegister ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: JSON.stringify(data) });
       if (out.pendingEmailConfirmation) { document.getElementById('authError').textContent = ''; toast(out.message); app.innerHTML = `<section class="auth-shell"><div class="card auth-card"><p class="eyebrow">PSI Social</p><h1>Confira seu e-mail</h1><p>${esc(out.message)}</p><p class="muted">Verifique também spam/lixo eletrônico.</p></div></section>`; return; }
       me = out.user; renderNav(); toast(`Olá, ${me.name.split(' ')[0]}!`); navigateToView(me.mustChangePassword ? 'profile' : isStaff() ? 'dashboard' : 'clientArea');
+      const pendingPlan = (() => { try { const v = sessionStorage.getItem('psi_pending_plan'); sessionStorage.removeItem('psi_pending_plan'); return v; } catch (_) { return null; } })();
+      if (pendingPlan && !isStaff()) setTimeout(() => buyPlan(pendingPlan), 350);
     } catch (err) {
       document.getElementById('authError').textContent = err.message;
       submitBtn.disabled = false; submitBtn.textContent = isRegister ? 'Criar conta' : 'Entrar';
@@ -1527,7 +1544,9 @@ function showPaymentTransition(summary, initPoint, options = {}) {
   const appt = summary?.appointment; const plan = summary?.plan;
   const when = appt?.slot ? `${fmtDayLong(appt.slot)} às ${fmtTime(appt.slot)}` : '';
   const holdUntil = appt?.holdExpiresAt ? fmtDate(appt.holdExpiresAt) : '';
-  const holdText = holdUntil
+  const holdText = options.preview && appt
+    ? 'O horário ainda <strong>não está reservado</strong>: a trava de 10 minutos começa ao tocar em Continuar pagamento.'
+    : holdUntil
     ? `⏳ Horário travado até <strong>${esc(holdUntil)}</strong>. A consulta é confirmada após o pagamento.`
     : plan
       ? 'Os créditos são liberados após a confirmação do pagamento.'
@@ -1553,10 +1572,10 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         <p><span>Forma de pagamento</span><strong>Pix ou cartão</strong></p>
         ${plan ? '<p><span>Parcelamento</span><strong>Até 10x no cartão<small>possível acréscimo do Mercado Pago/cartão</small></strong></p>' : ''}
         <p class="payment-total"><span>A pagar agora</span><strong>${money(summary?.amount || 0)}</strong></p>
-        ${appt?.remainingDue > 0 ? `<p><span>Saldo restante depois</span><strong>${money(appt.remainingDue)}</strong></p>` : ''}
+        ${appt && Math.max(0, (appt.remainingDue || 0) - (summary?.amount || 0)) > 0 && appt.status !== 'confirmed' ? `<p><span>Saldo restante depois</span><strong>${money(Math.max(0, appt.remainingDue - summary.amount))}</strong></p>` : appt?.status === 'confirmed' && appt.remainingDue > 0 ? '<p><span>Saldo restante depois</span><strong>R$ 0,00</strong></p>' : ''}
       </div>
       ${holdText ? `<p class="payment-hold">${holdText}</p>` : ''}
-      <p class="payment-methods-note"><strong>Mercado Pago seguro</strong> · Pix ou cartão, sem boleto. Até 10x pode ter acréscimo — confira o total final.</p>
+      <p class="payment-methods-note"><strong>Mercado Pago seguro</strong> · Pix ou cartão, sem boleto.${plan ? ' Até 10x pode ter acréscimo — confira o total final.' : ''}</p>
       <p class="error small payment-transition-error" id="payTransitionError" role="alert"></p>
     </div>
     <div class="modal-actions payment-actions">
@@ -1617,7 +1636,17 @@ window.checkPayment = (id) => guarded('check'+id, async () => {
   try { const out = await api(`/api/payments/${id}/check`, { method: 'POST' }); toast(out.confirmed ? 'Pagamento confirmado!' : out.message); views.clientArea(); }
   catch (err) { toast(err.message); }
 });
-function openCancelModal({ id, service = '', slot = '', status = '', clientName = '' } = {}) {
+function openCancelModal({ id, service = '', slot = '', status = '', clientName = '', price = 0, paidAmount = 0, paymentMethod = '', createdAt = '' } = {}) {
+  const hoursUntil = slot ? (new Date(slot) - Date.now()) / 3600e3 : 0;
+  const daysSince = createdAt ? (Date.now() - new Date(createdAt)) / 864e5 : 99;
+  let preview = '';
+  if (status === 'held') preview = 'Nenhum pagamento confirmado: nada é cobrado e o horário é liberado.';
+  else if (paymentMethod === 'credit') preview = hoursUntil >= 24 ? 'O crédito volta para o seu plano.' : 'Com menos de 24h, o crédito é consumido.';
+  else if (paidAmount > 0 && daysSince <= 7 && hoursUntil > 0) preview = `Reembolso integral previsto: ${money(paidAmount)} (até 7 dias da contratação, antes da sessão).`;
+  else if (paidAmount > 0 && hoursUntil > 72) preview = `Reembolso previsto: ${money(Math.max(0, paidAmount - Math.round(price * 0.20)))} (retenção de 20% do valor total).`;
+  else if (paidAmount > 0 && hoursUntil >= 24) preview = `Reembolso previsto: ${money(Math.max(0, paidAmount - Math.round(price * 0.30)))} (retenção de 30% do valor total).`;
+  else if (paidAmount > 0) preview = 'Com menos de 24h, não há reembolso do valor já pago.';
+  if (clientName) preview = 'Cancelamento pela clínica: reembolso integral/crédito devolvido ao paciente.';
   document.getElementById('cancelModal')?.remove();
   const isHeld = status === 'held';
   const when = slot ? `${fmtDayLong(slot)} às ${fmtTime(slot)}` : '';
@@ -1635,6 +1664,7 @@ function openCancelModal({ id, service = '', slot = '', status = '', clientName 
         <p class="muted">${isHeld
           ? 'O horário será liberado na hora e o pagamento pendente desta reserva será cancelado.'
           : 'A política de cancelamento dos Termos será aplicada e o horário será liberado.'}</p>
+        ${preview ? `<p><strong>${esc(preview)}</strong></p>` : ''}
       </div>
       <p class="error small" id="cancelModalError" role="alert"></p>
       <div class="modal-actions">
@@ -1684,6 +1714,8 @@ document.addEventListener('click', (e) => {
     slot: btn.dataset.slot || '',
     status: btn.dataset.status || '',
     clientName: btn.dataset.clientName || '',
+    price: Number(btn.dataset.price || 0), paidAmount: Number(btn.dataset.paid || 0),
+    paymentMethod: btn.dataset.method || '', createdAt: btn.dataset.created || '',
   });
 });
 /* ---------- Remarcação (cliente e admin/recepção) ----------
@@ -1781,7 +1813,10 @@ function openRescheduleModal({ id, service = '', slot = '', status = '', clientN
   mountModal(overlay);
   const $ = (elId) => overlay.querySelector('#' + elId);
   const previouslyFocused = document.activeElement;
-  let selectedDay = todayKey < bookingWindow.minDate ? bookingWindow.minDate : todayKey;
+  // Abre no mês da consulta atual (não em hoje), dentro da janela.
+  const slotDay = slot ? dayKey(slot) : '';
+  let selectedDay = slotDay && slotDay >= bookingWindow.minDate && slotDay <= bookingWindow.maxDate
+    ? slotDay : (todayKey < bookingWindow.minDate ? bookingWindow.minDate : todayKey);
   let calYear = parseKey(selectedDay).y;
   let calMonth = parseKey(selectedDay).m;
   let monthAvailability = {};
@@ -2070,12 +2105,13 @@ async function clientDashboard() {
             ${nextAppt.sessionLink
               ? `<a class="btn primary btn-lg" href="${esc(nextAppt.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>`
               : '<p class="muted small">O link da sessão chega entre 24h e 2h antes, aqui e por e-mail.</p>'}
-            ${nextAppt.remainingDue ? `<p class="small">Restam <strong>${money(nextAppt.remainingDue)}</strong> antes da consulta.</p><button class="btn primary" onclick="payBalance('${nextAppt.id}')">Pagar saldo restante</button>` : ''}
+            ${nextAppt.status === 'held' ? '<p class="small">Reserva aguardando o pagamento da entrada — conclua em Pagamentos pendentes acima para confirmar.</p>'
+              : nextAppt.remainingDue ? `<p class="small">Restam <strong>${money(nextAppt.remainingDue)}</strong> antes da consulta.</p><button class="btn primary" onclick="payBalance('${nextAppt.id}')">Pagar saldo restante</button>` : ''}
           </div>
         </div>
         <div class="row-actions ux-next-actions">
           ${rescheduleBtnHtml(nextAppt)}
-          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}">Cancelar consulta</button>
+          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}" data-price="${nextAppt.price||0}" data-paid="${nextAppt.paidAmount||0}" data-method="${esc(nextAppt.paymentMethod||'')}" data-created="${esc(nextAppt.createdAt||'')}">Cancelar consulta</button>
         </div>
         <p class="muted small">${canRescheduleAppt(nextAppt)
           ? 'Precisa mudar? Remarque online até 24 horas antes, sem perder o pagamento ou crédito.'
@@ -2166,7 +2202,7 @@ async function clientDashboard() {
         </div>
         <div class="booking-actions">
           <button class="btn primary btn-lg" id="bookPay" disabled>Agendar avulsa e pagar</button>
-          ${credits ? `<button class="btn" id="bookCredit" disabled>Usar 1 crédito (${credits} disponível${credits === 1 ? '' : 'is'})</button>` : '<button class="btn" type="button" onclick="setClientBookingMode(\'planos\')">Ver planos de créditos</button>'}
+          ${credits ? `<button class="btn" id="bookCredit" disabled>Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})</button>` : '<button class="btn" type="button" onclick="setClientBookingMode(\'planos\')">Ver planos de créditos</button>'}
           ${whatsappLinkHtml('btn whatsapp-btn', 'Ajuda no WhatsApp')}
         </div>
       </div>
@@ -2182,7 +2218,7 @@ async function clientDashboard() {
         <div class="list-row">
           <div><strong>${esc(a.service)}</strong> ${badge(statusLabel(a.status), a.status)}
           <span class="muted small">${fmtDayLong(a.slot)} · ${fmtTime(a.slot)}${a.remainingDue ? ` · restam ${money(a.remainingDue)}` : ''}${['confirmed','held'].includes(a.status) && new Date(a.slot) > new Date() && !canRescheduleAppt(a) ? ' · remarcação online encerrada (menos de 24h)' : ''}</span></div>
-          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}">Cancelar</button></div>` : ''}
+          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}" data-price="${a.price||0}" data-paid="${a.paidAmount||0}" data-method="${esc(a.paymentMethod||'')}" data-created="${esc(a.createdAt||'')}">Cancelar</button></div>` : ''}
         </div>`).join('')}</div>`
       : '<div class="empty-state"><strong>Nenhuma consulta ainda</strong><p class="muted">Quando você agendar, a consulta aparece aqui.</p></div>'}
     </section>
@@ -2195,7 +2231,7 @@ async function clientDashboard() {
       <p class="eyebrow">Meus créditos</p>
       <p class="stat">${credits}</p>
       ${data.userPlans.length
-        ? data.userPlans.map(p => `<p class="small muted">${esc(p.planName)} · ${p.status === 'active' ? `${p.creditsRemaining}/${p.creditsTotal} créditos · até ${fmtDateOnly(p.expiresAt)}` : 'aguardando confirmação do pagamento'}</p>`).join('')
+        ? data.userPlans.map(p => `<p class="small muted">${esc(p.planName)} · ${p.status === 'active' ? `${p.creditsRemaining}/${p.creditsTotal} créditos · até ${fmtDateOnly(p.expiresAt)}` : p.status === 'review' ? 'em revisão pela clínica (estorno/contestação) — fale com a clínica' : p.status === 'expired' ? 'validade encerrada' : p.status === 'cancelled' ? 'cancelado' : 'aguardando confirmação do pagamento'}</p>`).join('')
         : '<p class="muted small">Nenhum plano ainda. Você pode agendar avulso ou contratar créditos abaixo.</p>'}
     </section>
     <section class="card ux-list-card"><h2>Pagamentos</h2>
@@ -2512,7 +2548,12 @@ async function clientDashboard() {
     }
   };
   $('bookPay').onclick = () => book(false);
-  const bookCreditBtn2 = $('bookCredit'); if (bookCreditBtn2) bookCreditBtn2.onclick = () => book(true);
+  const bookCreditBtn2 = $('bookCredit');
+  if (bookCreditBtn2) bookCreditBtn2.onclick = async () => {
+    if (!selectedSlot) return toast('Escolha dia e horário.');
+    const ok = await confirmModal(`Usar 1 crédito para confirmar ${selectedService} em ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}?`, { confirmLabel: 'Usar 1 crédito' });
+    if (ok) book(true);
+  };
   window.setClientBookingMode(bookingEntryMode);
   if (bookingEntryRequested) {
     bookingEntryRequested = false;
@@ -2536,7 +2577,8 @@ window.buyPlan = (planId) => {
     onClose: () => {},
     onContinue: async () => {
       if (!me) {
-        toast('Crie sua conta ou entre para contratar o plano. Nenhum pedido foi criado.');
+        try { sessionStorage.setItem('psi_pending_plan', planId); } catch (_) {}
+        toast('Crie sua conta ou entre para contratar o plano. Nenhum pedido foi criado. Voltaremos ao plano escolhido.');
         document.getElementById('paymentTransition')?.remove();
         document.body.classList.remove('modal-open');
         navigateToView('register');
@@ -6212,13 +6254,14 @@ window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing'
     history.replaceState(null, '', location.pathname + location.hash);
     if (pid && rt) {
       api('/api/public/payment-return', { method: 'POST', body: JSON.stringify({ paymentId: pid, token: rt }) })
-        .then(out => toast(out.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'))
+        .then(out => { toast(out.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'); if (me && isPureClientUi()) views.clientArea(); })
         .catch(err => toast(err.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'));
     } else {
       toast(q === 'sucesso' ? 'Pagamento retornou como aprovado. Confira seu e-mail; não pague duas vezes.' : 'Retorno do pagamento recebido. Não pague novamente sem conferir seu e-mail ou falar com a clínica.');
     }
   }
   const activationToken = new URLSearchParams(location.search).get('ativar');
+  if (activationToken) history.replaceState(null, '', location.pathname + location.hash); // token fora da URL/histórico
   const initialView = viewFromHash();
   const panel = panelRouteFromHash();
   if (activationToken) activateForm(activationToken);
