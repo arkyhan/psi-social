@@ -3,6 +3,8 @@ const express = require('express');
 const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
@@ -296,6 +298,40 @@ app.use((req, res, next) => {
   }
   next();
 });
+// Gzip dos assets de texto (app.js+styles.css ~720 KB → ~170 KB no celular).
+// Sem dependência nova: zlib nativo, buffer em memória por arquivo/mtime.
+// Só GET/HEAD com Accept-Encoding: gzip; qualquer erro cai no static normal.
+const GZIP_ASSETS = {
+  '/': ['index.html', 'text/html; charset=utf-8'],
+  '/index.html': ['index.html', 'text/html; charset=utf-8'],
+  '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
+  '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+};
+const gzipCache = new Map();
+app.use((req, res, next) => {
+  const asset = GZIP_ASSETS[req.path];
+  if (!asset || !['GET', 'HEAD'].includes(req.method)) return next();
+  if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) return next();
+  try {
+    const filePath = path.join(__dirname, 'public', asset[0]);
+    const stat = fs.statSync(filePath);
+    const key = `${asset[0]}:${stat.size}:${stat.mtimeMs}`;
+    let entry = gzipCache.get(key);
+    if (!entry) {
+      entry = { body: zlib.gzipSync(fs.readFileSync(filePath), { level: 9 }), etag: `W/"${stat.size}-${Math.floor(stat.mtimeMs)}-gzip"` };
+      for (const k of gzipCache.keys()) if (k.startsWith(`${asset[0]}:`)) gzipCache.delete(k);
+      gzipCache.set(key, entry);
+    }
+    res.setHeader('Content-Type', asset[1]);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('ETag', entry.etag);
+    if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    if (String(req.headers['if-none-match'] || '') === entry.etag) return res.status(304).end();
+    res.setHeader('Content-Length', entry.body.length);
+    return res.status(200).end(req.method === 'HEAD' ? undefined : entry.body);
+  } catch (_) { return next(); }
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
   etag: true,
@@ -304,6 +340,12 @@ app.use(express.static(path.join(__dirname, 'public'), {
       res.setHeader('Cache-Control', 'no-cache, must-revalidate');
     } else if (/(?:app\.js|styles\.css)$/.test(filePath) && !res.getHeader('Cache-Control')) {
       res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    } else if (/\.(?:jpg|jpeg|png|webp|svg|ico)$/i.test(filePath)) {
+      // Fotos/ícones não são versionados: 7 dias equilibra velocidade no
+      // celular e troca de foto (nome novo ou espera máxima de 7 dias).
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+    } else if (/robots\.txt$/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
     }
   },
 }));
