@@ -31,7 +31,7 @@ const MP_WEBHOOK_LEGACY_PATH = '/api/webhooks/mercadopago';
 // Preferências anteriores levavam payer (nome/e-mail) e podiam travar o
 // botão do Checkout Pro quando divergiam da conta MP logada/recebedora.
 // Só reutilizar links gerados nesta versão, sem payer.
-const MP_CHECKOUT_PREFERENCE_VERSION = '20261222-no-payer-v1';
+const MP_CHECKOUT_PREFERENCE_VERSION = '20261222-no-payer-v2';
 const hasCurrentMpCheckout = (payment) => Boolean(payment && payment.initPoint && payment.checkoutPreferenceVersion === MP_CHECKOUT_PREFERENCE_VERSION);
 const paymentWithCurrentCheckout = (payment) => hasCurrentMpCheckout(payment) ? payment : { ...payment, initPoint: null, preferenceId: null, checkoutCreatedAt: null };
 // Contas a Receber só nasce quando o cliente realmente vai ao checkout
@@ -2068,7 +2068,7 @@ async function createMpCheckoutForPayment(actor, payment) {
     }
   }
   if (!MP_TOKEN) {
-    return { ok: false, status: 503, error: 'Pagamento online ainda não configurado (MERCADO_PAGO_ACCESS_TOKEN). Fale com a clínica.', diagnosticCode: 'MP_0_NOT_CONFIGURED' };
+    return { ok: false, status: 503, error: 'O pagamento online está temporariamente indisponível. Fale com a clínica pelo WhatsApp.', diagnosticCode: 'MP_0_NOT_CONFIGURED' };
   }
   const amount = roundMoney(payment.amount);
   if (isTestPayment(payment) && amount !== TEST_PRODUCT.amount) {
@@ -2077,7 +2077,7 @@ async function createMpCheckoutForPayment(actor, payment) {
   if (!Number.isFinite(amount) || amount <= 0) {
     const info = mpErrorInfo(0, { error: 'invalid_amount', message: 'Valor do pagamento inválido.' });
     await logMpError(actor, 'mercado_pago_checkout_error', payment.id, info);
-    return { ok: false, status: 422, error: `Não foi possível gerar o link de pagamento agora. Código: ${info.diagnosticCode}.`, diagnosticCode: info.diagnosticCode };
+    return { ok: false, status: 422, error: 'Não foi possível gerar o link de pagamento agora. Tente novamente em instantes ou fale com a clínica pelo WhatsApp.', diagnosticCode: info.diagnosticCode };
   }
   // Revalida valor contra plano/saldo atual antes de gerar cobrança.
   if (payment.userPlanId) {
@@ -2113,7 +2113,7 @@ async function createMpCheckoutForPayment(actor, payment) {
     payment_methods: {
       // Sem boleto/lotérica (ticket). Pix (bank_transfer) e cartões de
       // crédito/débito continuam disponíveis no Checkout Pro.
-      excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }, { id: 'account_money' }, { id: 'digital_currency' }, { id: 'digital_wallet' }, { id: 'prepaid_card' }],
+      excluded_payment_types: [{ id: 'ticket' }], // account_money NÃO pode ser excluído: MP retorna 400 bad_request
       excluded_payment_methods: [{ id: 'bolbradesco' }, { id: 'pec' }],
       installments: isTestPayment(payment) ? 1 : 10,
       default_installments: 1,
@@ -2156,9 +2156,7 @@ async function createMpCheckoutForPayment(actor, payment) {
     }).catch(() => null);
     return {
       ok: false, status: 502,
-      error: `Não foi possível gerar o link de pagamento agora. Código: ${info.diagnosticCode}. Não pague por outro meio sem falar com a clínica.`,
-      diagnosticCode: info.diagnosticCode,
-      mercadoPago: { status: info.status, error: info.error, message: info.message, cause: info.cause },
+      error: 'Não foi possível gerar o link de pagamento agora. Tente novamente em instantes. Não pague por outro meio sem falar com a clínica.',
     };
   }
   const updatedPayment = await store.update('payments', payment.id, {
@@ -2261,9 +2259,7 @@ app.post('/api/payments/:id/check', requireAuth(['cliente', 'administrador_geral
     const info = mpErrorInfo(status, body, 'Não foi possível consultar o pagamento no Mercado Pago.');
     await logMpError(req.user, 'mercado_pago_check_error', payment.id, info);
     return res.status(502).json({
-      error: `Não foi possível verificar o pagamento agora. Código: ${info.diagnosticCode}. Não pague duas vezes.`,
-      diagnosticCode: info.diagnosticCode,
-      mercadoPago: { status: info.status, error: info.error, message: info.message, cause: info.cause },
+      error: 'Não foi possível verificar o pagamento agora. Aguarde alguns minutos e tente de novo; não pague duas vezes.',
     });
   }
   const found = (body.results || []).find(p => p.status === 'approved'
@@ -6432,7 +6428,7 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
     ], 'admin_refund_failed', `${appt.id}:${entry.id}`);
     return res.status(502).json({
       ok: false, partial: false,
-      error: `Mercado Pago não executou o reembolso agora. Código: ${failure.diagnosticCode}. Nenhum valor foi marcado como devolvido.`,
+      error: 'O reembolso não foi executado agora. Nenhum valor foi marcado como devolvido; tente novamente mais tarde.',
       code: failure.diagnosticCode, refund: refundSummary(updated, await store.all('payments'), users), historyEntry: entry,
     });
   }
