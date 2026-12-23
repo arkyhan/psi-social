@@ -3169,13 +3169,14 @@ label{min-width:0;overflow-wrap:anywhere}
 .guest-choice.selected,.guest-time.selected,.guest-day.selected{border-color:var(--teal);background:var(--teal);color:#fff}
 .guest-choice.selected span{color:rgba(255,255,255,.88)}
 .guest-calendar-head{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;gap:.6rem}
-.guest-calendar-head strong{text-align:center;text-transform:capitalize;overflow-wrap:anywhere}
+.guest-calendar-head strong{text-align:center;overflow-wrap:anywhere}
+.guest-calendar .calendar-note{grid-column:1/-1;margin:.2rem 0}
 .guest-month-btn{width:48px;height:48px;padding:0;font-size:1.4rem}
 .guest-calendar-week,.guest-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.35rem}
 .guest-calendar-week span{text-align:center;font-size:.78rem;font-weight:800;color:var(--muted);text-transform:uppercase}
 .guest-day{min-width:0;min-height:48px;padding:.35rem;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:750;cursor:pointer}
 .guest-day.blank{border:0;background:transparent}
-.guest-day:disabled{opacity:.35;cursor:not-allowed}
+.guest-day:disabled{opacity:.55;cursor:not-allowed;text-decoration:line-through}
 .guest-times{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
 .guest-time{min-height:52px;padding:.6rem;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:800;cursor:pointer}
 .guest-booking-footer{position:fixed;left:50%;transform:translateX(-50%);bottom:0;z-index:60;width:min(880px,100%);display:flex;align-items:center;gap:.8rem;padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -10px 30px rgba(13,52,66,.12)}

@@ -1162,10 +1162,11 @@ async function guestBooking() {
   let guestSeq = 0;
   const longDate = (key) => { const [y, m, d] = key.split('-').map(Number); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })); };
   const renderDayBar = () => {
+    const inMonth = guestBookingState.date && guestBookingState.date.slice(0, 7) === guestBookingState.month;
     dayStatus.innerHTML = guestBookingState.date
-      ? `Dia escolhido: <strong>${esc(longDate(guestBookingState.date))}</strong>`
+      ? `Dia escolhido: <strong>${esc(longDate(guestBookingState.date))}</strong>${inMonth ? '' : ' (em outro mês — volte as setas ou escolha um dia deste mês)'}`
       : 'Escolha um dia no calendário.';
-    showTimesBtn.disabled = !guestBookingState.date;
+    showTimesBtn.disabled = !guestBookingState.date || !inMonth;
     showTimesBtn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
   };
   const monthName = (monthKey) => {
@@ -1210,7 +1211,7 @@ async function guestBooking() {
       timesEl.innerHTML = `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
         <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
         <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
-        ${freeCount ? '' : `<p class="muted">Nenhum horário livre neste dia.${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
+        ${freeCount ? '' : `<p class="muted">${out.reason === 'closed' || out.reason === 'holiday' ? 'A clínica está fechada neste dia.' : out.reason === 'weekend' ? 'Sem atendimento em fim de semana.' : 'Nenhum horário livre neste dia.'}${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
       timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
         guestBookingState.slot = btn.dataset.guestSlot;
         saveGuestBookingChoices();
@@ -1227,10 +1228,10 @@ async function guestBooking() {
     renderSummary();
   }
   async function renderCalendar() {
-    monthLabel.textContent = monthName(guestBookingState.month);
+    monthLabel.textContent = capFirst(monthName(guestBookingState.month));
     document.getElementById('guestPrevMonth').disabled = guestBookingState.month <= bookingWindow.minDate.slice(0, 7);
     document.getElementById('guestNextMonth').disabled = guestBookingState.month >= bookingWindow.maxDate.slice(0, 7);
-    calendarEl.innerHTML = '<p class="muted">Carregando calendário…</p>';
+    calendarEl.innerHTML = '<p class="muted calendar-note">Carregando calendário…</p>';
     let days = {};
     const seq = ++guestSeq; const reqMonth = guestBookingState.month;
     try {
@@ -1238,19 +1239,24 @@ async function guestBooking() {
       if (seq !== guestSeq || reqMonth !== guestBookingState.month) return;
       days = out.days || {};
     } catch (err) {
-      calendarEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p>`;
+      calendarEl.innerHTML = `<p class="error calendar-note" role="alert">${esc(err.message)}</p><button type="button" class="btn calendar-note" id="guestRetryCalendar">Tentar novamente</button>`;
+      document.getElementById('guestRetryCalendar')?.addEventListener('click', renderCalendar);
       return;
     }
     const [year, month] = guestBookingState.month.split('-').map(Number);
     const firstWeekday = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
     const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const reasonLabel = { closed: 'clínica fechada neste dia', holiday: 'feriado, clínica fechada', weekend: 'fim de semana, sem atendimento', full: 'sem horários livres', past: 'dia passado', beyond_horizon: 'fora do período de agendamento' };
+    const monthHasSlots = Object.values(days).some(d => d && d.slots);
     let html = '<span class="guest-day blank" aria-hidden="true"></span>'.repeat(firstWeekday);
     for (let day = 1; day <= daysInMonth; day++) {
       const key = `${guestBookingState.month}-${String(day).padStart(2, '0')}`;
       const info = days[key] || { slots: 0, reason: 'full' };
       const disabled = key < bookingWindow.minDate || key > bookingWindow.maxDate || !info.slots;
-      html += `<button type="button" class="guest-day ${guestBookingState.date === key ? 'selected' : ''} ${info.slots ? 'has-slots' : 'no-slots'}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${guestBookingState.date === key}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${info.slots ? `, ${info.slots} horário(s) livre(s)` : ', sem horários livres'}">${day}</button>`;
+      const selected = guestBookingState.date === key && !disabled;
+      html += `<button type="button" class="guest-day ${selected ? 'selected' : ''} ${info.slots ? 'has-slots' : 'no-slots'}" data-guest-date="${key}" ${disabled ? 'disabled' : ''} aria-pressed="${selected}" aria-label="${day} de ${esc(monthName(guestBookingState.month))}${info.slots ? `, ${info.slots} horário(s) livre(s)` : `, ${reasonLabel[info.reason] || 'sem horários livres'}`}">${day}</button>`;
     }
+    if (!monthHasSlots) html += `<p class="muted calendar-note" role="status">Nenhum horário livre em ${esc(monthName(guestBookingState.month))}. Use as setas para ver outro mês.</p>`;
     calendarEl.innerHTML = html;
     calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', () => {
       guestBookingState.date = btn.dataset.guestDate;
@@ -1265,6 +1271,7 @@ async function guestBooking() {
       renderDayBar();
       renderSummary();
     }));
+    renderDayBar();
   }
   document.querySelectorAll('[data-guest-service]').forEach(btn => btn.addEventListener('click', () => {
     guestBookingState.service = btn.dataset.guestService;
@@ -3271,6 +3278,7 @@ async function fetchManualPatients() {
   if (manualState.q.trim()) params.set('q', manualState.q.trim());
   const out = await api('/api/manual-patients?' + params);
   manualState.patients = normalizeManualPatients(out);
+  if (Array.isArray(out.psychologists)) manualState.psychologists = out.psychologists;
   manualState.pagination = out.pagination || { total: manualState.patients.length, page: 1, limit: 20, totalPages: 1 };
   manualState.permissions = out.permissions || null;
   // Compatibilidade: servidor antigo sem consultas embutidas -> detalhe só da página.
@@ -3737,7 +3745,7 @@ function openManualScheduleModal(patient) {
   const isHolidayKey = (key) => { const { m, d } = parseKey(key); return (m === 12 && d === 25) || (m === 1 && d === 1); };
   const weekdayOf = (key) => { const { y, m, d } = parseKey(key); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
   const longDateOfKey = (key) => { const { y, m, d } = parseKey(key); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })); };
-  const psychs = (pub && pub.psychologists) || [];
+  const psychs = (manualState.psychologists && manualState.psychologists.length) ? manualState.psychologists : ((pub && pub.psychologists) || []);
   const prices = (pub && pub.prices) || { first: 100, follow: 160 };
   let psychologistId = (me && hasRoleUi('psicologo') && psychs.some(p => p.id === me.id)) ? me.id : (psychs[0]?.id || '');
   let selectedDay = todayKey < bookingWindow.minDate ? bookingWindow.minDate : todayKey;

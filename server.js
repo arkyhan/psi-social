@@ -510,7 +510,7 @@ function normalizeCrp(v) {
   return `CRP ${raw}`;
 }
 function sanitizeAvailability(input) {
-  const days = Array.isArray(input?.days) ? [...new Set(input.days.map(Number).filter(d => d >= 1 && d <= 5))] : [1,2,3,4,5];
+  const days = Array.isArray(input?.days) ? [...new Set(input.days.map(Number).filter(d => Number.isInteger(d) && d >= 1 && d <= 5))] : [1,2,3,4,5];
   const hours = Array.isArray(input?.hours) ? [...new Set(input.hours.map(Number).filter(h => HOURS.includes(h)))] : [...HOURS];
   return { days: days.sort(), hours: hours.sort((a,b)=>a-b) };
 }
@@ -818,16 +818,22 @@ function addDaysToKey(key, days) {
 }
 /* Contexto de disponibilidade de uma psicóloga: reservas vigentes uma única
    vez, para responder dia/mês/próximo dia sem reler o banco a cada data. */
-async function availabilityContext(psychologistId = null, excludeAppointmentId = null) {
+async function availabilityContext(psychologistId = null, excludeAppointmentId = null, { includePaused = false } = {}) {
   const [appointments, psychologists] = await Promise.all([store.all('appointments'), psychologistProfiles()]);
-  const psych = psychologistId ? psychologists.find(u => u.id === psychologistId) : psychologists[0] || null;
+  let psych = psychologistId ? psychologists.find(u => u.id === psychologistId) : psychologists[0] || null;
+  if (!psych && psychologistId && includePaused) {
+    // bookable=false pausa só a captação pública nova: quem já é paciente
+    // remarca e a equipe agenda manual na agenda dela normalmente.
+    const found = await store.get('users', psychologistId).catch(() => null);
+    if (found && hasRole(found, 'psicologo') && (found.status || 'active') === 'active' && normalizeCrp(found.crp)) psych = found;
+  }
   const now = new Date();
   // Intervalos ocupados (sessão de 50 min): consulta manual em horário
   // quebrado (ex.: 8h30) também bloqueia os horários públicos sobrepostos.
   const busy = appointments
     .filter(a => a.id !== excludeAppointmentId)
     .filter(a => a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > now))
-    .filter(a => !psych || !a.psychologistId || a.psychologistId === psych.id)
+    .filter(a => psych && a.psychologistId === psych.id)
     .map(a => {
       const start = new Date(a.slot).getTime();
       return { start, end: start + 50 * 60e3 };
@@ -880,8 +886,8 @@ async function availableSlots(days = 14, psychologistId = null) {
 /* Validação autoritativa de um horário escolhido (agendar/remarcar),
    inclusive datas longínquas dentro da janela de ~12 meses. */
 async function isSlotAvailable(slotDate, psychologistId, excludeAppointmentId = null) {
-  if (!(slotDate instanceof Date) || isNaN(slotDate)) return false;
-  const ctx = await availabilityContext(psychologistId, excludeAppointmentId);
+  if (!(slotDate instanceof Date) || isNaN(slotDate) || !psychologistId) return false;
+  const ctx = await availabilityContext(psychologistId, excludeAppointmentId, { includePaused: true });
   if (!ctx.psych) return false;
   return dayAvailability(ctx, clinicDayKey(slotDate)).slots.includes(slotDate.toISOString());
 }
@@ -1765,7 +1771,8 @@ app.get('/api/availability/day', rateLimit({ windowMs: 60e3, max: 120, keyFn: ip
   await expireHolds();
   const parsed = parseDateKey(req.query.date);
   if (!parsed) return res.status(400).json({ error: 'Informe uma data válida (AAAA-MM-DD).' });
-  const ctx = await availabilityContext(req.query.psychologistId || null);
+  const viewer = await currentUser(req).catch(() => null);
+  const ctx = await availabilityContext(req.query.psychologistId || null, null, { includePaused: Boolean(viewer && hasAnyRole(viewer, ['administrador_geral','administrativo','recepcao','psicologo'])) });
   if (!ctx.psych) return res.status(400).json({ error: 'Escolha uma psicóloga/o disponível.' });
   const day = dayAvailability(ctx, parsed.key);
   res.json({
@@ -1781,7 +1788,8 @@ app.get('/api/availability/month', rateLimit({ windowMs: 60e3, max: 120, keyFn: 
   await expireHolds();
   const m = /^(\d{4})-(\d{2})$/.exec(String(req.query.month || ''));
   if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return res.status(400).json({ error: 'Informe um mês válido (AAAA-MM).' });
-  const ctx = await availabilityContext(req.query.psychologistId || null);
+  const viewer = await currentUser(req).catch(() => null);
+  const ctx = await availabilityContext(req.query.psychologistId || null, null, { includePaused: Boolean(viewer && hasAnyRole(viewer, ['administrador_geral','administrativo','recepcao','psicologo'])) });
   if (!ctx.psych) return res.status(400).json({ error: 'Escolha uma psicóloga/o disponível.' });
   const year = Number(m[1]); const month = Number(m[2]);
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -2146,7 +2154,8 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   const slotDate = new Date((req.body || {}).slot);
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um novo horário futuro.' });
   if (slotDate.toISOString() === new Date(appt.slot).toISOString()) return res.status(400).json({ error: 'Escolha um horário diferente do atual.' });
-  if (!(await isSlotAvailable(slotDate, appt.psychologistId || null, appt.id))) return res.status(409).json({ error: 'Este horário não está disponível. Escolha outro dia ou horário no calendário.' });
+  if (!appt.psychologistId) return res.status(409).json({ error: 'Esta consulta está sem profissional atribuída. Fale com a clínica para reatribuir antes de remarcar.', code: 'NEEDS_REASSIGNMENT' });
+  if (!(await isSlotAvailable(slotDate, appt.psychologistId, appt.id))) return res.status(409).json({ error: 'Este horário não está disponível. Escolha outro dia ou horário no calendário.' });
   const ownOverlap = (await store.all('appointments')).some(a => a.id !== appt.id && a.clientId === appt.clientId
     && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
     && Math.abs(new Date(a.slot).getTime() - slotDate.getTime()) < 50*60e3);
@@ -3742,7 +3751,13 @@ function parseManualSlot(body) {
 async function findManualPsychologist(id) {
   if (!id) return null;
   const user = await store.get('users', id);
-  return user && hasRole(user, 'psicologo') && (user.status || 'active') === 'active' ? user : null;
+  return user && hasRole(user, 'psicologo') && (user.status || 'active') === 'active' && normalizeCrp(user.crp) ? user : null;
+}
+function clinicClosedSlotError(slotDate) {
+  if (isClinicClosedSlot(slotDate)) return { error: 'A clínica está fechada neste dia (véspera de feriado). Escolha outra data.', code: 'CLINIC_CLOSED_DATE' };
+  const parts = clinicDateParts(slotDate);
+  if (isHoliday(parts.month, parts.day)) return { error: 'A clínica está fechada neste feriado. Escolha outra data.', code: 'CLINIC_HOLIDAY' };
+  return null;
 }
 async function findManualAppointmentConflict({ psychologistId, patientId, slotDate, excludeId = null }) {
   await expireHolds();
@@ -3952,6 +3967,9 @@ app.get('/api/manual-patients', requireAuth(['administrador_geral', 'administrat
     })),
     pagination: pageResult.pagination,
     total: pageResult.pagination.total,
+    // Equipe agenda manual mesmo com captação pública pausada (bookable=false).
+    psychologists: users.filter(u => hasRole(u, 'psicologo') && (u.status || 'active') === 'active' && normalizeCrp(u.crp))
+      .map(u => ({ id: u.id, name: u.name, crp: u.crp, specialties: sanitizeSpecialties(u.specialties), bookable: u.bookable !== false })),
     permissions: {
       canCreate: hasAnyRole(req.user, ['administrador_geral', 'recepcao', 'psicologo']),
       canEdit: hasAnyRole(req.user, ['administrador_geral', 'recepcao', 'psicologo']),
@@ -4259,6 +4277,7 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
     if (body.psychologistId && body.psychologistId !== req.user.id) {
       return res.status(403).json({ error: 'Psicóloga só agenda na própria agenda.' });
     }
+    if (!normalizeCrp(req.user.crp)) return res.status(400).json({ error: 'Seu perfil de psicóloga/o está sem CRP válido. Peça ao administrador para corrigir antes de agendar.' });
     psychologist = req.user;
   } else {
     const psychId = body.psychologistId || patient.assignedPsychologistId || null;
@@ -4272,9 +4291,8 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
   }
   const slotDate = parseManualSlot(body);
   if (!slotDate) return res.status(400).json({ error: 'Informe data/horário válidos (slot ISO ou date AAAA-MM-DD + time HH:MM).' });
-  if (isClinicClosedSlot(slotDate)) {
-    return res.status(409).json({ error: 'A clínica está fechada neste dia (véspera de feriado). Escolha outra data.', code: 'CLINIC_CLOSED_DATE' });
-  }
+  const closedErr = clinicClosedSlotError(slotDate);
+  if (closedErr) return res.status(409).json(closedErr);
   const paymentStatus = normalizeManualPaymentStatus(
     body.paymentStatus ?? (body.alreadyPaid === true || body.isPaid === true || body.paid === true ? 'paid'
       : body.alreadyPaid === false || body.isPaid === false || body.paid === false ? 'pending' : undefined),
@@ -4514,9 +4532,8 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
     return res.status(400).json({ error: 'Informe data/horário válidos.' });
   }
   if (slotDate && slotDate.toISOString() !== appt.slot) {
-    if (isClinicClosedSlot(slotDate)) {
-      return res.status(409).json({ error: 'A clínica está fechada neste dia (véspera de feriado). Escolha outra data.', code: 'CLINIC_CLOSED_DATE' });
-    }
+    const closedErr = clinicClosedSlotError(slotDate);
+    if (closedErr) return res.status(409).json(closedErr);
     patch.slot = slotDate.toISOString(); changed.push('slot');
   }
   if (changed.includes('slot') || changed.includes('psicologo')) {
@@ -5080,6 +5097,7 @@ function validateStaffPayload(body, existing = null) {
     const crp = normalizeCrp(body.crp ?? existing?.crp);
     if (!crp) return { error: 'Perfil psicóloga/o exige CRP válido no formato 04/87168, atendimentos e disponibilidade.' };
     if (Array.isArray(body.specialties) && !body.specialties.some(x => SERVICES.includes(cleanText(x, 60)))) return { error: 'Perfil psicóloga/o exige pelo menos um atendimento.' };
+    if (body.availability && ((body.availability.days !== undefined && !Array.isArray(body.availability.days)) || (body.availability.hours !== undefined && !Array.isArray(body.availability.hours)))) return { error: 'Disponibilidade inválida: dias e horários devem ser listas.' };
     if (body.availability && Array.isArray(body.availability.days) && !body.availability.days.length) return { error: 'Perfil psicóloga/o exige disponibilidade em pelo menos um dia útil.' };
     if (body.availability && Array.isArray(body.availability.hours) && !body.availability.hours.length) return { error: 'Perfil psicóloga/o exige pelo menos um horário de disponibilidade.' };
     const shareRaw = body.revenueSharePercent ?? existing?.revenueSharePercent;
@@ -6060,7 +6078,7 @@ app.patch('/api/admin/appointments/:id' , requireAuth(['administrador_geral', 'r
   if (body.psychologistId !== undefined) {
     if (!body.psychologistId) return res.status(400).json({ error: 'Escolha a psicóloga/o.' });
     const psych = await store.get('users', body.psychologistId);
-    if (!psych || !hasRole(psych, 'psicologo') || (psych.status || 'active') !== 'active') return res.status(400).json({ error: 'Psicóloga/o inválida(o) ou não ativa(o).' });
+    if (!psych || !hasRole(psych, 'psicologo') || (psych.status || 'active') !== 'active' || !normalizeCrp(psych.crp)) return res.status(400).json({ error: 'Psicóloga/o inválida(o), não ativa(o) ou sem CRP válido.' });
     if (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date()) {
       return res.status(409).json({ error: 'Transferência só em consulta ativa futura.' });
     }
