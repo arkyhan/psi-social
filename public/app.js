@@ -5627,10 +5627,10 @@ async function adminSettings(data) {
     </section>
   </div>
   <section id="cfg-fila"><h3>Fila/histórico de e-mails</h3>
-    <p class="muted small">Mostra somente destinatário, assunto, tipo e status. O conteúdo do e-mail não fica guardado aqui. Lista paginada (25 por página).</p>
+    <p class="muted small">Mostra somente destinatário, assunto, tipo e status. O conteúdo do e-mail não fica guardado aqui. E-mail vencido (lembrete/link/reserva fora do prazo) não é reenviado atrasado. Lista paginada (25 por página).</p>
     <div class="toolbar card ux-toolbar">
       <label>Buscar e-mail<input id="emailQ" type="search" value="${esc(adminState.emailQ)}" placeholder="Destinatário, assunto ou tipo"></label>
-      <label>Status<select id="emailStatusFilter"><option value="">Todos</option>${['sent','sent_test','pending','error','not_sent'].map(st => `<option value="${st}" ${st === adminState.emailStatus ? 'selected' : ''}>${statusLabel(st)}</option>`).join('')}</select></label>
+      <label>Status<select id="emailStatusFilter"><option value="">Todos</option>${['sent','sent_test','pending','error','expired','not_sent'].map(st => `<option value="${st}" ${st === adminState.emailStatus ? 'selected' : ''}>${statusLabel(st)}</option>`).join('')}</select></label>
       <button class="btn primary" onclick="applyEmailFilters()">Filtrar</button>
     </div>
     ${responsiveTable(['Quando','Para','Assunto','Tipo','Status','Detalhe'], queueRows, 'Nenhum e-mail registrado', 'Envios automáticos e testes aparecem nesta fila.')}

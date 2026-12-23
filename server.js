@@ -777,6 +777,8 @@ function clinicWallTimeToUtc(year, month, day, hour, minute = 0) {
   return new Date(utc);
 }
 function isHoliday(month, day) {
+  // Só 25/12 e 01/01. Feriados de 2027 (Carnaval, Semana Santa, Corpus
+  // Christi etc.) NÃO foram fechados: aguardando decisão do Willian.
   return (month === 12 && day === 25) || (month === 1 && day === 1);
 }
 /* Fechamentos pontuais decididos pela clínica (vésperas de 2026):
@@ -6627,7 +6629,7 @@ app.get('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async 
     ? paginateList(emailAll, emailPaging)
     : { items: emailAll.slice(0, 50), pagination: { total: emailAll.length, page: 1, limit: 50, totalPages: Math.max(1, Math.ceil(emailAll.length / 50)), hasNext: emailAll.length > 50, hasPrev: false } };
   const emailQueue = emailResult.items
-    .map(({ id, to, subject, type, status, error, from, createdAt, sentAt }) => ({ id, to, subject, type, status, error, from, createdAt, sentAt }));
+    .map(({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt, expiredAt }) => ({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt: expiresAt || null, expiredAt: expiredAt || null }));
   res.json({
     settings: await getSettings(), mercadoPagoConfigured: Boolean(MP_TOKEN), mercadoPagoMode: mpTokenMode(), store: store.kind,
     mercadoPagoWebhookSecretConfigured: Boolean(MP_WEBHOOK_SECRET),
@@ -6655,11 +6657,11 @@ app.put('/api/admin/email/config', requireAuth(['administrador_geral']), wrap(as
   let retry = null;
   if (result.config.configured) {
     retry = await retryPendingEmails(store, 20);
-    await audit(req.user, 'email_queue_retry', `attempted=${retry.attempted};sent=${retry.sent};pending=${retry.pending};errors=${retry.errors}`);
+    await audit(req.user, 'email_queue_retry', `attempted=${retry.attempted};sent=${retry.sent};pending=${retry.pending};errors=${retry.errors};expired=${retry.expired || 0}`);
   }
   res.json({
     email: publicStatusFromConfig(result.config),
-    retry: retry ? { attempted: retry.attempted, sent: retry.sent, pending: retry.pending, errors: retry.errors } : null,
+    retry: retry ? { attempted: retry.attempted, sent: retry.sent, pending: retry.pending, errors: retry.errors, expired: retry.expired || 0 } : null,
     message: result.config.configured
       ? 'Configuração de e-mail salva. Envie um teste para confirmar.'
       : 'Configuração salva, mas ainda falta a senha de app do Gmail.',
@@ -6677,13 +6679,13 @@ app.delete('/api/admin/email/password', requireAuth(['administrador_geral']), wr
 }));
 app.post('/api/admin/email/retry', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const retry = await retryPendingEmails(store, 20);
-  await audit(req.user, 'email_queue_retry', `attempted=${retry.attempted};sent=${retry.sent};pending=${retry.pending};errors=${retry.errors}`);
+  await audit(req.user, 'email_queue_retry', `attempted=${retry.attempted};sent=${retry.sent};pending=${retry.pending};errors=${retry.errors};expired=${retry.expired || 0}`);
   res.json({
     email: publicStatusFromConfig(retry.config),
-    retry: { attempted: retry.attempted, sent: retry.sent, pending: retry.pending, errors: retry.errors },
+    retry: { attempted: retry.attempted, sent: retry.sent, pending: retry.pending, errors: retry.errors, expired: retry.expired || 0 },
     message: retry.attempted
-      ? `Reenvio concluído: ${retry.sent} enviado(s), ${retry.pending} pendente(s), ${retry.errors} com erro.`
-      : 'Não há e-mails pendentes para reenviar.',
+      ? `Reenvio concluído: ${retry.sent} enviado(s), ${retry.pending} pendente(s), ${retry.errors} com erro${retry.expired ? `, ${retry.expired} vencido(s) não reenviado(s)` : ''}.`
+      : (retry.expired ? `${retry.expired} e-mail(s) vencido(s) não foram reenviados atrasados. Não há pendentes válidos.` : 'Não há e-mails pendentes para reenviar.'),
   });
 }));
 app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(async (req, res) => {
