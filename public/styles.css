@@ -4105,3 +4105,54 @@ body:has(.guest-booking-footer) .whatsapp-float{display:none!important}
   .calendar-controls .calendar-nav{width:40px;min-width:40px}
   #calYear,#rCalYear,#mpCalYear{flex-basis:88px;min-width:88px;padding-inline:.25rem;font-size:.92rem}
 }
+
+/* v67 — QA noite rodada 2 (painel equipe): dark legível, abas, drawer, densidade */
+@media(prefers-color-scheme:dark){
+  :root{--muted:#b3c1ba}
+  .btn.primary,.calendar-day.selected,.time-chip.selected{background:#176b5b;border-color:#176b5b;color:#fff}
+  .btn.primary:hover{background:#1d7d68;border-color:#1d7d68}
+  .wizard-progress li.active span,.wizard-progress li.done span{background:#176b5b;border-color:#176b5b;color:#fff}
+}
+.brand-mark{min-width:44px;min-height:44px}
+.quick-add-body fieldset{position:static}
+.quick-add-body legend{float:none;width:auto}
+.quick-add-body .form-grid{min-height:0}
+.notification-popup-card .section-head{flex-wrap:nowrap;align-items:center}
+.notification-popup-card .section-head .row-actions{flex-wrap:nowrap;flex:0 0 auto}
+.notification-close-x{flex:0 0 auto}
+.modal-card.action-modal-card.drawer-card{
+  height:calc(var(--vvh,100dvh) - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height:calc(var(--vvh,100dvh) - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+td strong,td .badge{white-space:nowrap}
+.ux-page-head{flex-direction:column;align-items:flex-start;justify-content:flex-start}
+.psych-cal-head strong{white-space:nowrap}
+@media(max-width:900px){
+  .finance-tabs{justify-content:flex-start}
+}
+@media(max-width:640px){
+  .finance-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;overflow:visible}
+  .finance-tabs button{min-width:0;padding:.5rem .3rem;font-size:.88rem;overflow-wrap:anywhere;text-align:center}
+  .ux-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+  .ux-kpi-grid .kpi{min-height:0;padding:.8rem}
+  .ux-kpi-grid .kpi strong{font-size:1.3rem;overflow-wrap:anywhere}
+  .wizard-progress{flex-wrap:nowrap}
+  .wizard-progress li{flex:0 0 auto;padding:.45rem .55rem}
+  .wizard-progress li:not(.active){font-size:0;gap:0}
+  .wizard-progress li.active{flex:1 1 auto;font-size:.88rem}
+  .notification-popup-card{max-height:85dvh}
+  .simple-row,.patient-row,.staff-card{padding:.6rem .75rem}
+}
+/* v67b — ajustes da re-captura */
+.ux-page-head>div:first-child{flex:0 1 auto}
+.quick-add-body fieldset{display:block}
+.quick-add-body fieldset>*+*{margin-top:.8rem}
+.quick-add-body legend{margin-bottom:.2rem}
+.finance-tabs button{flex-wrap:nowrap}
+.finance-tab-count{font-size:.72rem;padding:.05rem .38rem}
+@media(max-width:640px){
+  body.panel-mode .ux-main .ux-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .finance-tabs button{font-size:.84rem}
+}
+.schedule-modal-body.quick-add-body{display:flex;flex-direction:column}
+body.panel-mode .ux-main .ux-page-head>div:first-child{flex:0 1 auto}
+body.panel-mode .ux-main .ux-page-head .row-actions{margin-top:0}

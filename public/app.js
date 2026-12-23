@@ -2913,7 +2913,7 @@ async function psychologistDashboard(tab = 'agenda') {
     </section>` : ''}
 
     <details class="card fold"><summary><span>Minhas anotações clínicas</span><small>${summary.notes ?? data.notes.length} registro(s) · só você vê · mostrando as ${data.notes.length} mais recentes</small></summary>
-      ${data.notes.map(n => `<article class="note-item"><p class="muted small">${fmtDate(n.createdAt)}</p><p>${esc(n.text)}</p></article>`).join('') || '<p class="muted">Nenhuma anotação.</p>'}
+      ${data.notes.map(n => `<article class="note-item"><p class="muted small">${n.clientName ? `<strong>${esc(n.clientName)}</strong> · ` : ''}${n.service ? esc(n.service) + ' · ' : ''}${n.slot ? 'consulta de ' + fmtDate(n.slot) + ' · ' : ''}anotado em ${fmtDate(n.createdAt)}</p><p>${esc(n.text)}</p></article>`).join('') || '<p class="muted">Nenhuma anotação.</p>'}
     </details>`);
   psychState.flash = '';
   document.getElementById('psychDate')?.addEventListener('change', (e) => { if (e.target.value) psychSelectDay(e.target.value); });
@@ -2943,7 +2943,7 @@ window.openQuickAdd = async (presetSlot = '') => {
     <form id="qaForm" class="schedule-modal-body quick-add-body" autocomplete="off">
       <fieldset><legend>1. Paciente</legend>
         <label>Buscar cliente existente
-          <input id="qaSearch" type="search" placeholder="Digite o nome para reaproveitar o cadastro" autocomplete="off"></label>
+          <input id="qaSearch" type="search" placeholder="Buscar pelo nome" autocomplete="off"></label>
         <div id="qaResults" class="qa-results" aria-live="polite"></div>
         <p class="muted small" id="qaSelected" hidden></p>
         <div class="form-grid" id="qaNewFields">
@@ -4108,7 +4108,7 @@ let adminState = { tab: 'overview', teamQ: '', teamRole: '', teamStatus: '', tea
   financeTab: 'summary', financeEntryOpen: false, entriesQ: '', entriesType: 'expense', entriesStatus: '',
   plansQ: '', plansStatus: '', refundsQ: '', financePeriod: 90, financeItemQ: '',
   emailQ: '', emailStatus: '', emailPage: 1 };
-const badge = (text, kind = '') => `<span class="badge ${kind}">${esc(text)}</span>`;
+const badge = (text, kind = '') => `<span class="badge ${esc(String(kind).replace(/[^a-z0-9_-]/gi, ''))}">${esc(text)}</span>`;
 const emptyState = (title, text) => `<div class="empty-state"><strong>${esc(title)}</strong><p class="muted">${esc(text)}</p></div>`;
 const kpiCard = (label, value, hint = '', tab = '') => tab
   ? `<button type="button" class="card kpi" onclick="adminTab('${tab}')"><span class="muted">${esc(label)}</span><strong>${esc(value)}</strong>${hint ? `<small>${esc(hint)}</small>` : ''}</button>`

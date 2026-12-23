@@ -358,7 +358,9 @@ function ageFromBirthDate(birthDate) {
 function patientIdentity(body, existing = {}) {
   const cpfRaw = body.cpf === undefined ? (existing.cpf || '') : body.cpf;
   const cpf = cpfDigits(cpfRaw);
-  if (cpf && !isValidCpf(cpf)) return { error: 'Informe um CPF válido ou deixe em branco.' };
+  // CPF já salvo e inalterado não bloqueia edição (legado pode ter dígito
+  // errado); CPF novo/alterado continua exigindo validade.
+  if (cpf && cpf !== cpfDigits(existing.cpf) && !isValidCpf(cpf)) return { error: 'Informe um CPF válido ou deixe em branco.' };
   const birth = parseBirthDate(body.birthDate ?? body.dateOfBirth ?? existing.birthDate ?? '');
   if (birth.error) return birth;
   const addressPartsResult = cleanAddressParts(body, existing);
@@ -1945,6 +1947,7 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   for (const payment of linkedPayments) {
     await store.update('payments', payment.id, { status: 'cancelled', remainingDue: 0, cancelledAt: nowIso(), cancelReason: 'appointment_cancelled' });
   }
+  if (updated.manual) await syncAppointmentReceivable(updated, req.user);
   await audit(req.user, 'appointment_cancelled', `${appt.id} refund=${refund} payments_cancelled=${linkedPayments.length}`);
   const client = await store.get('users', appt.clientId).catch(() => null);
   if (client && client.email) {
@@ -1985,6 +1988,7 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   const updated = await store.update('appointments', appt.id, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, holdRenewals: appt.status === 'held' ? (appt.holdRenewals || 0) + 1 : (appt.holdRenewals || 0),
     slot: slotDate.toISOString(), sessionLink: '', rescheduledAt: nowIso(), previousSlot: oldSlot, rescheduleCount: (appt.rescheduleCount || 0) + 1, rescheduleHistory: [...(appt.rescheduleHistory || []), { from: oldSlot, to: slotDate.toISOString(), at: nowIso(), by: req.user.id }], holdExpiresAt: appt.status === 'held' ? paymentWaitExpiresAt() : appt.holdExpiresAt,
   });
+  if (updated.manual) await syncAppointmentReceivable(updated, req.user);
   await audit(req.user, 'appointment_rescheduled', appt.id);
   const client = await store.get('users', appt.clientId).catch(() => null);
   if (client && client.email) {
@@ -2649,7 +2653,11 @@ async function patientFileAccess(actor, patientId, category) {
   const appointments = await store.all('appointments');
   const assigned = hasRole(actor, 'psicologo') && (
     patient.assignedPsychologistId === actor.id
-    || appointments.some(a => a.clientId === patient.id && a.psychologistId === actor.id && ['confirmed','completed'].includes(a.status)));
+    || patient.createdBy === actor.id
+    // Vínculo clínico não some se a única consulta virou falta/cancelada:
+    // quem atendeu (ou tem reserva) mantém acesso ao prontuário dela.
+    || appointments.some(a => a.clientId === patient.id && a.psychologistId === actor.id
+      && (['confirmed','completed','held'].includes(a.status) || new Date(a.slot) <= new Date())));
   if (category === 'clinical') {
     if (!assigned) return { error: 'Arquivo clínico: somente a psicóloga/o atribuída/o acessa.', status: 403 };
   } else if (!assigned && !isAdministradorGeral(actor)) {
@@ -2819,7 +2827,7 @@ app.get('/api/psychologist/overview', requireAuth(['psicologo']), wrap(async (re
   const notesResult = (notesPaging.has || paginated) ? paginateList(ownNotes, notesPaging)
     : { items: ownNotes, pagination: { total: ownNotes.length, page: 1, limit: ownNotes.length, totalPages: 1, hasNext: false, hasPrev: false } };
   res.json({
-    appointments: pageResult.items,
+    appointments: pageResult.items.map(a => teamAppointmentSummary(a, req.user)),
     pagination: pageResult.pagination,
     total: pageResult.pagination.total,
     summary: {
@@ -2829,7 +2837,7 @@ app.get('/api/psychologist/overview', requireAuth(['psicologo']), wrap(async (re
       upcoming: upcomingAll.length,
       past: ownAppointments.length - upcomingAll.length,
       withoutLink: upcomingAll.filter(a => ['confirmed', 'held'].includes(a.status) && !a.sessionLink).length,
-      nextAppointment: upcomingAll.find(a => ['confirmed', 'held'].includes(a.status)) || upcomingAll[0] || null,
+      nextAppointment: (() => { const n = upcomingAll.find(a => ['confirmed', 'held'].includes(a.status)) || upcomingAll[0] || null; return n ? teamAppointmentSummary(n, req.user) : null; })(),
       notes: ownNotes.length,
     },
     // Contagem de consultas por dia do mês pedido (calendário da agenda).
@@ -2847,12 +2855,15 @@ app.get('/api/psychologist/overview', requireAuth(['psicologo']), wrap(async (re
     // Com paginação ativa, estas listas auxiliares não são necessárias na
     // tela da agenda (pacientes manuais têm endpoint próprio paginado).
     manualAppointments: paginated ? [] : ownAppointments.filter(a => a.manual)
-      .map(a => manualAppointmentSummary(a, usersById.get(a.clientId), payments, req.user)),
+      .map(a => teamAppointmentSummary(a, req.user)),
     manualPatients: paginated ? [] : users.filter(isManualPatient)
       .filter(p => canAccessManualPatient(req.user, p, appointments))
       .sort((a, b) => a.name.localeCompare(b.name))
       .map(p => manualPatientSummary(p, appointments, payments, req.user)),
-    notes: notesResult.items,
+    notes: notesResult.items.map(n => {
+      const na = appointments.find(a => a.id === n.appointmentId);
+      return { ...n, clientName: na ? (na.clientName || '') : '', service: na ? (na.service || '') : '', slot: na ? na.slot : null };
+    }),
     notesPagination: notesResult.pagination,
     notifications: await notificationsForUser(req.user.id),
     scheduleChangeRequests: scheduleRequests
@@ -2868,6 +2879,16 @@ app.post('/api/psychologist/appointments/:id', requireAuth(['psicologo']), wrap(
   if (appt.psychologistId !== req.user.id) return res.status(403).json({ error: 'Esta consulta não está atribuída a você.' });
   const { sessionLink, attendance } = req.body || {};
   const patch = {};
+  if (attendance !== undefined && !['completed', 'no_show'].includes(attendance)) {
+    return res.status(400).json({ error: 'Presença aceita: completed ou no_show.' });
+  }
+  if (['completed', 'no_show'].includes(attendance) && !['confirmed', 'held'].includes(appt.status)) {
+    return res.status(409).json({ error: 'Presença/falta só em consulta reservada/confirmada; consulta encerrada não é reaberta por aqui.' });
+  }
+  if (typeof sessionLink === 'string' && sessionLink.trim()
+      && (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date())) {
+    return res.status(409).json({ error: 'Link da sessão só em consulta ativa futura.' });
+  }
   if (typeof sessionLink === 'string') {
     const link = sessionLink.trim();
     if (link && !/^https:\/\/[^\s]+$/i.test(link)) return res.status(400).json({ error: 'O link da sessão deve ser um endereço https:// válido.' });
@@ -2890,7 +2911,7 @@ app.post('/api/psychologist/appointments/:id', requireAuth(['psicologo']), wrap(
       ], 'session_link', appt.id);
     }
   }
-  res.json({ appointment: updated });
+  res.json({ appointment: teamAppointmentSummary(updated, req.user) });
 }));
 
 app.post('/api/psychologist/appointments/:id/decision', requireAuth(['psicologo']), wrap(async (req, res) => {
@@ -2905,7 +2926,7 @@ app.post('/api/psychologist/appointments/:id/decision', requireAuth(['psicologo'
     : ['reject','rejected','recusar','rejeitar','rejeitado'].includes(raw) ? 'rejected' : '';
   if (!decision) return res.status(400).json({ error: 'Informe decision=accept ou decision=reject.' });
   const current = appt.psychologistDecision || 'pending';
-  if (current === decision) return res.json({ appointment: appt, idempotent: true, message: decision === 'accepted' ? 'Consulta já estava aceita.' : 'Consulta já estava recusada.' });
+  if (current === decision) return res.json({ appointment: teamAppointmentSummary(appt, req.user), idempotent: true, message: decision === 'accepted' ? 'Consulta já estava aceita.' : 'Consulta já estava recusada.' });
   if (current !== 'pending') return res.status(409).json({ error: 'Esta consulta já foi processada pela psicóloga/o.' });
   const updated = await store.update('appointments', appt.id, {
     psychologistDecision: decision, psychologistDecisionAt: nowIso(), psychologistDecisionBy: req.user.id,
@@ -2921,7 +2942,7 @@ app.post('/api/psychologist/appointments/:id/decision', requireAuth(['psicologo'
     body: `${appt.clientName} · ${appt.service} · ${fmtDateTimeBr(appt.slot)}${decision === 'rejected' ? '. Recepção deve cancelar ou reatribuir; horário continua bloqueado até a providência.' : ''}`,
     tab: 'appointments', relatedId: appt.id, sender: req.user,
   });
-  res.json({ appointment: updated, message: decision === 'accepted' ? 'Agendamento aceito.' : 'Agendamento recusado. A recepção foi notificada para cancelar ou reatribuir.' });
+  res.json({ appointment: teamAppointmentSummary(updated, req.user), message: decision === 'accepted' ? 'Agendamento aceito.' : 'Agendamento recusado. A recepção foi notificada para cancelar ou reatribuir.' });
 }));
 app.post('/api/psychologist/notes', requireAuth(['psicologo']), wrap(async (req, res) => {
   const { appointmentId, text } = req.body || {};
@@ -2988,6 +3009,13 @@ app.post('/api/psychologist/schedule-change-requests', requireAuth(['psicologo']
   }
   if (!(await isSlotAvailable(requestedSlot, appt.psychologistId, appt.id))) {
     return res.status(409).json({ error: 'Este horário não está disponível na sua agenda. Escolha outro.' });
+  }
+  const patientOverlapReq = (await store.all('appointments')).some(a => a.id !== appt.id
+    && a.clientId === appt.clientId
+    && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
+    && Math.abs(new Date(a.slot).getTime() - requestedSlot.getTime()) < 50*60e3);
+  if (patientOverlapReq) {
+    return res.status(409).json({ error: 'Este paciente já tem outra consulta neste horário. Escolha outro.' });
   }
   const existing = (await store.all('schedule_change_requests'))
     .find(r => r.appointmentId === appt.id && r.status === 'pending');
@@ -3059,6 +3087,17 @@ app.post('/api/schedule-change-requests/:id/decision', requireAuth(['administrad
     if (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date()) {
       return res.status(409).json({ error: 'A consulta não está mais futura/reservada; solicitação não pode ser aprovada.' });
     }
+    if (new Date(appt.slot).toISOString() !== new Date(request.currentSlot).toISOString()
+        || appt.psychologistId !== request.psychologistId) {
+      return res.status(409).json({ error: 'Solicitação obsoleta: a consulta já foi remarcada ou transferida depois do pedido. Recuse e peça nova solicitação se ainda precisar.', code: 'SCHEDULE_REQUEST_STALE' });
+    }
+    const patientOverlap = (await store.all('appointments')).some(a => a.id !== appt.id
+      && a.clientId === appt.clientId
+      && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
+      && Math.abs(new Date(a.slot).getTime() - new Date(request.requestedSlot).getTime()) < 50*60e3);
+    if (patientOverlap) {
+      return res.status(409).json({ error: 'O paciente já tem outra consulta no horário solicitado. Recuse ou peça nova solicitação.' });
+    }
     const requestedSlot = new Date(request.requestedSlot);
     if (isClinicClosedSlot(requestedSlot) || !(await isSlotAvailable(requestedSlot, appt.psychologistId, appt.id))) {
       return res.status(409).json({ error: 'O horário solicitado não está mais disponível. Recuse ou peça nova solicitação.' });
@@ -3117,14 +3156,14 @@ app.post('/api/schedule-change-requests/:id/decision', requireAuth(['administrad
   const [appointments, users] = await Promise.all([store.all('appointments'), store.all('users')]);
   res.json({
     request: scheduleChangeRequestSummary(updatedRequest, appointments, users),
-    appointment: updatedAppt,
+    appointment: teamAppointmentSummary(updatedAppt, req.user),
     message: approved ? 'Alteração aprovada e consulta remarcada.' : 'Solicitação recusada; consulta mantida.',
   });
 }));
 
 
 /* Recepção registra contato com o paciente após autorizar reagendamento. */
-app.post('/api/schedule-change-requests/:id/patient-contact', requireAuth(['administrador_geral', 'recepcao']), wrap(async (req, res) => {
+app.post('/api/schedule-change-requests/:id/patient-contact', requireAuth(['administrador_geral', 'administrativo', 'recepcao']), wrap(async (req, res) => {
   const request = await store.get('schedule_change_requests', req.params.id);
   if (!request) return res.status(404).json({ error: 'Solicitação não encontrada.' });
   if (request.status !== 'approved') return res.status(409).json({ error: 'Contato com paciente só após a recepção autorizar o reagendamento.' });
@@ -3219,6 +3258,12 @@ function canAccessManualPatient(actor, patient, appointments = []) {
 }
 function manualPatientSummary(patient, appointments = [], payments = [], actor = null, opts = {}) {
   const own = appointments.filter(a => a.clientId === patient.id);
+  // Psicóloga sem recepção/admin: valores só das consultas dela.
+  const psychScoped = Boolean(actor && isPsychologistOnly(actor));
+  const scopedApptIds = psychScoped
+    ? new Set(own.filter(a => a.psychologistId === actor.id).map(a => a.id)) : null;
+  const visiblePayments = psychScoped
+    ? payments.filter(pay => pay.appointmentId && scopedApptIds.has(pay.appointmentId)) : payments;
   const now = new Date();
   const upcoming = own.filter(a => ['confirmed', 'held'].includes(a.status) && new Date(a.slot) > now)
     .sort((a, b) => a.slot.localeCompare(b.slot));
@@ -3248,7 +3293,7 @@ function manualPatientSummary(patient, appointments = [], payments = [], actor =
       noShows: own.filter(a=>a.status==='no_show').length,
       cancelled: own.filter(a=>a.status==='cancelled').length,
       upcoming: upcoming.length,
-      totalPaid: roundMoney(payments.filter(pay => pay.userId === patient.id && pay.status === 'paid' && !isTestPayment(pay)).reduce((sum,pay)=>sum+pay.amount,0)),
+      totalPaid: roundMoney(visiblePayments.filter(pay => pay.userId === patient.id && pay.status === 'paid' && !isTestPayment(pay)).reduce((sum,pay)=>sum+pay.amount,0)),
       pendingAmount: roundMoney(own.filter(a => ['confirmed','held'].includes(a.status)).reduce((sum,a)=>sum+(a.remainingDue||0),0)),
       lastAppointmentAt: own.length ? [...own].sort((a,b)=>String(b.slot).localeCompare(String(a.slot)))[0].slot : null,
     },
@@ -3264,7 +3309,7 @@ function manualPatientSummary(patient, appointments = [], payments = [], actor =
     createdAt: patient.createdAt, updatedAt: patient.updatedAt || null,
     appointmentsCount: own.length, upcomingCount: upcoming.length,
     nextAppointmentAt: upcoming[0] ? upcoming[0].slot : null,
-    totalPaid: roundMoney(payments.filter(p => p.userId === patient.id && p.status === 'paid' && !isTestPayment(p)).reduce((s, p) => s + p.amount, 0)),
+    totalPaid: roundMoney(visiblePayments.filter(p => p.userId === patient.id && p.status === 'paid' && !isTestPayment(p)).reduce((s, p) => s + p.amount, 0)),
     pendingAmount: roundMoney(own.filter(a => a.manual && ['confirmed', 'held'].includes(a.status)).reduce((s, a) => s + (a.remainingDue || 0), 0)),
   };
 }
@@ -3314,6 +3359,57 @@ function manualAppointmentSummary(appt, patient = null, payments = [], actor = n
     pendingPaymentId: pendingPayment ? pendingPayment.id : null,
     createdBy: appt.createdBy || null, createdByRole: appt.createdByRole || null,
     createdAt: appt.createdAt, updatedAt: appt.updatedAt || null,
+  };
+}
+/* Serializer da equipe: allowlist operacional. Nunca devolve observações,
+   notas administrativas, histórico de pagamento, motivo de cancelamento,
+   nota de decisão, paymentReview nem campos internos do Mercado Pago. */
+function teamAppointmentSummary(appt, actor = null) {
+  if (!appt) return null;
+  return {
+    id: appt.id, manual: Boolean(appt.manual),
+    patientId: appt.clientId, clientId: appt.clientId,
+    clientName: appt.clientName || '', clientEmail: appt.clientEmail || '', clientPhone: appt.clientPhone || '',
+    psychologistId: appt.psychologistId || null,
+    psychologistName: appt.psychologistName || '', psychologistCrp: appt.psychologistCrp || '',
+    service: appt.service, slot: appt.slot, status: appt.status,
+    psychologistDecision: appt.psychologistDecision || 'pending',
+    psychologistDecisionAt: appt.psychologistDecisionAt || null,
+    needsReassignment: Boolean(appt.needsReassignment),
+    price: roundMoney(appt.price || 0), paidAmount: roundMoney(appt.paidAmount || 0),
+    remainingDue: roundMoney(appt.remainingDue || 0),
+    paymentStatus: appt.paymentStatus || (appt.remainingDue > 0 ? 'pending' : 'paid'),
+    paymentMethod: appt.paymentMethod || null, paidAt: appt.paidAt || null,
+    sessionLink: appt.sessionLink || '',
+    holdExpiresAt: appt.holdExpiresAt || null,
+    refundAmount: roundMoney(appt.refundAmount || 0), refundStatus: appt.refundStatus || null,
+    rescheduleCount: appt.rescheduleCount || 0,
+    createdAt: appt.createdAt, updatedAt: appt.updatedAt || null,
+  };
+}
+function teamPaymentSummary(payment) {
+  if (!payment) return null;
+  const current = paymentWithCurrentCheckout(payment);
+  return {
+    id: payment.id, userId: payment.userId || null, appointmentId: payment.appointmentId || null,
+    userPlanId: payment.userPlanId || null, planId: payment.planId || null,
+    type: payment.type || null, amount: roundMoney(payment.amount), status: payment.status,
+    description: payment.description || '', source: payment.source || null,
+    method: payment.method || payment.paymentMethod || null,
+    mpPaymentId: payment.mpPaymentId || null,
+    initPoint: current.initPoint || null, preferenceId: current.preferenceId || null,
+    needsRefundReview: Boolean(payment.needsRefundReview),
+    paidAt: payment.paidAt || null, createdAt: payment.createdAt, updatedAt: payment.updatedAt || null,
+  };
+}
+function teamPlanSummary(plan) {
+  if (!plan) return null;
+  return {
+    id: plan.id, userId: plan.userId || null, planId: plan.planId || null,
+    planName: plan.planName || '', status: plan.status,
+    creditsTotal: plan.creditsTotal || 0, creditsRemaining: plan.creditsRemaining || 0,
+    price: roundMoney(plan.price || 0), expiresAt: plan.expiresAt || null,
+    createdAt: plan.createdAt, updatedAt: plan.updatedAt || null,
   };
 }
 function unifiedAppointmentSummary(appt, patient = null, payments = [], actor = null) {
@@ -3415,7 +3511,7 @@ function parseManualSlot(body) {
 async function findManualPsychologist(id) {
   if (!id) return null;
   const user = await store.get('users', id);
-  return user && hasRole(user, 'psicologo') && (user.status || 'active') !== 'inactive' ? user : null;
+  return user && hasRole(user, 'psicologo') && (user.status || 'active') === 'active' ? user : null;
 }
 async function findManualAppointmentConflict({ psychologistId, patientId, slotDate, excludeId = null }) {
   await expireHolds();
@@ -3674,7 +3770,8 @@ app.get('/api/manual-patients/:id', requireAuth(['administrador_geral', 'adminis
     patient: manualPatientSummary(patient, appointments, payments, req.user, { detail: true }),
     appointments: own.sort((a, b) => a.slot.localeCompare(b.slot))
       .map(a => manualAppointmentSummary(a, patient, payments, req.user)),
-    payments: payments.filter(p => p.userId === patient.id)
+    payments: payments.filter(p => p.userId === patient.id
+        && (!isPsychologistOnly(req.user) || own.some(a => a.id === p.appointmentId)))
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
       .map(manualPaymentSummary),
     history: own.sort((a,b)=>String(b.slot).localeCompare(String(a.slot))).map(a => manualAppointmentSummary(a, patient, payments, req.user)),
@@ -3695,6 +3792,23 @@ app.patch('/api/manual-patients/:id', requireAuth(['administrador_geral', 'recep
   if (!loaded) return;
   const { patient } = loaded;
   const body = req.body || {};
+  // Quem não recebeu o detalhe (recepção) não apaga CPF/nascimento/
+  // endereço/notas ao salvar com esses campos vazios no formulário.
+  const ownPatient = patient.createdBy === req.user.id
+    || patient.assignedPsychologistId === req.user.id
+    || loaded.appointments.some(a => a.clientId === patient.id && a.psychologistId === req.user.id);
+  const hasDetail = hasRole(req.user, 'administrador_geral') || (hasRole(req.user, 'psicologo') && ownPatient);
+  if (!hasDetail) {
+    if (!cpfDigits(body.cpf)) body.cpf = patient.cpf || '';
+    if (!body.birthDate && !body.dateOfBirth) body.birthDate = patient.birthDate || '';
+    const partsEmpty = !body.addressParts || !Object.values(body.addressParts).some(v => String(v || '').trim());
+    if (!body.address && partsEmpty && !body.street && !body.addressStreet) {
+      body.address = patient.address || ''; body.addressParts = patient.addressParts || {};
+    }
+    if (!cleanText(body.adminNotes ?? body.notes ?? body.notesAdmin ?? '', 1000)) {
+      body.adminNotes = patient.adminNotes || patient.notesAdmin || '';
+    }
+  }
   const name = body.name === undefined ? patient.name : cleanText(body.name, 160);
   const email = body.email === undefined ? (patient.email || '') : cleanEmail(body.email || '');
   const phone = body.phone === undefined ? (patient.phone || '') : cleanText(body.phone || '', 40);
@@ -3725,7 +3839,11 @@ app.patch('/api/manual-patients/:id', requireAuth(['administrador_geral', 'recep
       });
     }
   }
-  const patch = { name, email, phone, cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address, addressParts: identity.addressParts, active: body.active === undefined ? patient.active !== false : Boolean(body.active), adminNotes, notesAdmin: adminNotes };
+  const nextActive = body.active === undefined ? patient.active !== false : Boolean(body.active);
+  const patch = { name, email, phone, cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address, addressParts: identity.addressParts, active: nextActive, adminNotes, notesAdmin: adminNotes };
+  if (body.active !== undefined && patient.passwordHash) {
+    patch.status = nextActive ? 'active' : 'inactive';
+  }
   if (body.assignedPsychologistId !== undefined || body.psychologistId !== undefined) {
     if (!hasAnyRole(req.user, ['administrador_geral', 'recepcao'])) return res.status(403).json({ error: 'Somente administrador geral ou recepção altera a psicóloga atribuída.' });
     const assignedId = body.assignedPsychologistId ?? body.psychologistId;
@@ -3738,6 +3856,7 @@ app.patch('/api/manual-patients/:id', requireAuth(['administrador_geral', 'recep
     }
   }
   const updated = await store.update('users', patient.id, patch);
+  if (body.active !== undefined && !nextActive) await invalidateUserSessions(patient.id);
   // Mantém a agenda futura coerente com nome/e-mail/telefone novos.
   const appointments = await store.all('appointments');
   for (const appt of appointments.filter(a => a.clientId === patient.id && a.manual
@@ -3859,6 +3978,9 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
   if (isManual && patient.status === 'archived') {
     return res.status(409).json({ error: 'Paciente arquivado. Desarquive antes de agendar.', code: 'MANUAL_PATIENT_ARCHIVED' });
   }
+  if (patient.active === false || patient.status === 'inactive') {
+    return res.status(409).json({ error: 'Paciente inativo. Reative a ficha antes de agendar.', code: 'PATIENT_INACTIVE' });
+  }
   let psychologist = null;
   if (isPsychologistWithoutReception(req.user)) {
     if (body.psychologistId && body.psychologistId !== req.user.id) {
@@ -3867,8 +3989,8 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
     psychologist = req.user;
   } else {
     const psychId = body.psychologistId || patient.assignedPsychologistId || null;
-    psychologist = psychId ? await findManualPsychologist(psychId) : (await psychologistProfiles())[0] || null;
-    if (!psychologist) return res.status(400).json({ error: 'Escolha uma psicóloga/o válida(o) e ativa(o).' });
+    psychologist = psychId ? await findManualPsychologist(psychId) : null;
+    if (!psychologist) return res.status(400).json({ error: 'Escolha uma psicóloga/o válida(o) e ativa(o) para esta consulta.' });
   }
   const service = cleanText(body.service || '', 60);
   if (!SERVICES.includes(service)) return res.status(400).json({ error: 'Escolha um atendimento válido.' });
@@ -4041,8 +4163,13 @@ app.get('/api/manual-appointments', requireAuth(['administrador_geral', 'adminis
   let list = appointments.filter(a => a.manual);
   if (isPsychologistOnly(req.user)) list = list.filter(a => a.psychologistId === req.user.id);
   const { from, to, psychologistId, patientId, paymentStatus, status, q } = req.query;
-  if (from) list = list.filter(a => a.slot >= new Date(from).toISOString());
-  if (to) list = list.filter(a => a.slot <= new Date(to).toISOString());
+  const fromDate = from ? new Date(from) : null;
+  const toDate = to ? new Date(to) : null;
+  if ((from && isNaN(fromDate)) || (to && isNaN(toDate))) {
+    return res.status(400).json({ error: 'Período inválido: informe datas válidas em from/to.' });
+  }
+  if (fromDate) list = list.filter(a => a.slot >= fromDate.toISOString());
+  if (toDate) list = list.filter(a => a.slot <= toDate.toISOString());
   if (psychologistId && !isPsychologistOnly(req.user)) list = list.filter(a => a.psychologistId === psychologistId);
   if (patientId) list = list.filter(a => a.clientId === patientId);
   if (paymentStatus) list = list.filter(a => (a.paymentStatus || '') === paymentStatus);
@@ -4084,6 +4211,10 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
   const body = req.body || {};
   if (appt.status === 'cancelled' && Object.keys(body).some(k => k !== 'adminNotes' && k !== 'notes')) {
     return res.status(409).json({ error: 'Consulta cancelada não pode ser editada (somente observações administrativas).' });
+  }
+  if (['completed', 'no_show'].includes(appt.status)
+      && Object.keys(body).some(k => !['adminNotes', 'notes'].includes(k))) {
+    return res.status(409).json({ error: 'Consulta já realizada/falta registrada não pode ser editada (somente observações administrativas).' });
   }
   const patch = {};
   const changed = [];
@@ -4149,6 +4280,9 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
     if (['completed', 'no_show'].includes(nextStatus) && new Date(patch.slot || appt.slot) > new Date()) {
       return res.status(400).json({ error: 'Presença/falta só pode ser registrada a partir do horário da consulta.' });
     }
+    if (nextStatus === 'confirmed' && !['confirmed', 'held'].includes(appt.status)) {
+      return res.status(409).json({ error: 'Consulta encerrada não volta para confirmada por aqui.' });
+    }
     patch.status = nextStatus; changed.push('status');
   }
   // Valor/status de pagamento (pago somente via mark-paid, p/ auditoria/caixa).
@@ -4188,7 +4322,34 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
     patch.remainingDue = nextPaymentStatus === 'courtesy' ? 0 : roundMoney(Math.max(0, price - (appt.paidAmount || 0)));
     changed.push('price/paymentStatus');
   }
+  const previousPsychologistId = appt.psychologistId;
+  if (changed.includes('psicologo') || changed.includes('slot')) {
+    // Nova profissional/horário: confirmação anterior não vale, link antigo sai.
+    if (body.sessionLink === undefined) patch.sessionLink = '';
+    patch.psychologistDecision = 'pending';
+    patch.psychologistDecisionAt = null; patch.psychologistDecisionBy = null;
+    patch.needsReassignment = false;
+  }
   appt = await store.update('appointments', appt.id, patch) || appt;
+  if ((changed.includes('psicologo') || changed.includes('slot')) && appt.psychologistId
+      && appt.psychologistId !== req.user.id) {
+    await createInternalNotifications({
+      userIds: [appt.psychologistId], excludeUserId: req.user.id,
+      type: 'novo_agendamento',
+      title: changed.includes('psicologo') ? 'Consulta atribuída a você' : 'Consulta remarcada',
+      body: `${appt.clientName || 'Paciente'} · ${appt.service} · ${fmtDateTimeBr(appt.slot)}. Aceitar confirma que você viu.`,
+      tab: 'psychAgenda', relatedId: appt.id, sender: req.user,
+    }).catch(() => null);
+  }
+  if (changed.includes('psicologo') && previousPsychologistId
+      && previousPsychologistId !== appt.psychologistId && previousPsychologistId !== req.user.id) {
+    await createInternalNotifications({
+      userIds: [previousPsychologistId], excludeUserId: req.user.id,
+      type: 'consulta_transferida', title: 'Consulta transferida',
+      body: `${appt.clientName || 'Paciente'} · ${fmtDateTimeBr(appt.slot)} foi transferida para outra profissional.`,
+      tab: 'psychAgenda', relatedId: appt.id, sender: req.user,
+    }).catch(() => null);
+  }
   if (changed.includes('price/paymentStatus')) {
     if (appt.paymentStatus === 'courtesy' || !(appt.remainingDue > 0)) {
       await cancelPendingManualPayments(appt.id, 'manual_payment_status_changed');
@@ -4200,7 +4361,7 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
   await audit(req.user, 'manual_appointment_updated', `${appt.id}:${changed.join(',') || 'sem-mudanca'}`);
   let emailRecord = null;
   if (patient && isEmail(patient.email) && body.sendEmail !== false
-    && (changed.includes('slot') || changed.includes('sessionLink'))) {
+    && (changed.includes('slot') || changed.includes('sessionLink') || changed.includes('psicologo'))) {
     emailRecord = await sendManualAppointmentEmail(patient, appt, { kind: 'updated' });
   }
   const payments = await store.all('payments');
@@ -4247,6 +4408,14 @@ app.post('/api/manual-appointments/:id/cancel', requireAuth(['administrador_gera
   let emailRecord = null;
   if (patient && isEmail(patient.email) && body.sendEmail !== false) {
     emailRecord = await sendManualAppointmentEmail(patient, updated, { kind: 'cancelled' });
+  }
+  if (appt.psychologistId && appt.psychologistId !== req.user.id) {
+    await createInternalNotifications({
+      userIds: [appt.psychologistId], excludeUserId: req.user.id,
+      type: 'consulta_cancelada', title: 'Consulta cancelada',
+      body: `${patient ? patient.name : (appt.clientName || 'Paciente')} · ${fmtDateTimeBr(appt.slot)} foi cancelada pela clínica.`,
+      tab: 'psychAgenda', relatedId: appt.id, sender: req.user,
+    }).catch(() => null);
   }
   if (isPsychologistWithoutReception(req.user)) {
     await notifyAdmin('Consulta manual cancelada — PSI Social', 'Cancelamento manual', [
@@ -4586,8 +4755,8 @@ function validateStaffPayload(body, existing = null) {
     : body.role !== undefined ? body.role
       : existing ? userRoles(existing) : [];
   const roles = normalizeRoles(requested).filter(r => STAFF_ROLES.includes(r));
+  if (!roles.length) return { error: 'Escolha pelo menos um perfil de equipe para o funcionário. Para tirar da equipe, desative o cadastro.' };
   if (existing && hasRole(existing, 'cliente') && !roles.includes('cliente')) roles.push('cliente');
-  if (!roles.length) return { error: 'Escolha pelo menos um perfil válido para o funcionário.' };
   const role = roles[0];
   const name = cleanText(body.name ?? existing?.name, 160);
   const email = cleanEmail(body.email ?? existing?.email);
@@ -4647,6 +4816,12 @@ function parseManualPassword(body, { required = false } = {}) {
   if (err) return { error: err.replace('A nova senha', 'A senha') };
   return { password, mustChangePassword: true }; // servidor sempre força troca no 1º acesso
 }
+
+async function futureAppointmentsOfPsychologist(userId) {
+  const appointments = await store.all('appointments');
+  return appointments.filter(a => a.psychologistId === userId
+    && ['confirmed', 'held'].includes(a.status) && new Date(a.slot) > new Date());
+}
 async function activeAdminCount(excludeId = null) {
   const users = await store.all('users');
   return users.filter(u => hasRole(u, 'administrador_geral') && (u.status || 'active') === 'active' && u.id !== excludeId).length;
@@ -4667,7 +4842,8 @@ app.get('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepcao'
   let own = appointments.filter(a => linkedIds.includes(a.clientId));
   if (psychOnly) own = own.filter(a => a.psychologistId === req.user.id);
   own.sort((a,b)=>String(b.slot).localeCompare(String(a.slot)));
-  const ownPayments = payments.filter(pay => linkedIds.includes(pay.userId) && !isTestPayment(pay));
+  const ownPayments = payments.filter(pay => linkedIds.includes(pay.userId) && !isTestPayment(pay)
+    && (!psychOnly || own.some(a => a.id === pay.appointmentId)));
   const visibleFiles = [];
   for (const file of files.filter(f => linkedIds.includes(f.patientId))) {
     const access = await patientFileAccess(req.user, file.patientId, file.category);
@@ -4731,10 +4907,11 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
     // ou mascarado preserva o valor salvo em vez de apagar ao salvar.
     if (!cpfDigits(body.cpf)) body.cpf = user.cpf || '';
     if (!body.birthDate && !body.dateOfBirth) body.birthDate = user.birthDate || '';
-    if (!body.address && !body.addressParts && !body.street && !body.addressStreet) {
+    const partsEmpty = !body.addressParts || !Object.values(body.addressParts).some(v => String(v || '').trim());
+    if (!body.address && partsEmpty && !body.street && !body.addressStreet) {
       body.address = user.address || ''; body.addressParts = user.addressParts || {};
     }
-    if (body.adminNotes === undefined && body.notesAdmin === undefined && body.observations === undefined) {
+    if (!cleanText(body.adminNotes ?? body.notesAdmin ?? body.observations ?? '', 1000)) {
       body.adminNotes = user.adminNotes || user.notesAdmin || '';
     }
   }
@@ -4750,11 +4927,18 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   const adminNotes = body.adminNotes === undefined && body.notesAdmin === undefined && body.observations === undefined
     ? (user.adminNotes || user.notesAdmin || '')
     : cleanText(body.adminNotes ?? body.notesAdmin ?? body.observations ?? '', 1000);
+  const nextActive = body.active === undefined ? user.active !== false : Boolean(body.active);
   const updated = await store.update('users', user.id, {
     name, phone, email, cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address,
-    addressParts: identity.addressParts, active: body.active === undefined ? user.active !== false : Boolean(body.active),
+    addressParts: identity.addressParts, active: nextActive,
+    // "Cliente ativo = não" bloqueia de verdade: status acompanha e
+    // sessões caem; reativar devolve o acesso (manual volta a manual).
+    ...(body.active === undefined ? {} : nextActive
+      ? { status: user.passwordHash ? 'active' : (user.status === 'archived' ? 'archived' : 'manual') }
+      : { status: user.passwordHash ? 'inactive' : user.status }),
     adminNotes, notesAdmin: adminNotes,
   });
+  if (body.active !== undefined && !nextActive) await invalidateUserSessions(user.id);
   await audit(req.user, 'client_updated', user.id);
   res.json({
     client: { ...publicUser(updated, { admin: isAdministradorGeral(req.user), patientDetail: isAdministradorGeral(req.user) }), manual: isManualPatient(updated), hasLogin: Boolean(updated.passwordHash) },
@@ -4867,7 +5051,15 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const manualPendingUpcoming = manualAppointmentsAll.filter(a => a.status === 'confirmed'
     && a.remainingDue > 0 && new Date(a.slot) > now);
   if (manualPendingUpcoming.length && canFinanceRole) alerts.push({ type: 'manual_payment', level: 'warning', title: `${manualPendingUpcoming.length} consulta(s) manual(is) com pagamento pendente`, detail: `${fmtBRL(manualPendingUpcoming.reduce((s,a)=>s+(a.remainingDue||0),0))} a receber de agendamentos manuais futuros.`, tab: 'finance' });
-  const financeStats = canFinanceRole ? {} : { revenuePaid: 0, revenueMonth: 0, paymentsPending: 0, paymentsPendingAmount: 0, manualRevenue: 0, manualExpenses: 0, testPaymentsPaid: 0, testPaymentsPending: 0, testPaymentsAmount: 0, refundsPending: 0, refundsPendingAmount: 0, refundsExecutedAmount: 0, manualPendingAmount: 0, manualPaidAmount: 0 };
+  const financeStats = canFinanceRole ? {} : { revenuePaid: 0, revenueMonth: 0, paymentsPending: 0, paymentsPendingAmount: 0, manualRevenue: 0, manualExpenses: 0, testPaymentsPaid: 0, testPaymentsPending: 0, testPaymentsAmount: 0, refundsPending: 0, refundsPendingAmount: 0, refundsExecutedAmount: 0, manualPaidAmount: 0,
+    // Recepção usa o agregado no KPI de Clientes; RH não recebe valor.
+    ...(canRecepcao ? {} : { manualPendingAmount: 0 }) };
+  // RH: só equipe/notificações — sem estatísticas clínicas nem de clientes.
+  const rhStats = (canRh && !canAdminGeral && !canAdministrativo && !canRecepcao) ? {
+    clients: 0, appointmentsToday: 0, appointmentsUpcoming: 0, appointmentsConfirmed: 0,
+    appointmentsHeld: 0, completed: 0, noShows: 0, activePlans: 0, creditsOutstanding: 0,
+    manualPatients: 0, manualPatientsArchived: 0, manualAppointmentsUpcoming: 0, manualPendingAmount: 0,
+  } : {};
   const canSeeFinance = canFinanceRole;
   /* Escala: com ?view=<aba> a resposta traz só as listas daquela tela,
      paginadas/buscáveis (page/limit/q/status/date com prefixo por lista,
@@ -4925,14 +5117,14 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const clientsResultRaw = listPage('clients', clientsList, 25);
   const clientsResult = { pagination: clientsResultRaw.pagination, items: clientsResultRaw.items.map(({ _cpfSearch, ...c }) => c) };
 
-  let paymentsList = canSeeFinance ? payments.map(paymentWithCurrentCheckout).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+  let paymentsList = canSeeFinance ? payments.map(teamPaymentSummary).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
   if (scoped && view === 'finance') {
     const q = qOf('payments'); const st = statusOf('payments');
     if (st) paymentsList = paymentsList.filter(pay => pay.status === st);
     if (q) paymentsList = paymentsList.filter(pay => matchesQuery(q, [pay.description, pay.type]));
   }
   const paymentsResult = listPage('payments', paymentsList, 25);
-  let userPlansList = canSeeFinance ? [...userPlans] : [];
+  let userPlansList = canSeeFinance ? userPlans.map(teamPlanSummary) : [];
   if (scoped && view === 'finance') {
     const q = qOf('userPlans'); const st = statusOf('userPlans');
     if (st) userPlansList = userPlansList.filter(plan => plan.status === st);
@@ -5158,7 +5350,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
       manualAppointmentsUpcoming: manualAppointmentsAll.filter(a => a.status === 'confirmed' && new Date(a.slot) > now).length,
       manualPendingAmount: roundMoney(manualPendingUpcoming.reduce((s,a)=>s+(a.remainingDue||0),0)),
       manualPaidAmount: roundMoney(manualAppointmentsAll.reduce((s,a)=>s+(a.paidAmount||0),0)),
-      ...financeStats,
+      ...financeStats, ...rhStats,
     },
     alerts: alerts.filter(a => {
       if (['payment', 'refund', 'manual_payment'].includes(a.type)) return canFinanceRole;
@@ -5167,12 +5359,12 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
       if (['hold', 'unassigned', 'session_link'].includes(a.type)) return canAdminGeral || canRecepcao;
       return true;
     }),
-    operationToday: canSeeAppointments ? appointments.filter(a => clinicDayKey(a.slot) === todayKey).sort((a,b)=>a.slot.localeCompare(b.slot)) : [],
-    upcoming: canSeeAppointments ? appointments.filter(a => ['confirmed','held'].includes(a.status) && new Date(a.slot) > now).sort((a,b)=>a.slot.localeCompare(b.slot)).slice(0, 12) : [],
+    operationToday: canSeeAppointments ? appointments.filter(a => clinicDayKey(a.slot) === todayKey).sort((a,b)=>a.slot.localeCompare(b.slot)).map(a => teamAppointmentSummary(a, req.user)) : [],
+    upcoming: canSeeAppointments ? appointments.filter(a => ['confirmed','held'].includes(a.status) && new Date(a.slot) > now).sort((a,b)=>a.slot.localeCompare(b.slot)).slice(0, 12).map(a => teamAppointmentSummary(a, req.user)) : [],
     users: canAdminGeral && !scoped ? normalizedUsers.map(u => publicUser(u, { admin: true })) : [],
     staff: staffForView,
     clients: inView('clients') ? clientsResult.items : [],
-    appointments: inView('appointments') ? appointmentsResult.items : [],
+    appointments: inView('appointments') ? appointmentsResult.items.map(a => teamAppointmentSummary(a, req.user)) : [],
     appointmentsFilter,
     payments: inView('finance') ? paymentsResult.items : [],
     userPlans: inView('finance') ? userPlansResult.items : [],
@@ -5310,6 +5502,15 @@ app.patch('/api/admin/staff/:id', requireAuth(['administrador_geral', 'rh']), wr
       && await activeAdminCount(existing.id) === 0) {
     return res.status(400).json({ error: 'Não é possível remover, rebaixar ou desativar o último administrador ativo.' });
   }
+  if (hasRole(existing, 'psicologo') && (!data.roles.includes('psicologo') || data.status !== 'active')) {
+    const future = await futureAppointmentsOfPsychologist(existing.id);
+    if (future.length) {
+      return res.status(409).json({
+        error: `Esta psicóloga tem ${future.length} consulta(s) futura(s). Transfira ou cancele essas consultas antes de desativar/remover o perfil, para nenhum paciente ficar sem profissional.`,
+        code: 'PSYCHOLOGIST_HAS_FUTURE_APPOINTMENTS', futureAppointments: future.length,
+      });
+    }
+  }
   const parsedPassword = parseManualPassword(req.body || {});
   if (parsedPassword.error) return res.status(400).json({ error: parsedPassword.error });
   if (isRh(req.user) && parsedPassword.password) {
@@ -5331,7 +5532,7 @@ app.patch('/api/admin/staff/:id', requireAuth(['administrador_geral', 'rh']), wr
     return res.status(403).json({ error: 'Troca de e-mail de conta ativa só pelo administrador geral.', code: 'PERMISSION_DENIED' });
   }
   const updated = await store.update('users', existing.id, patch);
-  if (patch.status === 'inactive' || parsedPassword.password || data.email !== existing.email) {
+  if (patch.status !== 'active' || parsedPassword.password || data.email !== existing.email) {
     await invalidateUserSessions(existing.id);
     await invalidateInvites(existing.id, parsedPassword.password ? 'manual_password' : data.email !== existing.email ? 'email_changed' : 'deactivated');
   }
@@ -5376,7 +5577,7 @@ app.post('/api/admin/staff/:id/invite', requireAuth(['administrador_geral', 'rh'
     emailStatus,
     message: emailStatus === 'sent' || emailStatus === 'sent_test'
       ? (purpose === 'reset'
-        ? `Link para criar uma nova senha enviado para ${user.email}. O link anterior foi invalidado e vale por 24 horas.`
+        ? `Link para criar uma nova senha enviado para ${user.email}. O link anterior foi invalidado e vale por 1 hora.`
         : `Novo link de ativação enviado para ${user.email}. O link anterior foi invalidado e vale por 7 dias.`)
       : emailStatus === 'pending'
         ? 'Novo link gerado, mas o e-mail ficou pendente na fila. Confira Configurações → E-mail automático.'
@@ -5397,8 +5598,17 @@ app.post('/api/admin/staff/:id/status', requireAuth(['administrador_geral', 'rh'
   const status = cleanText((req.body || {}).status, 20);
   if (!['active', 'inactive', 'pending'].includes(status)) return res.status(400).json({ error: 'Status inválido.' });
   const nextStatus = status === 'active' && !user.passwordHash ? 'pending' : status;
+  if (hasRole(user, 'psicologo') && nextStatus !== 'active') {
+    const future = await futureAppointmentsOfPsychologist(user.id);
+    if (future.length) {
+      return res.status(409).json({
+        error: `Esta psicóloga tem ${future.length} consulta(s) futura(s). Transfira ou cancele essas consultas antes de desativar, para nenhum paciente ficar sem profissional.`,
+        code: 'PSYCHOLOGIST_HAS_FUTURE_APPOINTMENTS', futureAppointments: future.length,
+      });
+    }
+  }
   const updated = await store.update('users', user.id, { status: nextStatus, active: nextStatus !== 'inactive', terminationDate: nextStatus === 'inactive' ? (user.terminationDate || clinicDayKey(new Date())) : (user.terminationDate || '') });
-  if (nextStatus === 'inactive') { await invalidateUserSessions(user.id); await invalidateInvites(user.id, 'deactivated'); }
+  if (nextStatus !== 'active') { await invalidateUserSessions(user.id); if (nextStatus === 'inactive') await invalidateInvites(user.id, 'deactivated'); }
   await audit(req.user, 'staff_status_changed', `${user.email}:${nextStatus}`);
   const [invites, emailQueue] = await Promise.all([store.all('invites'), store.all('email_queue')]);
   res.json({ staff: sanitizeStaffSummaryForActor(staffSummary(updated, invites, emailQueue), req.user), message: nextStatus === 'inactive' ? 'Funcionário desativado e sessões encerradas.' : 'Status atualizado.' });
@@ -5419,7 +5629,9 @@ app.post('/api/admin/staff/:id/reset-password', requireAuth(['administrador_gera
     await store.update('invites', inv.id, { usedAt: nowIso(), invalidatedAt: nowIso(), invalidatedReason: 'manual_password_reset' });
   }
   await audit(req.user, 'staff_password_reset_manual', `${userRoles(updated).join('+')}:${updated.email}`); // sem senha
-  res.json({ staff: staffSummary(updated, [], await store.all('email_queue')), message: 'Senha redefinida manualmente. O funcionário já entra com a nova senha; sessões antigas foram encerradas.' });
+  res.json({ staff: staffSummary(updated, [], await store.all('email_queue')), message: (user.status || 'active') === 'inactive'
+      ? 'Senha redefinida manualmente, mas o funcionário continua inativo: reative para liberar o acesso. Sessões antigas foram encerradas.'
+      : 'Senha redefinida manualmente. O funcionário já entra com a nova senha; sessões antigas foram encerradas.' });
 }));
 app.delete('/api/admin/staff/:id', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const user = await store.get('users', req.params.id);
@@ -5470,6 +5682,42 @@ app.delete('/api/admin/staff/:id', requireAuth(['administrador_geral']), wrap(as
     if (detail !== String(log.detail || '')) patch.detail = detail;
     if (Object.keys(patch).length) await store.update('audit_log', log.id, patch);
   }
+  for (const r of (await store.all('schedule_change_requests')).filter(x => x.psychologistId === user.id)) {
+    await store.update('schedule_change_requests', r.id, {
+      psychologistId: anonRef, psychologistName: 'Profissional removida(o)',
+      ...(r.status === 'pending' ? { status: 'rejected', decisionNote: 'Profissional removida da equipe.' } : {}),
+    });
+  }
+  for (const u of (await store.all('users')).filter(x => x.assignedPsychologistId === user.id || x.createdBy === user.id)) {
+    await store.update('users', u.id, {
+      ...(u.assignedPsychologistId === user.id ? { assignedPsychologistId: null, assignedPsychologistName: '' } : {}),
+      ...(u.createdBy === user.id ? { createdBy: anonRef } : {}),
+    });
+  }
+  for (const f of (await store.all('patient_files')).filter(x => x.uploadedBy === user.id)) {
+    await store.update('patient_files', f.id, { uploadedBy: anonRef });
+  }
+  for (const n of (await store.all('notifications')).filter(x => x.senderId === user.id)) {
+    await store.update('notifications', n.id, { senderId: anonRef, senderName: 'Profissional removida(o)' });
+  }
+  for (const e of (await store.all('finance_entries')).filter(x => x.psychologistId === user.id)) {
+    await store.update('finance_entries', e.id, { psychologistId: anonRef });
+  }
+  for (const w of (await store.all('waitlist_entries')).filter(x => x.createdBy === user.id || x.psychologistId === user.id)) {
+    await store.update('waitlist_entries', w.id, {
+      ...(w.createdBy === user.id ? { createdBy: anonRef } : {}),
+      ...(w.psychologistId === user.id ? { psychologistId: null, psychologistName: '' } : {}),
+    });
+  }
+  for (const a of (await store.all('appointments')).filter(x => x.createdBy === user.id || x.cancelledBy === user.id)) {
+    await store.update('appointments', a.id, {
+      ...(a.createdBy === user.id ? { createdBy: anonRef } : {}),
+      ...(a.cancelledBy === user.id ? { cancelledBy: anonRef } : {}),
+    });
+  }
+  for (const pay of (await store.all('payments')).filter(x => x.markedBy === user.id)) {
+    await store.update('payments', pay.id, { markedBy: anonRef });
+  }
   await invalidateUserSessions(user.id);
   for (const inv of (await store.all('invites')).filter(i => i.userId === user.id || i.email === user.email)) {
     await store.remove('invites', inv.id);
@@ -5489,14 +5737,32 @@ app.patch('/api/admin/appointments/:id' , requireAuth(['administrador_geral', 'r
   if (body.psychologistId !== undefined) {
     if (!body.psychologistId) return res.status(400).json({ error: 'Escolha a psicóloga/o.' });
     const psych = await store.get('users', body.psychologistId);
-    if (!psych || !hasRole(psych, 'psicologo') || (psych.status || 'active') === 'inactive') return res.status(400).json({ error: 'Psicóloga/o inválida(o) ou inativa(o).' });
+    if (!psych || !hasRole(psych, 'psicologo') || (psych.status || 'active') !== 'active') return res.status(400).json({ error: 'Psicóloga/o inválida(o) ou não ativa(o).' });
+    if (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date()) {
+      return res.status(409).json({ error: 'Transferência só em consulta ativa futura.' });
+    }
+    if (!sanitizeSpecialties(psych.specialties).includes(appt.service)) {
+      return res.status(400).json({ error: 'Este atendimento não está disponível com a profissional escolhida.' });
+    }
+    if (psych.id !== appt.psychologistId) {
+      const conflict = await findManualAppointmentConflict({
+        psychologistId: psych.id, patientId: null, slotDate: new Date(appt.slot), excludeId: appt.id,
+      });
+      if (conflict) return res.status(409).json({ error: 'A profissional escolhida já tem consulta neste horário (sessão de 50 minutos).', code: 'APPOINTMENT_CONFLICT' });
+    }
     patch.psychologistId = psych.id; patch.psychologistName = psych.name; patch.psychologistCrp = psych.crp || '';
-    if (psych.id !== appt.psychologistId) Object.assign(patch, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, sessionLink: '', psychNotifiedAt: nowIso() });
+    // Troca de profissional OU reenvio para a mesma que recusou: volta a pendente.
+    if (psych.id !== appt.psychologistId || appt.psychologistDecision === 'rejected') {
+      Object.assign(patch, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, sessionLink: '', psychNotifiedAt: nowIso() });
+    }
     changed.push('psychologist');
   }
   if (body.sessionLink !== undefined) {
     const link = cleanText(body.sessionLink || '', 500);
     if (link && !/^https:\/\/[^\s]+$/i.test(link)) return res.status(400).json({ error: 'O link da sessão deve ser um endereço https:// válido.' });
+    if (link && (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date())) {
+      return res.status(409).json({ error: 'Link da sessão só em consulta ativa futura.' });
+    }
     patch.sessionLink = link; changed.push('sessionLink');
   }
   const attendance = body.attendance || body.status;
@@ -5507,12 +5773,18 @@ app.patch('/api/admin/appointments/:id' , requireAuth(['administrador_geral', 'r
     if (['completed', 'no_show'].includes(attendance) && new Date(appt.slot) > new Date()) {
       return res.status(400).json({ error: 'Presença/falta só pode ser registrada a partir do horário da consulta.' });
     }
+    if (['completed', 'no_show'].includes(attendance) && !['confirmed', 'held'].includes(appt.status)) {
+      return res.status(409).json({ error: 'Presença/falta só em consulta reservada/confirmada.' });
+    }
+    if (attendance === 'confirmed' && !['confirmed', 'held'].includes(appt.status)) {
+      return res.status(409).json({ error: 'Consulta encerrada não volta para confirmada por aqui.' });
+    }
     patch.status = attendance; changed.push('attendance');
   }
   if (!changed.length) return res.status(400).json({ error: 'Informe psicóloga/o, link da sessão ou presença.' });
   const updated = await store.update('appointments', appt.id, patch);
   await audit(req.user, 'admin_appointment_updated', `${appt.id}:${changed.join(',')}`);
-  if (changed.includes('psychologist') && patch.psychologistId !== appt.psychologistId) {
+  if (changed.includes('psychologist') && (patch.psychologistId !== appt.psychologistId || appt.psychologistDecision === 'rejected')) {
     await createInternalNotifications({ userIds: [patch.psychologistId], type: 'novo_agendamento', title: 'Novo agendamento atribuído', body: `${updated.clientName || 'Paciente'} · ${updated.service || 'Consulta'} · ${fmtDateTimeBr(updated.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: updated.id, sender: req.user }).catch(() => null);
   }
   let emailRecord = null;
@@ -5528,7 +5800,7 @@ app.patch('/api/admin/appointments/:id' , requireAuth(['administrador_geral', 'r
     }
   }
   res.json({
-    appointment: updated, emailed: Boolean(emailRecord),
+    appointment: teamAppointmentSummary(updated, req.user), emailed: Boolean(emailRecord),
     message: changed.includes('psychologist') ? 'Profissional atribuída à consulta.' : 'Consulta atualizada pela recepção/administração.',
   });
 }));
@@ -5537,6 +5809,9 @@ app.post('/api/admin/appointments/:id/session-link', requireAuth(['administrador
   if (!appt) return res.status(404).json({ error: 'Consulta não encontrada.' });
   const link = cleanText((req.body || {}).sessionLink || '', 500);
   if (!/^https:\/\/[^\s]+$/i.test(link)) return res.status(400).json({ error: 'Informe um link de sessão https:// válido.' });
+  if (!['confirmed', 'held'].includes(appt.status) || new Date(appt.slot) <= new Date()) {
+    return res.status(409).json({ error: 'Link da sessão só em consulta ativa futura.' });
+  }
   const updated = await store.update('appointments', appt.id, { sessionLink: link });
   await audit(req.user, 'session_link_saved_by_reception', appt.id);
   let emailRecord = null;
@@ -5551,7 +5826,7 @@ app.post('/api/admin/appointments/:id/session-link', requireAuth(['administrador
       ], 'session_link', appt.id);
     }
   }
-  res.json({ appointment: updated, emailed: Boolean(emailRecord), message: 'Link da sessão salvo e enviado ao cliente.' });
+  res.json({ appointment: teamAppointmentSummary(updated, req.user), emailed: Boolean(emailRecord), message: 'Link da sessão salvo e enviado ao cliente.' });
 }));
 app.post('/api/admin/appointments/:id/reminder', requireAuth(['administrador_geral', 'recepcao']), wrap(async (req, res) => {
   const appt = await store.get('appointments', req.params.id);
