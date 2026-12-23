@@ -89,6 +89,28 @@ function syncModalOpenState() {
   return open;
 }
 let modalReturnFocus = null;
+/* v65: voltar do navegador fecha o popup de cadastro/pagamento.
+   Esses modais ganham uma entrada própria no histórico (mesma URL):
+   o primeiro "voltar" só fecha o popup, sem trocar de tela nem perder
+   as escolhas. Fechar no X/fora/Esc limpa a marca da entrada atual. */
+let modalHistorySeq = 0;
+function registerModalHistory(overlay) {
+  if (!overlay || overlay._historyId) return;
+  const id = ++modalHistorySeq;
+  overlay._historyId = id;
+  try { history.pushState({ ...(history.state || {}), psiModal: id }, '', location.href); } catch (_) { overlay._historyId = 0; }
+}
+function clearModalHistoryMark(overlay) {
+  if (!overlay || !overlay._historyId) return;
+  const id = overlay._historyId;
+  overlay._historyId = 0;
+  try {
+    if (history.state && history.state.psiModal === id) {
+      const state = { ...history.state }; delete state.psiModal;
+      history.replaceState(state, '', location.href);
+    }
+  } catch (_) { /* histórico indisponível: popup fecha do mesmo jeito */ }
+}
 const modalOverlays = () => [...document.querySelectorAll('.modal-overlay')];
 const modalFocusable = (overlay) => [...overlay.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
   .filter(el => !el.hidden && el.offsetParent !== null);
@@ -152,12 +174,13 @@ function mountModal(overlay) {
   if (!modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
   enhanceModal(overlay);
   document.body.appendChild(overlay);
+  if (overlay.dataset.historyModal === '1') registerModalHistory(overlay);
   syncModalOpenState();
   requestAnimationFrame(() => focusModal(overlay));
   return overlay;
 }
 function unmountModal(overlay) {
-  if (overlay) overlay.remove();
+  if (overlay) { clearModalHistoryMark(overlay); overlay.remove(); }
   syncModalOpenState();
   if (!modalOverlays().length && modalReturnFocus && modalReturnFocus.isConnected) {
     modalReturnFocus.focus({ preventScroll: true });
@@ -183,6 +206,29 @@ document.addEventListener('keydown', (e) => {
   const first = items[0], last = items[items.length - 1];
   if (e.shiftKey && (document.activeElement === first || !top.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && (document.activeElement === last || !top.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+});
+window.addEventListener('popstate', () => {
+  const overlays = modalOverlays();
+  const top = overlays[overlays.length - 1];
+  if (!top || !top._historyId) return;
+  // Voltou para uma entrada anterior à do popup: fecha limpo, sem
+  // navegar para outra tela e preservando as escolhas já salvas.
+  if (!history.state || history.state.psiModal !== top._historyId) {
+    top._busy = false;
+    closeModal(top);
+  }
+});
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  // Voltou do Mercado Pago (bfcache): a página renasce com o popup no
+  // estado "criando pedido" e botões travados. Fecha limpo e destrava
+  // a rolagem; as escolhas continuam guardadas para tentar de novo.
+  modalOverlays().forEach(overlay => {
+    overlay._busy = false;
+    overlay.querySelectorAll('button[disabled]').forEach(b => { b.disabled = false; });
+    if (overlay.dataset.historyModal === '1') closeModal(overlay);
+  });
+  syncModalOpenState();
 });
 /* Popup/drawer para ações dentro das telas: o formulário/ficha sai da
    lista e abre sobre ela. Um marcador fica no lugar original; se a tela
@@ -1197,7 +1243,7 @@ function guestBookingPayload() {
 }
 function openGuestQuickRegisterModal() {
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay action-modal-overlay guest-register-overlay';
+  overlay.className = 'modal-overlay action-modal-overlay guest-register-overlay'; overlay.dataset.historyModal = '1';
   overlay.innerHTML = `<div class="modal-card action-modal-card guest-register-card" role="dialog" aria-modal="true" aria-labelledby="guestRegisterTitle">
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
@@ -1295,6 +1341,7 @@ function showGuestPrepayment(quote) {
     onContinue: async () => {
       if (createdInitPoint) { location.href = createdInitPoint; return; }
       const out = await api('/api/public/booking/checkout', { method: 'POST', body: JSON.stringify(payload) });
+      if (!document.getElementById('paymentTransition')) { createdInitPoint = out.initPoint || ''; return; }
       if (!out.initPoint) throw new Error('O horário ficou reservado, mas o checkout não abriu. Toque em Continuar pagamento novamente — não pague duas vezes.');
       createdInitPoint = out.initPoint;
       location.href = out.initPoint;
@@ -1488,7 +1535,7 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         ? 'Conclua o pagamento para deixar tudo certo antes da sessão.'
         : '';
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay payment-transition-overlay'; overlay.id = 'paymentTransition';
+  overlay.className = 'modal-overlay payment-transition-overlay'; overlay.id = 'paymentTransition'; overlay.dataset.historyModal = '1';
   overlay.innerHTML = `<div class="modal-card payment-transition" role="dialog" aria-modal="true" aria-labelledby="payTransitionTitle">
     <div class="payment-transition-body">
       <p class="eyebrow">PSI Social · Pagamento seguro</p>
@@ -1546,7 +1593,9 @@ function showPaymentTransition(summary, initPoint, options = {}) {
       errorEl.textContent = '';
       try {
         await options.onContinue();
+        if (!overlay.isConnected) return; // voltou/fechou no meio: não força navegação
       } catch (err) {
+        if (!overlay.isConnected) return;
         busy = false; overlay._busy = false;
         backBtn.disabled = false; continueBtn.disabled = false;
         continueBtn.textContent = 'Continuar pagamento';
