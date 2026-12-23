@@ -1,6 +1,6 @@
 # PSI Social — pacote de produção (Hostinger Node.js)
 
-Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186**.
+Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168**.
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
 sessões de 50 minutos, dias úteis das 8h às 18h, pausa das 12h às 14h.
 
@@ -173,7 +173,7 @@ Configurações e Auditoria. Tabelas viram cards no celular.
    anonimizados e anotações clínicas não são expostas ao administrador. Não é
    possível excluir a própria conta nem o último administrador.
 
-A Bruna Rafaela Vieira Rocha (CRP 04/87186) é criada como perfil pendente se ainda
+A Bruna Rafaela Vieira Rocha (CRP 04/87168) é criada como perfil pendente se ainda
 não existir: em **Equipe**, edite o e-mail real dela e clique em **Reenviar link
 por e-mail**; ela cria a própria senha pelo link. Agendamentos guardam a
 profissional escolhida/atribuída; a psicóloga vê somente consultas atribuídas e
@@ -545,7 +545,7 @@ existente envia e-mail ao paciente manual com e-mail.
   - Busca ignora acento/caixa. Limite por página: padrão 20–50, teto 100.
 - Sem mudança de preços/regras/CRP: primeira R$ 100, demais R$ 160, planos de
   créditos, produto de teste de R$ 1, e-mail/Mercado Pago como estavam.
-  Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.
+  Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.
 - Testes desta rodada (servidor isolado, massa mock com 500 consultas,
   500 pacientes e 500 pagamentos): suíte de integração 56/56 (logins dos 3
   papéis, paginação/busca/filtros, agenda por dia livre/ocupado, Adicionar

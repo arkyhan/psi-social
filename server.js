@@ -57,7 +57,7 @@ const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credi
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const fmtBRL = (v) => roundMoney(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87186' };
+const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87168' };
 const SERVICES = ['Terapia', 'Ansiedade', 'Depressão', 'Infantil'];
 const HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // 50 min, pausa 12h-14h
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do servidor
@@ -528,7 +528,7 @@ const fmtDateTimeBr = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone:
 function emailTemplate(title, lines, options = {}) {
   const cleanLines = lines.filter(Boolean);
   const text = [title, '', ...cleanLines, '', 'PSI Social · Clínica de psicologia online',
-    'Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.',
+    'Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.',
     `${options.ctaLabel || 'Acesse'}: ${options.ctaUrl || APP_URL}`,
     'Este é um e-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.'].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;color:#17324a;line-height:1.55;max-width:640px;margin:auto">
@@ -537,7 +537,7 @@ function emailTemplate(title, lines, options = {}) {
     ${cleanLines.map(l => `<p>${escHtml(l)}</p>`).join('')}
     <p><a href="${escHtml(options.ctaUrl || APP_URL)}" style="display:inline-block;background:#0f766e;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:bold">${escHtml(options.ctaLabel || 'Acessar a PSI Social')}</a></p>
     <hr style="border:0;border-top:1px solid #dce7ef">
-    <p style="color:#5b7186;font-size:13px">Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.<br>
+    <p style="color:#5b7186;font-size:13px">Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.<br>
     E-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.</p></div>`;
   return { text, html };
 }
@@ -4523,7 +4523,7 @@ function validateStaffPayload(body, existing = null) {
   };
   if (roles.includes('psicologo')) {
     const crp = normalizeCrp(body.crp ?? existing?.crp);
-    if (!crp) return { error: 'Perfil psicóloga/o exige CRP válido no formato 04/87186, atendimentos e disponibilidade.' };
+    if (!crp) return { error: 'Perfil psicóloga/o exige CRP válido no formato 04/87168, atendimentos e disponibilidade.' };
     if (Array.isArray(body.specialties) && !body.specialties.some(x => SERVICES.includes(cleanText(x, 60)))) return { error: 'Perfil psicóloga/o exige pelo menos um atendimento.' };
     if (body.availability && Array.isArray(body.availability.days) && !body.availability.days.length) return { error: 'Perfil psicóloga/o exige disponibilidade em pelo menos um dia útil.' };
     if (body.availability && Array.isArray(body.availability.hours) && !body.availability.hours.length) return { error: 'Perfil psicóloga/o exige pelo menos um horário de disponibilidade.' };
@@ -6881,15 +6881,15 @@ app.post('/api/admin/clients-cleanup', requireAuth(['administrador_geral']), wra
 
 /* ---------- Seed seguro ---------- */
 const MARKETING_SEED = [
-  ['Conheça a PSI Social', 'Post', 'Institucional', 'Apresentar a clínica online, quem atende e como funciona o primeiro contato.', 'Conheça a PSI Social, clínica de psicologia online. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
-  ['Como funciona a terapia online?', 'Carrossel', 'Online', 'Passo a passo: agendamento, link da sessão, ambiente reservado, duração de 50 minutos.', 'Terapia online com sigilo e horário marcado. Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
+  ['Conheça a PSI Social', 'Post', 'Institucional', 'Apresentar a clínica online, quem atende e como funciona o primeiro contato.', 'Conheça a PSI Social, clínica de psicologia online. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
+  ['Como funciona a terapia online?', 'Carrossel', 'Online', 'Passo a passo: agendamento, link da sessão, ambiente reservado, duração de 50 minutos.', 'Terapia online com sigilo e horário marcado. Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
   ['O que acontece na primeira sessão?', 'Reel', 'Terapia', 'Vídeo curto da Bruna explicando acolhimento, escuta e combinados, sem promessas.', 'A primeira sessão é um momento de escuta e acolhimento.'],
   ['Ansiedade: informação, não rótulo', 'Carrossel', 'Ansiedade', 'Informação geral sobre ansiedade sem diagnosticar quem lê; quando buscar avaliação.', 'Informação ajuda a entender sinais e buscar cuidado com responsabilidade.'],
   ['4 ideias comuns sobre terapia', 'Carrossel', 'Terapia', 'Mitos e fatos: terapia não é só para crise, sigilo, constância, processo.', 'Terapia é processo, com escuta profissional e sigilo.'],
   ['Psicologia infantil: como começa?', 'Post', 'Infantil', 'Explicar participação dos responsáveis e primeira conversa.', 'No atendimento infantil, a família participa do processo desde o início.'],
   ['Sono e emoções', 'Reel', 'Bem-estar', 'Relação entre rotina de sono e emoções, dicas gerais sem prescrição.', 'Sono e emoções conversam. Pequenos cuidados de rotina podem ajudar.'],
   ['Sigilo profissional', 'Post', 'Ética', 'Explicar sigilo e limites previstos em lei/ética, de forma simples.', 'Sigilo profissional é parte central do cuidado psicológico.'],
-  ['Quem atende na PSI Social', 'Post', 'Institucional', 'Apresentar Bruna com nome, título e CRP; formação somente com dados reais confirmados.', 'Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.'],
+  ['Quem atende na PSI Social', 'Post', 'Institucional', 'Apresentar Bruna com nome, título e CRP; formação somente com dados reais confirmados.', 'Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.'],
   ['Google Ads: Pesquisa (janeiro)', 'Google Ads', 'Captação', 'Teste de R$ 500 somente rede de Pesquisa: psicólogo online, terapia online, consulta psicológica online; negativas: grátis, SUS, curso, emprego, casal. Medir primeira consulta paga.', ''],
   ['Resposta rápida no direct', 'WhatsApp', 'Atendimento', 'Modelo acolhedor: explicar online, horários e próximos passos; valores só de forma factual na contratação.', 'Olá! Obrigado pelo contato com a PSI Social. Posso te explicar como funciona o atendimento online?'],
   ['Destaques do Instagram', 'Stories', 'Institucional', 'Como funciona, Quem atende, Online, Infantil, Dúvidas — sempre identificando Bruna/CRP.', ''],
@@ -6956,7 +6956,8 @@ async function seed() {
     // Sem ADMIN_PASSWORD_FORCE_UPDATE=true, uma conta existente nunca é sobrescrita.
   }
   const freshUsers = await store.all('users');
-  const brunaExisting = freshUsers.find(u => hasRole(u, 'psicologo') && (u.crp === PSYCHOLOGIST.crp || u.name === PSYCHOLOGIST.name));
+  const brunaExisting = freshUsers.find(u => hasRole(u, 'psicologo') && u.name === PSYCHOLOGIST.name)
+    || freshUsers.find(u => hasRole(u, 'psicologo') && u.crp === PSYCHOLOGIST.crp);
   if (process.env.PSYCHOLOGIST_EMAIL && process.env.PSYCHOLOGIST_PASSWORD && !freshUsers.some(u => u.email === process.env.PSYCHOLOGIST_EMAIL.toLowerCase())) {
     await store.insert('users', {
       id: uid('usr'), name: PSYCHOLOGIST.name, email: process.env.PSYCHOLOGIST_EMAIL.toLowerCase(),
@@ -6975,20 +6976,30 @@ async function seed() {
     });
   } else {
     const patch = {};
-    // Correção confirmada pelo dono em 2026-12-22: CRP correto termina em 86.
-    if (!brunaExisting.crp || brunaExisting.crp === 'CRP 04/87168') patch.crp = PSYCHOLOGIST.crp;
+    // Correção confirmada pela carteira profissional em 2026-12-22.
+    if (brunaExisting.name === PSYCHOLOGIST.name && brunaExisting.crp !== PSYCHOLOGIST.crp) patch.crp = PSYCHOLOGIST.crp;
     if (!brunaExisting.specialties) patch.specialties = [...SERVICES];
     if (!brunaExisting.availability) patch.availability = sanitizeAvailability();
     if (brunaExisting.bookable === undefined) patch.bookable = true;
     if (!brunaExisting.status) patch.status = brunaExisting.passwordHash ? 'active' : 'pending';
     if (Object.keys(patch).length) await store.update('users', brunaExisting.id, patch);
   }
-  // Migração do CRP antigo gravado em agendamentos/legendas já existentes.
+  // Migração do CRP gravado em agendamentos/legendas já existentes da Bruna.
   for (const appt of await store.all('appointments')) {
-    if (appt.psychologistCrp === 'CRP 04/87168') await store.update('appointments', appt.id, { psychologistCrp: PSYCHOLOGIST.crp });
+    const isBruna = appt.psychologistName === PSYCHOLOGIST.name || (brunaExisting && appt.psychologistId === brunaExisting.id);
+    if (isBruna && appt.psychologistCrp !== PSYCHOLOGIST.crp) {
+      await store.update('appointments', appt.id, { psychologistCrp: PSYCHOLOGIST.crp });
+    }
   }
   for (const idea of await store.all('marketing_ideas')) {
-    if (String(idea.caption || '').includes('87168')) await store.update('marketing_ideas', idea.id, { caption: idea.caption.replaceAll('87168', '87186') });
+    const patch = {};
+    for (const field of ['caption', 'script']) {
+      const value = String(idea[field] || '');
+      if (!value.includes(PSYCHOLOGIST.name)) continue;
+      const corrected = value.replace(/CRP\s*04\/\d{4,6}/gi, PSYCHOLOGIST.crp);
+      if (corrected !== value) patch[field] = corrected;
+    }
+    if (Object.keys(patch).length) await store.update('marketing_ideas', idea.id, patch);
   }
   const ideas = await store.all('marketing_ideas');
   if (!ideas.length) {

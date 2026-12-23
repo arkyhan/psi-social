@@ -710,8 +710,8 @@ const views = {
       </div>
       <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
         <figure class="hero-photo">
-          <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
-          <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87186</span></figcaption>
+          <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
+          <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87168</span></figcaption>
         </figure>
         <p class="eyebrow">Próximos horários</p>
         ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
@@ -740,7 +740,7 @@ const views = {
     <ul class="trust-band" aria-label="Informações do atendimento">
       <li><strong>Somente online</strong><span>sessões de 50 minutos</span></li>
       <li><strong>Sigilo profissional</strong><span>anotações só com a psicóloga</span></li>
-      <li><strong>Profissional identificada</strong><span>Bruna Rafaela Vieira Rocha · CRP 04/87186</span></li>
+      <li><strong>Profissional identificada</strong><span>Bruna Rafaela Vieira Rocha · CRP 04/87168</span></li>
       <li><strong>Pagamento online</strong><span>via Mercado Pago, com confirmação automática</span></li>
     </ul>
     <section class="section-clean">
@@ -762,12 +762,12 @@ const views = {
 
     <section class="section-clean who-band">
       <figure class="who-photo">
-        <picture><source srcset="/bruna-psicologia.webp" type="image/webp"><img src="/bruna-psicologia.jpg" width="640" height="800" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186" loading="lazy" decoding="async"></picture>
+        <picture><source srcset="/bruna-psicologia.webp" type="image/webp"><img src="/bruna-psicologia.jpg" width="640" height="800" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168" loading="lazy" decoding="async"></picture>
       </figure>
       <div class="who-copy">
         <p class="eyebrow">Quem atende</p>
         <h2>Bruna Rafaela Vieira Rocha</h2>
-        <p class="muted">Psicóloga · CRP 04/87186 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
+        <p class="muted">Psicóloga · CRP 04/87168 · atendimentos online de terapia, ansiedade, depressão e infantil.</p>
       </div>
       <button class="btn primary" data-nav="booking">Quero agendar agora</button>
     </section>
@@ -790,7 +790,7 @@ const views = {
     app.innerHTML = `<div class="page-head"><p class="eyebrow">Atendimentos</p><h1>Escolha por onde começar</h1>
     <p class="lead">Somente online · 50 minutos · dias úteis, 8h às 18h (pausa 12h–14h).</p></div>
     <div class="grid service-grid">${pub.services.map(x => `<article class="card service-card"><h2>${x}</h2><p class="muted">${SERVICE_INFO[x] || ''}</p><button class="btn primary" data-service="${x}">Agendar ${x.toLowerCase()}</button></article>`).join('')}</div>
-    <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186.</p>`;
+    <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>`;
     bindServiceShortcuts();
   },
   plans() {
@@ -801,7 +801,7 @@ const views = {
   },
   terms() {
     app.innerHTML = `<h1>Termos e privacidade</h1><div class="card">
-    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.</p>
+    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, dias úteis das 8h às 18h, sem atendimentos das 12h às 14h. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(100)}; demais ${money(160)} (${money(80)} + ${money(80)}). Planos de créditos: Essencial 4/${money(610)}, Continuidade 8/${money(1150)}, Semestral 24/${money(3260)}, Anual 48/${money(6140)}. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
@@ -830,7 +830,7 @@ const views = {
       ['dashboard', 'Painel da equipe', '⌂', { nav: 'dashboard' }],
       ['profile', 'Minha conta', '◉', { active: true, onclick: "void(0)" }],
       ['logout', 'Sair', '↩', { nav: 'logout' }],
-    ], foot: 'Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186' })}
+    ], foot: 'Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168' })}
     <div class="ux-main">
     <div class="ux-page-head"><p class="eyebrow">Minha conta</p><h1>Perfil e senha</h1>
     <p class="muted">Seus dados de acesso. Para consultas, pagamentos e agenda, use o Painel.</p></div>`) + `
@@ -984,13 +984,13 @@ async function guestBooking() {
         <p class="eyebrow">Agendar</p>
         <h1>${bookingEntryMode === 'planos' ? 'Planos de créditos' : 'Como você quer agendar?'}</h1>
         <p class="lead">${bookingEntryMode === 'planos' ? 'Escolha um plano para revisar o resumo antes de pagar. Sem mensalidade.' : 'Consulta avulsa ou plano de créditos — você decide. Plano não é obrigatório.'}</p>
-        <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87186')} · sessão online de 50 minutos.</p>
+        <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
         <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
       </div>
       ${bookingChoiceHtml(bookingEntryMode)}
       ${bookingEntryMode === 'planos' ? `<section class="section-clean booking-plans">${planCardsHtml()}
         <section class="card whatsapp-contact" aria-label="Contato pelo WhatsApp">
-          <div><h2>Dúvidas sobre agendamento?</h2><p class="muted">Fale com a clínica pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY}. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186.</p></div>
+          <div><h2>Dúvidas sobre agendamento?</h2><p class="muted">Fale com a clínica pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY}. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p></div>
           ${whatsappLinkHtml()}
         </section></section>` : ''}
     </section>`;
@@ -1009,7 +1009,7 @@ async function guestBooking() {
       <h1>Escolha tipo, dia e hora</h1>
       <p><button type="button" class="link-btn" id="guestChangeMode">← Trocar: consulta avulsa ou plano de créditos</button></p>
       <p class="lead">Sem criar senha agora. Só no final pedimos nome, CPF, e-mail e telefone, na mesma tela.</p>
-      <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87186')} · sessão online de 50 minutos.</p>
+      <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
       <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
     </div>
     <ol class="guest-steps" aria-label="Etapas do agendamento">
@@ -1202,7 +1202,7 @@ function openGuestQuickRegisterModal() {
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
     </div>
-    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87186</span></p>
+    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
         <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
@@ -1499,7 +1499,7 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         ${appt ? `<p><span>Atendimento</span><strong>${esc(appt.service || 'Consulta online')}</strong></p>
         <p><span>Profissional</span><strong>${esc(appt.psychologistName || '')}${appt.psychologistCrp ? ` · ${esc(appt.psychologistCrp)}` : ''}</strong></p>
         ${when ? `<p><span>Data e horário</span><strong>${esc(when)}<small>horário de Brasília</small></strong></p>` : ''}` : ''}
-        ${plan ? `<p><span>Profissional</span><strong>Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186</strong></p>
+        ${plan ? `<p><span>Profissional</span><strong>Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168</strong></p>
         <p><span>Plano</span><strong>${esc(plan.name)}</strong></p>
         <p><span>Consultas</span><strong>${plan.credits} créditos de consulta</strong></p>
         <p><span>Validade</span><strong>${esc(plan.validityLabel)}</strong></p>` : ''}
@@ -1993,7 +1993,7 @@ async function clientDashboard() {
     <p class="eyebrow">Minha área</p>
     <h1>Olá, ${esc(me.name.split(' ')[0])}</h1>
     <p class="muted">Sua próxima consulta, créditos e agendamento — aqui mesmo, no site da PSI Social.</p>
-    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186 · Sessões online de 50 min, dias úteis 8h–18h (pausa 12h–14h, Brasília).</p>
+    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · Sessões online de 50 min, dias úteis 8h–18h (pausa 12h–14h, Brasília).</p>
   </div>
   <nav class="client-tabs" aria-label="Minha área">
     <button type="button" class="client-tab active" data-ux-tab="inicio" aria-current="page" onclick="uxTab(this,'inicio')">Início${pendingPay.length ? ` <span class="client-tab-badge">${pendingPay.length}</span>` : ''}</button>
@@ -2017,7 +2017,7 @@ async function clientDashboard() {
           <div class="ux-next-when"><strong>${fmtTime(nextAppt.slot)}</strong><span>${fmtDayLong(nextAppt.slot)}</span></div>
           <div class="ux-next-info">
             <p class="summary-main">${esc(nextAppt.service)} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
-            <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186.</p>
+            <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>
             ${nextAppt.sessionLink
               ? `<a class="btn primary btn-lg" href="${esc(nextAppt.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>`
               : '<p class="muted small">O link da sessão chega entre 24h e 2h antes, aqui e por e-mail.</p>'}
@@ -2032,7 +2032,7 @@ async function clientDashboard() {
           ? 'Precisa mudar? Remarque online até 24 horas antes, sem perder o pagamento ou crédito.'
           : 'Remarcação online até 24 horas antes. Para mudar com menos antecedência, fale com a clínica.'}</p>`
       : `<h2>Nenhuma consulta marcada</h2>
-        <p class="muted">Escolha um dia e horário no calendário. Sessão online de 50 minutos com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186.</p>
+        <p class="muted">Escolha um dia e horário no calendário. Sessão online de 50 minutos com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p>
         <button type="button" class="btn primary btn-lg" onclick="uxTab(this,'agendar',true)">Ver horários e agendar</button>`}
     </section>
 
@@ -2060,7 +2060,7 @@ async function clientDashboard() {
       <div>
         <p class="eyebrow">Agendar consulta</p>
         <h2>Veja os horários livres</h2>
-        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186. Horários de Brasília (São Paulo).</p><p class="booking-choice-note">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
+        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Horários de Brasília (São Paulo).</p><p class="booking-choice-note">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
         <p class="schedule-label">Escolha o atendimento</p>
       <div class="service-chips" id="serviceChoices" role="group" aria-label="Atendimento">
         ${pub.services.map(x => `<button type="button" class="chip ${x === selectedService ? 'selected' : ''}" data-service-choice="${x}" aria-pressed="${x === selectedService}">${x}</button>`).join('')}
@@ -4440,7 +4440,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
     ['logout', 'Sair', '↩', { nav: 'logout' }]);
   app.innerHTML = `<div class="ux-shell ux-admin admin-shell">
     ${uxSideNav({ label: 'Áreas do painel', items: navItems,
-      foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87186<br>Administração não vê anotações clínicas.` })}
+      foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168<br>Administração não vê anotações clínicas.` })}
     <div class="ux-main">
       <div class="ux-page-head ux-admin-head">
         <div><p class="eyebrow">PSI Social · ${isAdmin ? 'administrador' : 'equipe'} · ${esc(roleLabelUi())}</p>
@@ -5182,7 +5182,7 @@ function staffFormHtml(member = null) {
       ${stepHead(3,'Acesso','Como a pessoa entra no sistema. Dados de psicóloga/o só aparecem para esse perfil.')}
       <div id="psychFields" class="span-2" ${isPsych ? '' : 'hidden'}>
         <div class="form-grid">
-          <label>CRP obrigatório<input name="crp" value="${esc(member?.crp || '')}" placeholder="CRP 04/87186"></label>
+          <label>CRP obrigatório<input name="crp" value="${esc(member?.crp || '')}" placeholder="CRP 04/87168"></label>
           ${actorIsAdmin ? `<label>Repasse opcional (%)<input name="revenueSharePercent" type="number" min="0" max="100" step="0.1" value="${member?.revenueSharePercent ?? ''}" placeholder="Ex.: 50"></label>` : ''}
           <label class="span-2">Bio curta opcional<textarea name="bio" maxlength="600" placeholder="Somente informações reais confirmadas pela profissional.">${esc(member?.bio || '')}</textarea></label>
           <fieldset class="span-2"><legend>Atendimentos</legend><div class="check-grid">
@@ -5357,7 +5357,7 @@ async function adminMarketing() {
   if (adminState.marketingStatus) params.set('status', adminState.marketingStatus);
   const m = await api(`/api/admin/marketing?${params}`);
   const ideas = m.ideas;
-  return `<section aria-label="Marketing"><p class="muted small">Antes de publicar: identificar Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186; sem preço como chamariz, promoção ou promessa de resultado.</p>
+  return `<section aria-label="Marketing"><p class="muted small">Antes de publicar: identificar Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168; sem preço como chamariz, promoção ou promessa de resultado.</p>
   ${adminState.marketingFormOpen ? `<section class="card form-panel" id="ideaFormCard"><div class="section-head"><h3>Nova ideia</h3><button type="button" class="btn" onclick="toggleMarketingForm(false)">Fechar</button></div><form id="ideaForm" class="form-grid">
     <label>Título<input name="title" required></label>
     <label>Formato<select name="format"><option>Post</option><option>Carrossel</option><option>Reel</option><option>Stories</option><option>Google Ads</option><option>WhatsApp</option></select></label>
@@ -5442,7 +5442,7 @@ async function adminSettings(data) {
       <p class="small" id="emailTestResult" role="status"></p>
     </section>
     <section class="card" id="cfg-regras"><h3>Regras vigentes</h3>
-      <p><strong>Quem atende:</strong> Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87186.</p>
+      <p><strong>Quem atende:</strong> Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
       <p><strong>Atendimentos:</strong> terapia, ansiedade, depressão e infantil. Somente online, sem terapia de casal.</p>
       <p><strong>Valores:</strong> primeira ${money(out.prices.first)}; demais ${money(out.prices.follow)} (${money(out.prices.deposit)} + ${money(out.prices.deposit)}).</p>
       <p><strong>Planos:</strong> ${out.plans.map(p => `${esc(p.name)} ${p.credits}/${money(p.price)}`).join(' · ')}.</p>
@@ -5657,7 +5657,7 @@ function bindAdminForms() {
       }
       if (step === 3) {
         if (checked('roles').includes('psicologo')) {
-          if (!/^\d{2}\/\d{4,6}$/.test(val('crp').replace(/^CRP\s*/i,''))) return failStep('Perfil psicóloga/o exige CRP válido, ex.: CRP 04/87186.', '[name="crp"]');
+          if (!/^\d{2}\/\d{4,6}$/.test(val('crp').replace(/^CRP\s*/i,''))) return failStep('Perfil psicóloga/o exige CRP válido, ex.: CRP 04/87168.', '[name="crp"]');
           if (!checked('specialties').length) return failStep('Marque pelo menos um atendimento.', 'input[name="specialties"]');
           if (!checked('days').length || !checked('hours').length) return failStep('Marque dias e horários de disponibilidade.', 'input[name="days"]');
         }
@@ -6150,7 +6150,7 @@ window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing'
   } catch (err) {
     app.innerHTML = `<section class="card auth-card" role="alert"><h1>Não foi possível carregar agora</h1>
       <p class="muted">${esc(err.message || 'Tente novamente em instantes.')}</p>
-      <p class="muted small">Quem atende: Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87186. Em emergência, ligue CVV 188.</p>
+      <p class="muted small">Quem atende: Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168. Em emergência, ligue CVV 188.</p>
       <button type="button" class="btn primary btn-block" onclick="location.reload()">Tentar novamente</button></section>`;
     return;
   }
