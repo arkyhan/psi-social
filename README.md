@@ -258,7 +258,12 @@ Contratos para o painel (todas as rotas exigem login; erros retornam
   `appointment_balance_reminder_24h`, `appointment_balance_reminder_2h`
   (consulta confirmada com `remainingDue > 0`) e
   `credit_expiry_reminder_7d`, `credit_expiry_reminder_1d`
-  (plano ativo com créditos restantes).
+  (plano ativo com créditos restantes) e `first_session_continuity`
+  (v75: 30 min após o fim da primeira consulta com presença registrada;
+  agradecimento + link `#agendar`, sem cupom/desconto/preço/pressão;
+  não envia em falta/cancelamento, se não for a primeira, se já houver
+  próxima consulta registrada ou depois de 48h do vencimento; reenvio
+  na fila também só por 48h).
 - Janelas sem sobreposição: 24h para (2h, 24h], 2h para (0, 2h];
   créditos 7d para (1d, 7d], 1d para (0, 1d].
 - Idempotência: chave `type + relatedId` na `email_queue`

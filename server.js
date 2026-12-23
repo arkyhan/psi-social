@@ -3144,6 +3144,7 @@ app.post('/api/psychologist/appointments/:id', requireAuth(['psicologo']), wrap(
   if (['completed', 'no_show'].includes(attendance)) {
     if (new Date(appt.slot) > new Date()) return res.status(400).json({ error: 'Presença/falta só pode ser registrada a partir do horário da consulta.' });
     patch.status = attendance;
+    patch.attendanceRecordedAt = nowIso();
   }
   const updated = await store.update('appointments', appt.id, patch);
   await audit(req.user, 'psychologist_appointment_update', appt.id);
@@ -4604,7 +4605,7 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
     if (nextStatus === 'confirmed' && !['confirmed', 'held'].includes(appt.status)) {
       return res.status(409).json({ error: 'Consulta encerrada não volta para confirmada por aqui.' });
     }
-    patch.status = nextStatus; changed.push('status');
+    patch.status = nextStatus; patch.attendanceRecordedAt = nowIso(); changed.push('status');
   }
   // Valor/status de pagamento (pago somente via mark-paid, p/ auditoria/caixa).
   const rawPrice = body.price ?? body.customPrice ?? body.amount ?? body.value;
@@ -6140,7 +6141,7 @@ app.patch('/api/admin/appointments/:id' , requireAuth(['administrador_geral', 'r
     if (attendance === 'confirmed' && !['confirmed', 'held'].includes(appt.status)) {
       return res.status(409).json({ error: 'Consulta encerrada não volta para confirmada por aqui.' });
     }
-    patch.status = attendance; changed.push('attendance');
+    patch.status = attendance; patch.attendanceRecordedAt = nowIso(); changed.push('attendance');
   }
   if (!changed.length) return res.status(400).json({ error: 'Informe psicóloga/o, link da sessão ou presença.' });
   const updated = await store.update('appointments', appt.id, patch);
@@ -6879,7 +6880,11 @@ app.post('/api/admin/marketing', requireAuth(['administrador_geral']), wrap(asyn
 
 /* ---------- Lembretes por e-mail (idempotentes) ----------
    Tipos: session_reminder_24h/2h, appointment_balance_reminder_24h/2h,
-   credit_expiry_reminder_7d/1d. A chave de idempotência é type+relatedId
+   credit_expiry_reminder_7d/1d e first_session_continuity (v75: 30 min
+   após o fim da primeira consulta com presença, sem cupom/desconto/
+   pressão — só agradecimento e link para agendar a próxima, se a
+   pessoa quiser; não sai se já houver próxima consulta registrada).
+   A chave de idempotência é type+relatedId
    na email_queue (relatedId inclui o horário/vencimento, então remarcar
    ou prorrogar gera um novo lembrete) + campo `reminders` no registro.
    Janelas sem sobreposição: 24h vale para (2h, 24h], 2h para (0, 2h];
@@ -6894,6 +6899,7 @@ function reminderConfig() {
       'session_reminder_24h', 'session_reminder_2h',
       'appointment_balance_reminder_24h', 'appointment_balance_reminder_2h',
       'credit_expiry_reminder_7d', 'credit_expiry_reminder_1d',
+      'first_session_continuity',
     ],
   };
 }
@@ -6915,7 +6921,7 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
     store.all('appointments'), store.all('user_plans'), store.all('users'), store.all('email_queue'),
   ]);
   const usersById = new Map(users.map(u => [u.id, u]));
-  const queuedKeys = new Set(emailQueue.filter(m => ['sent','sent_test','pending'].includes(m.status)).map(m => `${m.type}:${m.relatedId}`));
+  const queuedKeys = new Set(emailQueue.filter(m => ['sent','sent_test','pending','error','expired'].includes(m.status)).map(m => `${m.type}:${m.relatedId}`));
   if (!dryRun) await retryPendingEmails(store, 20).catch(() => null);
   const summary = {
     ok: true, dryRun: Boolean(dryRun), source, ranAt: nowIso(),
@@ -6925,7 +6931,7 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
   };
   const pushDetail = (detail) => { if (summary.details.length < 200) summary.details.push(detail); };
 
-  async function queueReminderOnce({ type, relatedId, alreadyMarked, to, subject, title, lines, ref }) {
+  async function queueReminderOnce({ type, relatedId, alreadyMarked, to, subject, title, lines, ref, options }) {
     const key = `${type}:${relatedId}`;
     if (alreadyMarked || queuedKeys.has(key)) {
       summary.skippedDuplicates += 1;
@@ -6944,7 +6950,7 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
       pushDetail({ type, relatedId, ...ref, status: 'would_queue' });
       return { dryRun: true };
     }
-    const record = await sendTemplateEmail(to, subject, title, lines, type, relatedId);
+    const record = await sendTemplateEmail(to, subject, title, lines, type, relatedId, options || {});
     if (!record) {
       summary.errors += 1;
       pushDetail({ type, relatedId, ...ref, status: 'error' });
@@ -7056,6 +7062,62 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
       userPlan = await store.update('user_plans', userPlan.id, {
         reminders: { ...(userPlan.reminders || {}), [field]: { expiresAt: userPlan.expiresAt, queuedAt: nowIso(), emailId: record.id || null } },
       }) || userPlan;
+    }
+  }
+
+  /* Continuidade pós-primeira consulta (v75): 30 min depois do fim da
+     sessão (slot + 50 min + 30 min) e só com presença registrada
+     (status completed). Sem cupom, desconto, preço ou pressão: agradece
+     e oferece o link de agendamento para quem quiser continuar.
+     Não envia se: falta/cancelamento (status != completed), não é a
+     primeira consulta do cliente, já existe próxima consulta registrada
+     (confirmada, reservada, realizada, cancelada ou falta posterior) ou
+     passou da janela de 48h após o vencimento (não dispara atrasado
+     para consulta antiga, ex.: no primeiro deploy). */
+  for (const original of appointments) {
+    if (original.status !== 'completed') continue;
+    const slotMs = new Date(original.slot).getTime();
+    if (!Number.isFinite(slotMs)) continue;
+    const sessionEndMs = slotMs + 50 * 60e3;
+    const recordedMs = new Date(original.attendanceRecordedAt || '').getTime();
+    // Presença marcada tarde: espera a marcação, mas nunca antes de
+    // 30 min após o fim da sessão.
+    const dueMs = Math.max(sessionEndMs + 30 * 60e3, Number.isFinite(recordedMs) ? recordedMs : 0);
+    if (now < dueMs || now > dueMs + 48 * 3600e3) continue;
+    const others = appointments.filter(a => a.clientId === original.clientId && a.id !== original.id);
+    const earlierHistory = others.some(a => new Date(a.slot).getTime() < slotMs
+      && ['confirmed', 'completed', 'no_show'].includes(a.status));
+    const isFirstConsultation = original.isFirst === true
+      || (original.isFirst === undefined && !earlierHistory);
+    if (!isFirstConsultation || earlierHistory) continue;
+    const hasNext = others.some(a => new Date(a.slot).getTime() > slotMs
+      && ['confirmed', 'held', 'completed', 'cancelled', 'no_show'].includes(a.status));
+    if (hasNext) continue;
+    summary.scannedAppointments += 1;
+    const client = usersById.get(original.clientId);
+    if (client && ['inactive', 'archived'].includes(client.status || '')) continue;
+    const firstName = client && client.name ? client.name.split(' ')[0] : '';
+    const record = await queueReminderOnce({
+      type: 'first_session_continuity',
+      relatedId: original.id,
+      alreadyMarked: Boolean(original.reminders && original.reminders.firstContinuity),
+      to: client && client.email,
+      subject: 'Obrigado pela primeira consulta — PSI Social',
+      title: 'Obrigado pela primeira consulta',
+      lines: [
+        firstName ? `Olá, ${firstName}.` : 'Olá.',
+        'Obrigado pela primeira consulta na PSI Social.',
+        'Se fizer sentido para você continuar o acompanhamento, é só escolher um novo dia e horário na agenda online. A decisão de seguir, e em que ritmo, é sua — sem compromisso.',
+        'Se você já agendou a próxima consulta, desconsidere este e-mail.',
+        'Em caso de dúvida, fale com a clínica pelo WhatsApp ou responda a este e-mail.',
+      ],
+      options: { ctaLabel: 'Agendar próxima consulta', ctaUrl: `${APP_URL}/#agendar` },
+      ref: { appointmentId: original.id, clientId: original.clientId },
+    });
+    if (record && !dryRun) {
+      await store.update('appointments', original.id, {
+        reminders: { ...(original.reminders || {}), firstContinuity: { slot: original.slot, queuedAt: nowIso(), emailId: record.id || null } },
+      }).catch(() => null);
     }
   }
 

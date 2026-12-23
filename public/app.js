@@ -5543,7 +5543,7 @@ async function adminSettings(data) {
   const mail = out.email || {};
   const queueRows = (out.emailQueue || []).map(m => `<tr>
     ${td('Quando', fmtDate(m.createdAt))}${td('Para', esc(m.to))}${td('Assunto', esc(m.subject))}
-    ${td('Tipo', esc(m.type))}${td('Status', badge(statusLabel(m.status), m.status))}
+    ${td('Tipo', esc(m.type === 'first_session_continuity' ? 'Continuidade pós-1ª consulta' : m.type))}${td('Status', badge(statusLabel(m.status), m.status))}
     ${td('Detalhe', m.error ? esc(m.error) : (m.sentAt ? 'Enviado em ' + fmtDate(m.sentAt) : '—'))}
   </tr>`);
   return `<section class="ux-section settings-section">
@@ -5595,7 +5595,7 @@ async function adminSettings(data) {
         ${mail.storedPasswordConfigured ? '<button class="btn danger" onclick="removeEmailPassword()">Remover senha salva</button>' : ''}
         <button class="btn" onclick="adminTab('settings')">Atualizar fila</button>
       </div>
-      <p class="muted small">Envios: boas-vindas, reserva, pagamento confirmado, plano ativado, cancelamento/remarcação, link da sessão para o cliente e avisos internos. Senhas e anotações clínicas nunca são enviadas por e-mail.</p>
+      <p class="muted small">Envios: boas-vindas, reserva, pagamento confirmado, plano ativado, cancelamento/remarcação, link da sessão, continuidade após a primeira consulta (30 min depois, sem cupom/desconto) e avisos internos. Senhas e anotações clínicas nunca são enviadas por e-mail.</p>
       <p class="small" id="emailTestResult" role="status"></p>
     </section>
     <section class="card" id="cfg-regras"><h3>Regras vigentes</h3>
@@ -5607,7 +5607,7 @@ async function adminSettings(data) {
       <p class="muted small">Preços e regras comerciais não são alterados nesta tela para evitar mudança acidental.</p>
     </section>
     <section class="card admin-tool-card" id="cfg-ferramentas"><h3>Lembretes de consultas</h3>
-      <p class="muted small">Executa agora a verificação de lembretes devidos das próximas consultas, sem esperar a rotina automática. Use depois de corrigir o e-mail ou quando quiser conferir na hora.</p>
+      <p class="muted small">Executa agora a verificação de lembretes devidos das próximas consultas e do e-mail de continuidade (30 min após a primeira consulta com presença, só se ainda não houver próxima agendada), sem esperar a rotina automática. Use depois de corrigir o e-mail ou quando quiser conferir na hora.</p>
       <div class="form-actions">
         <button type="button" class="btn primary" data-admin-action="reminders-run">Executar lembretes agora</button>
       </div>
