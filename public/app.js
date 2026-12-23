@@ -4976,48 +4976,91 @@ function adminFinance(data) {
   const report = data.financeReport || { cashflow:{inflow:0,outflow:0,net:0,months:[]}, categories:[], payable:{total:0,overdue:0,due7:0,count:0,items:[]}, receivable:{total:0,overdue:0,due7:0,count:0,items:[]}, dre:{revenue:0,refunds:0,expenses:0,result:0,margin:null}, health:{score:0,label:'Sem dados',projectedNet:0} };
   const monthLabel = (key) => { const [y,m] = String(key).split('-'); return `${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][Number(m)-1] || m}/${String(y).slice(2)}`; };
   const maxMonth = Math.max(1, ...(report.cashflow.months || []).flatMap(m => [m.inflow, m.outflow]));
-  const chartHtml = `<div class="finance-chart" role="img" aria-label="Gráfico de entradas e saídas dos últimos seis meses">${(report.cashflow.months || []).map(m => `<div class="finance-chart-month"><div class="finance-bars"><span class="finance-bar in" style="height:${Math.max(2, m.inflow/maxMonth*100)}%" title="Entradas ${money(m.inflow)}"></span><span class="finance-bar out" style="height:${Math.max(2, m.outflow/maxMonth*100)}%" title="Saídas ${money(m.outflow)}"></span></div><small>${monthLabel(m.month)}</small><strong class="${m.net<0?'error':'ok'}">${money(m.net)}</strong></div>`).join('')}</div><p class="finance-legend"><span class="legend-in"></span>Entradas <span class="legend-out"></span>Saídas · valor abaixo = saldo do mês</p>`;
+  const moneyShort = (v) => { const n = Number(v || 0); if (!n) return '0'; if (Math.abs(n) >= 1000) return (n/1000).toLocaleString('pt-BR',{maximumFractionDigits:1}) + 'k'; return String(Math.round(n)); };
+  const chartMonths = report.cashflow.months || [];
+  const chartHtml = chartMonths.some(m => m.inflow || m.outflow)
+    ? `<div class="fin-chart" role="img" aria-label="Gráfico de entradas e saídas dos últimos seis meses. ${chartMonths.map(m => `${monthLabel(m.month)}: entrou ${money(m.inflow)}, saiu ${money(m.outflow)}, saldo ${money(m.net)}`).join('. ')}">
+        <div class="fin-chart-grid" aria-hidden="true"><span>${moneyShort(maxMonth)}</span><span>${moneyShort(maxMonth/2)}</span><span>0</span></div>
+        <div class="fin-chart-cols">${chartMonths.map(m => `<div class="fin-chart-col">
+          <div class="fin-bars">
+            <span class="fin-bar-wrap"><em class="fin-bar-val in">${m.inflow ? moneyShort(m.inflow) : ''}</em><span class="fin-bar in" style="height:${m.inflow ? Math.max(3, m.inflow/maxMonth*100) : 0}%"></span></span>
+            <span class="fin-bar-wrap"><em class="fin-bar-val out">${m.outflow ? moneyShort(m.outflow) : ''}</em><span class="fin-bar out" style="height:${m.outflow ? Math.max(3, m.outflow/maxMonth*100) : 0}%"></span></span>
+          </div>
+          <small>${monthLabel(m.month)}</small>
+          <strong class="fin-chart-net ${m.net<0?'neg':'pos'}">${m.net>0?'+':''}${moneyShort(m.net)}</strong>
+        </div>`).join('')}</div>
+      </div>
+      <p class="finance-legend"><span class="legend-in"></span>Entrou <span class="legend-out"></span>Saiu <span class="fin-legend-note">valores em R$ (k = mil) · embaixo, saldo do mês</span></p>`
+    : emptyState('Ainda sem movimento', 'Quando entrar ou sair dinheiro, o gráfico dos últimos 6 meses aparece aqui.');
   const categoriesHtml = report.categories?.length ? `<div class="finance-categories">${report.categories.map(c => { const max = Math.max(1, ...report.categories.map(x=>x.total)); return `<div class="finance-category"><div><strong>${esc(c.name)}</strong><small>${c.count} lançamento(s) · pago ${money(c.paid)} · pendente ${money(c.pending)}</small></div><div class="finance-category-track"><span style="width:${Math.max(2,c.total/max*100)}%"></span></div><strong>${money(c.total)}</strong></div>`; }).join('')}</div>` : emptyState('Sem categorias ainda', 'Categorize as despesas para enxergar para onde o dinheiro está indo.');
   const dueBadge = (item) => item.dueState === 'overdue' ? badge('Vencido','cancelled') : item.dueState === 'due7' ? badge('Vence em até 7 dias','pending') : badge('Futuro','active');
   const itemRows = (items) => (items || []).filter(item => !adminState.financeItemQ || `${item.title} ${item.category}`.toLowerCase().includes(adminState.financeItemQ.toLowerCase())).map(item => `<tr>${td('Selecionar', item.kind === 'entry' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${item.id}" data-type="${tab === 'receivable' ? 'revenue' : 'expense'}" aria-label="Selecionar ${esc(item.title)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(item.dueDate))}${td('Descrição', `<strong>${esc(item.title)}</strong><br><span class="muted small">${esc(item.category)}</span>`)}${td('Valor', `<strong>${money(item.amount)}</strong>`)}${td('Situação', dueBadge(item))}${td('Ações', item.kind === 'entry' ? `<button class="btn" onclick="setFinanceEntryStatus('${item.id}','paid')">Baixar como pago</button>` : item.kind === 'refund' ? `<button class="btn" onclick="financeTab('refunds')">Abrir reembolsos</button>` : item.kind === 'manual' && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<button class="btn" onclick="adminTab('clients')">Abrir cliente</button>` : '<span class="muted">Aguardando pagamento</span>')}</tr>`);
   const periodSelect = `<label class="finance-period">Período<select id="financePeriod" onchange="applyFinancePeriod()">${[30,90,180,365].map(d => `<option value="${d}" ${Number(adminState.financePeriod)===d?'selected':''}>Últimos ${d} dias</option>`).join('')}</select></label>`;
+  const saiuMes = Math.round(100 * ((report.dre.refunds || 0) + (report.dre.expenses || 0))) / 100;
+  const dueRel = (dateKey) => {
+    const today = new Date(); const key = String(dateKey || '').slice(0,10);
+    const diff = Math.round((new Date(key + 'T12:00:00') - new Date(today.toISOString().slice(0,10) + 'T12:00:00')) / 86400e3);
+    if (!key || Number.isNaN(diff)) return '';
+    if (diff < 0) return diff === -1 ? 'venceu ontem' : `venceu há ${-diff} dias`;
+    if (diff === 0) return 'hoje'; if (diff === 1) return 'amanhã';
+    return `em ${diff} dias`;
+  };
+  const upcomingDue = [
+    ...(report.receivable.items || []).map(i => ({ ...i, dir: 'in', tab: 'receivable' })),
+    ...(report.payable.items || []).map(i => ({ ...i, dir: 'out', tab: 'payable' })),
+  ].sort((a,b) => String(a.dueDate).localeCompare(String(b.dueDate))).slice(0, 6);
+  const finStrip = (items) => `<div class="fin-strip">${items.map(([label, value, hint, cls]) => `<div class="fin-strip-item ${cls || ''}"><span>${label}</span><strong>${value}</strong>${hint ? `<small>${hint}</small>` : ''}</div>`).join('')}</div>`;
   let content = '';
   if (tab === 'summary') {
-    content = `${head('Resumo financeiro', 'Visão rápida da clínica. Use as abas acima para ver cada lista separadamente.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Adicionar despesa</button>')}
-    <div class="grid kpi-grid finance-kpis">
-      ${kpiCard('Receita do mês', money(s.revenueMonth), `Total confirmado: ${money(s.revenuePaid)}`)}
-      ${kpiCard('A receber', money(s.paymentsPendingAmount), `${s.paymentsPending} pagamento(s) pendente(s)`)}
-      ${kpiCard('Reembolsos pendentes', money(refundsTotal), `${s.refundsPending ?? refundsPending.length} aguardando registro/execução`)}
-      ${kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`)}
-      ${kpiCard('Despesas manuais', money(s.manualExpenses), `Receitas manuais: ${money(s.manualRevenue)}`)}
-      ${kpiCard('Saldo', money(report.balance ?? (s.manualRevenue - s.manualExpenses)), 'Receitas realizadas menos despesas e reembolsos')}
-      ${kpiCard('Lançamentos futuros', (report.futureEntries || []).length, `${money((report.futureEntries || []).reduce((sum,e)=>sum+Number(e.amount||0),0))} pendente(s)`)}
-      ${kpiCard('Vencidas a pagar', money(report.overdue?.payable || report.payable.overdue || 0), 'Alertas de contas vencidas')}
-      ${kpiCard('Agendamentos de hoje', (report.todayAppointments || []).length, 'Consultas do dia')}
+    const alerts = [];
+    if (report.payable.overdue > 0) alerts.push(`<button type="button" class="fin-alert out" onclick="financeTab('payable')"><strong>${money(report.payable.overdue)} vencido a pagar</strong><span>Ver contas a pagar →</span></button>`);
+    if (report.receivable.overdue > 0) alerts.push(`<button type="button" class="fin-alert in" onclick="financeTab('receivable')"><strong>${money(report.receivable.overdue)} vencido a receber</strong><span>Ver contas a receber →</span></button>`);
+    if (refundsTotal > 0) alerts.push(`<button type="button" class="fin-alert out" onclick="financeTab('refunds')"><strong>${money(refundsTotal)} em reembolsos pendentes</strong><span>Registrar / executar →</span></button>`);
+    content = `${head('Resumo do mês', 'Como está o dinheiro da clínica. Toque em um valor para ver a lista dele.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Adicionar despesa</button>')}
+    ${alerts.length ? `<div class="fin-alerts" role="alert">${alerts.join('')}</div>` : ''}
+    <section class="fin-balance card">
+      <div class="fin-balance-main">
+        <span class="fin-balance-label">Saldo realizado</span>
+        <strong class="fin-balance-value ${report.balance < 0 ? 'neg' : ''}">${money(report.balance ?? 0)}</strong>
+        <small>Tudo que já entrou, menos o que já saiu e os reembolsos feitos.</small>
+      </div>
+      <dl class="fin-balance-month">
+        <div><dt>Entrou neste mês</dt><dd class="pos">+ ${money(report.dre.revenue)}</dd></div>
+        <div><dt>Saiu neste mês</dt><dd class="neg">− ${money(saiuMes)}</dd></div>
+        <div class="fin-balance-result"><dt>Resultado do mês</dt><dd class="${report.dre.result < 0 ? 'neg' : 'pos'}">${report.dre.result > 0 ? '+ ' : ''}${money(report.dre.result)}</dd></div>
+      </dl>
+    </section>
+    <div class="fin-duo">
+      <button type="button" class="fin-duo-card in" onclick="financeTab('receivable')">
+        <span class="fin-duo-label">A receber</span>
+        <strong>${money(report.receivable.total)}</strong>
+        <small>${report.receivable.count} item(ns)${report.receivable.overdue ? ` · <b class="neg">${money(report.receivable.overdue)} vencido</b>` : report.receivable.due7 ? ` · ${money(report.receivable.due7)} em até 7 dias` : ''}</small>
+        <span class="fin-duo-go">Ver lista →</span>
+      </button>
+      <button type="button" class="fin-duo-card out" onclick="financeTab('payable')">
+        <span class="fin-duo-label">A pagar</span>
+        <strong>${money(report.payable.total)}</strong>
+        <small>${report.payable.count} item(ns)${report.payable.overdue ? ` · <b class="neg">${money(report.payable.overdue)} vencido</b>` : report.payable.due7 ? ` · ${money(report.payable.due7)} em até 7 dias` : ''}</small>
+        <span class="fin-duo-go">Ver lista →</span>
+      </button>
     </div>
-    <div class="grid two-cols finance-panels">
-      <section class="card"><h3>Receitas · 12 meses</h3>${(report.revenues12Months || []).length ? `<div class="finance-chart" role="img" aria-label="Receitas dos últimos doze meses">${report.revenues12Months.map(m => { const max = Math.max(1, ...report.revenues12Months.map(x=>x.revenue)); return `<div class="finance-chart-month"><div class="finance-bars"><span class="finance-bar in" style="height:${Math.max(2,m.revenue/max*100)}%" title="${monthLabel(m.month)}: ${money(m.revenue)}"></span></div><small>${monthLabel(m.month)}</small><strong>${money(m.revenue)}</strong></div>`; }).join('')}</div>` : emptyState('Sem receitas ainda','As receitas realizadas aparecem aqui.')}</section>
-      <section class="card"><h3>Top clientes e receita por psicóloga/o</h3>
-        <p class="muted small"><strong>Top clientes:</strong> ${(report.topClients || []).slice(0,5).map(c=>`${esc(c.name)} (${money(c.amount)})`).join(' · ') || 'sem dados'}</p>
-        <p class="muted small"><strong>Por psicóloga/o:</strong> ${(report.revenueByPsychologist || []).map(c=>`${esc(c.name)} (${money(c.amount)})`).join(' · ') || 'sem dados'}</p>
-        <p class="muted small"><strong>Hoje:</strong> ${(report.todayAppointments || []).map(a=>`${fmtTime(a.slot)} ${esc(a.clientName)}`).join(' · ') || 'nenhum agendamento'}</p>
-        <p class="muted small"><strong>Próximos lançamentos:</strong> ${(report.futureEntries || []).slice(0,5).map(e=>`${fmtDateOnly(e.dueDate || e.date)} ${esc(e.description)} ${money(e.amount)}`).join(' · ') || 'nenhum'}</p>
+    <p class="fin-forecast">Se tudo que está a receber e a pagar se confirmar, o saldo fica em <strong>${money(Math.round(100 * ((report.balance ?? 0) + report.health.projectedNet)) / 100)}</strong>.</p>
+    <div class="grid two-cols finance-panels fin-panels">
+      <section class="card"><div class="section-head"><div><h3>Entrou × saiu</h3><p class="muted small">Últimos 6 meses, só valores realizados.</p></div><button class="btn" onclick="financeTab('cashflow')">Fluxo completo</button></div>${chartHtml}</section>
+      <section class="card"><div class="section-head"><div><h3>Próximos vencimentos</h3><p class="muted small">O que vence primeiro, a receber e a pagar juntos.</p></div></div>
+      ${upcomingDue.length ? `<ul class="fin-due-list">${upcomingDue.map(i => `<li><button type="button" class="fin-due ${i.dir} ${i.dueState === 'overdue' ? 'overdue' : ''}" onclick="financeTab('${i.tab}')">
+        <span class="fin-due-sign" aria-hidden="true">${i.dir === 'in' ? '↓' : '↑'}</span>
+        <span class="fin-due-main"><strong>${esc(i.title)}</strong><small>${i.dir === 'in' ? 'A receber' : 'A pagar'} · ${fmtDateOnly(i.dueDate)} · ${dueRel(i.dueDate)}</small></span>
+        <strong class="fin-due-amount ${i.dir}">${i.dir === 'in' ? '+ ' : '− '}${money(i.amount)}</strong>
+      </button></li>`).join('')}</ul>` : emptyState('Nada vencendo', 'Nenhuma conta a receber ou a pagar no momento.')}
       </section>
     </div>
-    <section class="card finance-shortcuts"><h3>Acesso rápido</h3><div class="row-actions">
-      <button class="btn" onclick="financeTab('payments')">Ver pagamentos</button>
-      <button class="btn" onclick="financeTab('receivable')">Ver a receber</button>
-      <button class="btn" onclick="financeTab('refunds')">Ver reembolsos</button>
-      <button class="btn" onclick="financeTab('plans')">Ver planos</button>
-      <button class="btn" onclick="financeTab('expenses')">Ver despesas</button>
-    </div><p class="muted small">Pagamentos de teste ficam separados da receita e aparecem apenas dentro de Pagamentos.</p></section>
-    <div class="grid two-cols finance-panels">
-      <section class="card"><div class="section-head"><div><h3>Saúde financeira</h3><p class="muted small">Leitura simples do mês, vencimentos e saldo previsto.</p></div><span class="finance-health">${report.health.score}/100 · ${esc(report.health.label)}</span></div>
-      <div class="finance-health-track"><span style="width:${report.health.score}%"></span></div>
-      <dl class="finance-dl"><div><dt>Resultado do mês</dt><dd>${money(report.dre.result)}</dd></div><div><dt>A receber</dt><dd>${money(report.receivable.total)}</dd></div><div><dt>A pagar</dt><dd>${money(report.payable.total)}</dd></div><div><dt>Saldo previsto</dt><dd>${money(report.health.projectedNet)}</dd></div></dl>
-      ${(report.payable.overdue || report.payable.due7) ? `<p class="finance-alert">Atenção: ${money(report.payable.overdue)} vencido e ${money(report.payable.due7)} vencendo em até 7 dias.</p>` : '<p class="ok">Sem contas vencidas ou vencendo nos próximos 7 dias.</p>'}</section>
-      <section class="card"><div class="section-head"><div><h3>Entradas e saídas</h3><p class="muted small">Últimos 6 meses, somente valores realizados.</p></div><button class="btn" onclick="financeTab('cashflow')">Fluxo completo</button></div>${chartHtml}</section>
-    </div>`;
+    <section class="card fin-actions"><h3>Ações rápidas</h3><div class="fin-actions-grid">
+      <button class="btn primary" onclick="openFinanceEntry()">+ Adicionar despesa</button>
+      <button class="btn" onclick="financeTab('payments')">Pagamentos</button>
+      <button class="btn" onclick="financeTab('plans')">Planos e créditos${s.activePlans ? ` (${s.activePlans} ativo${s.activePlans > 1 ? 's' : ''})` : ''}</button>
+      <button class="btn" onclick="financeTab('expenses')">Despesas</button>
+    </div></section>`;
   } else if (tab === 'payments') {
     content = `${head('Pagamentos', 'Consultas e planos pagos ou pendentes. Confirmação manual é apenas contingência e fica auditada.')}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeQ" type="search" value="${esc(adminState.financeQ)}" placeholder="Descrição ou tipo"></label>
@@ -5031,12 +5074,12 @@ function adminFinance(data) {
     </details>`;
   } else if (tab === 'receivable') {
     content = `${head('Contas a receber', 'Pagamentos pendentes, consultas manuais futuras e receitas manuais ainda não baixadas.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Lançamento futuro</button>')}
-    <div class="grid kpi-grid finance-kpis">${kpiCard('Total a receber', money(report.receivable.total), `${report.receivable.count} item(ns)`)}${kpiCard('Vencido', money(report.receivable.overdue), 'Precisa de cobrança/acompanhamento')}${kpiCard('Vence em até 7 dias', money(report.receivable.due7), 'Entradas próximas previstas')}</div>
+    ${finStrip([['Total a receber', money(report.receivable.total), `${report.receivable.count} item(ns)`], ['Vencido', money(report.receivable.overdue), 'acompanhar', report.receivable.overdue ? 'neg' : ''], ['Vence em até 7 dias', money(report.receivable.due7), 'entradas previstas']])}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeItemQ" type="search" value="${esc(adminState.financeItemQ)}" placeholder="Paciente, descrição ou categoria"></label><button class="btn primary" onclick="applyFinanceItemFilter()">Buscar</button><button class="btn" onclick="bulkFinanceStatus('revenue')">Marcar selecionadas como recebidas</button></div>
     ${responsiveTable(['Selecionar','Vencimento','Descrição','Valor','Situação','Ações'], itemRows(report.receivable.items), 'Nada a receber', 'Não há valores pendentes com esse filtro.')}`;
   } else if (tab === 'payable') {
     content = `${head('Contas a pagar', 'Despesas futuras/pendentes e reembolsos devidos, ordenados por vencimento.', '<button type="button" class="btn primary" onclick="openFinanceEntry()">+ Adicionar conta</button>')}
-    <div class="grid kpi-grid finance-kpis">${kpiCard('Total a pagar', money(report.payable.total), `${report.payable.count} item(ns)`)}${kpiCard('Vencido', money(report.payable.overdue), 'Prioridade de pagamento')}${kpiCard('Vence em até 7 dias', money(report.payable.due7), 'Prepare o caixa')}</div>
+    ${finStrip([['Total a pagar', money(report.payable.total), `${report.payable.count} item(ns)`], ['Vencido', money(report.payable.overdue), 'prioridade de pagamento', report.payable.overdue ? 'neg' : ''], ['Vence em até 7 dias', money(report.payable.due7), 'prepare o caixa']])}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="financeItemQ" type="search" value="${esc(adminState.financeItemQ)}" placeholder="Conta ou categoria"></label><button class="btn primary" onclick="applyFinanceItemFilter()">Buscar</button><button class="btn" onclick="bulkFinanceStatus('expense')">Marcar selecionadas como pagas</button></div>
     ${responsiveTable(['Selecionar','Vencimento','Descrição','Valor','Situação','Ações'], itemRows(report.payable.items), 'Nada a pagar', 'Não há contas pendentes com esse filtro.')}`;
   } else if (tab === 'refunds') {
@@ -5047,6 +5090,7 @@ function adminFinance(data) {
     ${paginationHtml(data.pagination?.refunds, 'adminPage', 'refunds', 'reembolsos pendentes')}`;
   } else if (tab === 'plans') {
     content = `${head('Planos e créditos', 'Planos vendidos como créditos de consulta, sem mensalidade.')}
+    ${finStrip([['Planos ativos', s.activePlans, 'válidos hoje'], ['Créditos em aberto', s.creditsOutstanding, 'consultas ainda não usadas']])}
     <div class="toolbar card ux-toolbar finance-toolbar"><label>Buscar<input id="plansQ" type="search" value="${esc(adminState.plansQ)}" placeholder="Nome do plano"></label>
     <label>Status<select id="plansStatus"><option value="">Todos</option>${['active','pending','expired','cancelled'].map(st => `<option value="${st}" ${st===adminState.plansStatus?'selected':''}>${statusLabel(st)}</option>`).join('')}</select></label>
     <button class="btn primary" onclick="applyPlansFilter()">Filtrar</button></div>
@@ -5054,7 +5098,7 @@ function adminFinance(data) {
     ${paginationHtml(data.pagination?.userPlans, 'adminPage', 'userPlans', 'planos')}`;
   } else if (tab === 'cashflow') {
     content = `${head('Fluxo de caixa e DRE simples', 'Entradas e saídas realizadas, categorias de despesa e resultado do mês.', periodSelect)}
-    <div class="grid kpi-grid finance-kpis">${kpiCard('Entradas no período', money(report.cashflow.inflow), `Últimos ${report.periodDays || adminState.financePeriod} dias`)}${kpiCard('Saídas no período', money(report.cashflow.outflow), 'Despesas pagas + reembolsos executados')}${kpiCard('Saldo do período', money(report.cashflow.net), report.cashflow.net >= 0 ? 'Fluxo positivo' : 'Fluxo negativo')}${kpiCard('Saldo previsto futuro', money(report.health.projectedNet), 'A receber menos a pagar')}</div>
+    ${finStrip([['Entrou no período', money(report.cashflow.inflow), `últimos ${report.periodDays || adminState.financePeriod} dias`, 'pos'], ['Saiu no período', money(report.cashflow.outflow), 'despesas pagas + reembolsos', 'neg'], ['Saldo do período', money(report.cashflow.net), report.cashflow.net >= 0 ? 'sobrou dinheiro' : 'saiu mais do que entrou', report.cashflow.net < 0 ? 'neg' : 'pos']])}
     <div class="grid two-cols finance-panels">
       <section class="card"><h3>Entradas × saídas · 6 meses</h3>${chartHtml}</section>
       <section class="card"><h3>DRE simples do mês</h3><dl class="finance-dl dre">
