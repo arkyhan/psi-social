@@ -528,7 +528,7 @@ function bindNotificationPopup() {
   });
 }
 window.closeNotificationPopup = () => { const popup = document.getElementById('notificationPopup'); if (popup) popup.hidden = true; document.getElementById('notificationBell')?.setAttribute('aria-expanded', 'false'); document.getElementById('notificationBell')?.focus({ preventScroll: true }); };
-window.backToPublicSite = () => navigateToView('home');
+window.backToPublicSite = () => navigateToView('home', { focusHeading: true });
 function openStaffPanel(tab) {
   const url = `${location.pathname}${location.search}${panelHashFor('dashboard', tab)}`;
   window.open(url, '_blank', 'noopener,noreferrer');
@@ -539,7 +539,24 @@ function markCurrentNav(v) {
     else b.removeAttribute('aria-current');
   });
 }
-function navigateToView(v, { updateHash = true, panelTab = null } = {}) {
+/* Foco no título após navegação iniciada pelo usuário (clique/hash):
+   leitor de tela e teclado começam no conteúdo novo. Não foca na carga
+   inicial nem com modal aberto; telas assíncronas são aguardadas por
+   até ~2,5s, desistindo se o usuário já moveu o foco para outro lugar. */
+function focusViewHeading() {
+  const startActive = document.activeElement;
+  let tries = 0;
+  const attempt = () => {
+    if (document.querySelector('.modal-overlay')) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== startActive && !app.contains(active)) return;
+    const h1 = app.querySelector('h1');
+    if (h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); return; }
+    if (++tries <= 30) setTimeout(attempt, 80);
+  };
+  attempt();
+}
+function navigateToView(v, { updateHash = true, panelTab = null, focusHeading = false } = {}) {
   if (!views[v]) return false;
   // Equipe: dashboard/profile vivem no shell #painel; demais telas são públicas.
   const staffPanelView = isStaff() && ['dashboard', 'profile'].includes(v);
@@ -559,6 +576,7 @@ function navigateToView(v, { updateHash = true, panelTab = null } = {}) {
   renderPanelBar();
   syncWhatsappFloat();
   window.scrollTo({ top: 0 });
+  if (focusHeading) focusViewHeading();
   return true;
 }
 function viewFromHash() {
@@ -572,13 +590,13 @@ window.addEventListener('hashchange', () => {
     if (!me) { setPanelMode(true); currentView = 'login'; setViewTitle('login'); views.login(); return; }
     if (!isStaff()) return navigateToView(isClientUi() ? 'clientArea' : 'dashboard'); // cliente puro: área normal
     if (me.mustChangePassword) return navigateToView('profile', { updateHash: false });
-    return navigateToView(panel.view, { updateHash: false, panelTab: panel.tab });
+    return navigateToView(panel.view, { updateHash: false, panelTab: panel.tab, focusHeading: true });
   }
   const v = viewFromHash();
   if (!v) return; // ignora #app (skip-link) e hashes desconhecidos
-  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isStaff() ? 'dashboard' : 'clientArea');
+  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isStaff() ? 'dashboard' : 'clientArea', { focusHeading: true });
   if (v === currentView && !panelMode && v !== 'plans') return;
-  navigateToView(v, { updateHash: false });
+  navigateToView(v, { updateHash: false, focusHeading: true });
 });
 function renderNav() {
   // Topo limpo: Agendar em destaque + Entrar/Minha área sempre visíveis.
@@ -615,6 +633,15 @@ function renderNav() {
   renderPanelBar();
   syncWhatsappFloat();
 }
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !nav.classList.contains('nav-open')) return;
+  if (document.querySelector('.modal-overlay')) return; // Esc é do modal
+  nav.classList.remove('nav-open');
+  const burger = document.getElementById('navBurger');
+  burger?.setAttribute('aria-expanded', 'false');
+  burger?.setAttribute('aria-label', 'Abrir menu');
+  burger?.focus({ preventScroll: true });
+});
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#mainNav')) {
     nav.classList.remove('nav-open');
@@ -632,7 +659,7 @@ document.addEventListener('click', (e) => {
   if (isStaff() && !panelMode && ['dashboard', 'profile'].includes(v)) {
     return window.open(`${location.pathname}${location.search}${panelHashFor(v)}`, '_blank', 'noopener,noreferrer');
   }
-  navigateToView(v);
+  navigateToView(v, { focusHeading: true });
 });
 async function logout() { await api('/api/auth/logout', { method: 'POST' }); me = null; setPanelMode(false); renderNav(); navigateToView('home'); toast('Você saiu da conta.'); }
 
@@ -679,7 +706,7 @@ window.setClientBookingMode = (mode) => {
   document.querySelectorAll('#clientBookingChoice [data-booking-choice]').forEach(btn => {
     const on = btn.dataset.bookingChoice === mode;
     btn.classList.toggle('selected', on);
-    btn.setAttribute('aria-checked', String(on));
+    btn.setAttribute('aria-pressed', String(on));
   });
   const avulsa = document.getElementById('clientAvulsaSection');
   const planos = document.getElementById('clientPlanSection');
@@ -720,13 +747,13 @@ function paginationHtml(meta, handler, kind, label = 'registros') {
 /* Escolha inicial do Agendar: consulta avulsa ou plano de créditos.
    Preços factuais, sem promoção/chamariz; Bruna/CRP identificados. */
 function bookingChoiceHtml(selected = null, credits = 0) {
-  return `<div class="booking-choice-grid" role="radiogroup" aria-label="Como você quer agendar?">
-    <button type="button" class="booking-choice ${selected === 'avulsa' ? 'selected' : ''}" role="radio" aria-checked="${selected === 'avulsa'}" data-booking-choice="avulsa">
+  return `<div class="booking-choice-grid" role="group" aria-label="Como você quer agendar?">
+    <button type="button" class="booking-choice ${selected === 'avulsa' ? 'selected' : ''}" aria-pressed="${selected === 'avulsa'}" data-booking-choice="avulsa">
       <strong>Consulta avulsa</strong>
       <span>Marque uma consulta, sem contratar plano. Primeira consulta: ${money(pub.prices.first)}. Demais: ${money(pub.prices.follow)} cada (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes).</span>
       <span class="booking-choice-cta">Escolher dia e hora →</span>
     </button>
-    <button type="button" class="booking-choice ${selected === 'planos' ? 'selected' : ''}" role="radio" aria-checked="${selected === 'planos'}" data-booking-choice="planos">
+    <button type="button" class="booking-choice ${selected === 'planos' ? 'selected' : ''}" aria-pressed="${selected === 'planos'}" data-booking-choice="planos">
       <strong>Plano de créditos <span class="muted small">(opcional)</span></strong>
       <span>Para quem quer continuidade, sem mensalidade: compre créditos e use 1 por consulta, dentro da validade.${credits ? ` Você tem ${credits} crédito(s) disponível(is).` : ''}</span>
       <span class="booking-choice-cta">Ver planos →</span>
@@ -735,7 +762,7 @@ function bookingChoiceHtml(selected = null, credits = 0) {
   <p class="muted small">Valores conferidos antes de qualquer pagamento.</p>`;
 }
 function planCardsHtml() {
-  return `<div class="grid plan-grid">${pub.plans.map(pl => `<article class="card plan-card"><h3>${pl.name}</h3><p class="price">${money(pl.price)}</p><p class="muted">${pl.credits} consultas<br>Validade de ${pl.validityLabel}</p><button class="btn primary btn-block" onclick="buyPlan('${pl.id}')">Contratar</button></article>`).join('')}</div>
+  return `<div class="grid plan-grid">${pub.plans.map(pl => `<article class="card plan-card"><h3>${pl.name}</h3><p class="price">${money(pl.price)}</p><p class="muted">${pl.credits} consultas<br>Validade de ${pl.validityLabel}</p><button type="button" class="btn primary btn-block" aria-label="Contratar plano ${esc(pl.name)}" onclick="buyPlan('${pl.id}')">Contratar</button></article>`).join('')}</div>
   <p class="muted small">Sem mensalidade. Créditos liberados após a confirmação do pagamento. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente; o total final aparece antes de pagar. Ao tocar em Contratar, você revisa o resumo — nenhum pedido é criado até tocar em Continuar pagamento.</p>
   <details class="faq-item"><summary>Cancelamento</summary><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois, retenção de 20% com mais de 72h, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Detalhes nos <button type="button" class="link-btn" data-nav="terms">Termos</button>.</p></details>`;
 }
@@ -846,16 +873,26 @@ const views = {
     return views.booking();
   },
   terms() {
-    app.innerHTML = `<h1>Termos e privacidade</h1><div class="card">
+    // Valores vindos da API pública (mesma fonte do agendamento); o
+    // fallback é o factual vigente, caso a API não traga os campos.
+    const prices = { first: 100, follow: 160, deposit: 80, ...(pub && pub.prices ? pub.prices : {}) };
+    const plans = (pub && Array.isArray(pub.plans) && pub.plans.length) ? pub.plans : [
+      { name: 'Essencial', credits: 4, price: 610, validityLabel: '60 dias' },
+      { name: 'Continuidade', credits: 8, price: 1150, validityLabel: '90 dias' },
+      { name: 'Semestral', credits: 24, price: 3260, validityLabel: '6 meses' },
+      { name: 'Anual', credits: 48, price: 6140, validityLabel: '12 meses' },
+    ];
+    const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
+    app.innerHTML = `<h1>Termos e privacidade</h1><div class="card terms-card">
     <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, dias úteis das 8h às 18h, sem atendimentos das 12h às 14h. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
-    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(100)}; demais ${money(160)} (${money(80)} + ${money(80)}). Planos de créditos: Essencial 4/${money(610)}, Continuidade 8/${money(1150)}, Semestral 24/${money(3260)}, Anual 48/${money(6140)}. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
+    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
     <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Termos e política de privacidade da PSI Social. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.2')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
     </div>`;
   },
   booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return views.dashboard(); return guestBooking(); },
@@ -966,7 +1003,7 @@ function bindServiceShortcuts() {
   document.querySelectorAll('[data-service]').forEach(b => b.addEventListener('click', () => {
     selectedService = b.dataset.service;
     bookingEntryMode = 'avulsa';
-    if (isClientUi()) navigateToView('booking'); else if (isStaff() && !panelMode) openStaffPanel(); else if (me) navigateToView('dashboard'); else navigateToView('booking');
+    if (isClientUi()) navigateToView('booking', { focusHeading: true }); else if (isStaff() && !panelMode) openStaffPanel(); else if (me) navigateToView('dashboard', { focusHeading: true }); else navigateToView('booking', { focusHeading: true });
     window.scrollTo({ top: 0 });
   }));
 }
@@ -1075,8 +1112,8 @@ async function guestBooking() {
     </ol>
     <section class="card guest-step-card">
       <h2>1. Tipo de sessão</h2>
-      <div class="guest-service-grid" role="radiogroup" aria-label="Tipo de sessão">
-        ${(pub.services || []).map(service => `<button type="button" class="guest-choice ${guestBookingState.service === service ? 'selected' : ''}" role="radio" aria-checked="${guestBookingState.service === service}" data-guest-service="${esc(service)}"><strong>${esc(service)}</strong><span>${esc(SERVICE_INFO[service] || '')}</span></button>`).join('')}
+      <div class="guest-service-grid" role="group" aria-label="Tipo de sessão">
+        ${(pub.services || []).map(service => `<button type="button" class="guest-choice ${guestBookingState.service === service ? 'selected' : ''}" aria-pressed="${guestBookingState.service === service}" data-guest-service="${esc(service)}"><strong>${esc(service)}</strong><span>${esc(SERVICE_INFO[service] || '')}</span></button>`).join('')}
       </div>
       <p class="muted small">Consulta avulsa: primeira ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Plano de créditos é opcional: toque em “Trocar” acima para ver os planos.</p>
     </section>
@@ -1226,7 +1263,7 @@ async function guestBooking() {
     saveGuestBookingChoices();
     document.querySelectorAll('[data-guest-service]').forEach(x => {
       x.classList.toggle('selected', x === btn);
-      x.setAttribute('aria-checked', String(x === btn));
+      x.setAttribute('aria-pressed', String(x === btn));
     });
     renderSummary();
   }));
@@ -1300,7 +1337,7 @@ function openGuestQuickRegisterModal() {
   overlay.querySelector('[data-guest-terms]').addEventListener('click', () => {
     syncState();
     unmountModal(overlay);
-    navigateToView('terms');
+    navigateToView('terms', { focusHeading: true });
     toast('Suas escolhas ficaram guardadas. Volte em Agendar para continuar de onde parou.');
   });
   overlay._modalCloseAction = () => { syncState(); unmountModal(overlay); };

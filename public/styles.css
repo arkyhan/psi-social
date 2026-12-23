@@ -4200,3 +4200,36 @@ body.panel-mode .ux-main .ux-page-head .row-actions{margin-top:0}
 .finance-modal-form{padding-bottom:.5rem}
 .finance-modal-form .modal-actions{position:sticky;bottom:0;background:var(--surface);padding:.7rem 0 .2rem}
 .finance-section .responsive-table td::before{overflow-wrap:normal;word-break:normal}
+
+/* v69 — QA noite rodada 4 (público/a11y): contraste, alvos, empilhamento */
+/* Eyebrow "Próximos horários" dentro do cartão claro do hero: a regra
+   .hero .eyebrow (clara, p/ fundo petrol) vazava para o cartão creme. */
+.hero .hero-next .eyebrow,.hero-clean .hero-next .eyebrow{color:#0b5f56}
+@media(prefers-color-scheme:dark){
+  .hero .hero-next .eyebrow,.hero-clean .hero-next .eyebrow{color:#a9cdbd}
+  /* CTA do topo: texto escuro sobre o verde-claro do tema escuro */
+  .topbar .nav-cta{color:#0d2b36}
+  .topbar .nav-cta-alt{color:#0d2b36!important}
+}
+/* Título focado programaticamente após navegação (sem caixa de foco) */
+h1[tabindex="-1"]:focus{outline:none}
+/* Links inline do cartão de termos: alvo de toque >= 40px */
+.terms-card a{display:inline-flex;align-items:center;min-height:40px;padding:.15rem .1rem;vertical-align:middle}
+/* "Quem atende" empilha foto e texto em telas estreitas */
+@media(max-width:430px){
+  .who-band{flex-direction:column;align-items:stretch}
+  .who-photo{flex:none}
+  .who-photo img{width:100%;height:220px;object-position:center 18%}
+  .who-copy{flex:none}
+  .who-band .btn{width:100%}
+}
+/* Topo em telas muito estreitas: encolhe e quebra sem overflow */
+.topbar .brand,.topbar #mainNav,.nav-actions{min-width:0}
+@media(max-width:360px){
+  .topbar{flex-wrap:wrap}
+  .topbar .brand{flex:0 0 auto}
+  /* Sem espaço p/ o nome: fica só a marca Ψ (aria-label identifica) */
+  .topbar .brand>span:last-child{display:none!important}
+  #mainNav{flex:1 1 auto;justify-content:flex-end}
+  .nav-actions{flex-wrap:wrap;justify-content:flex-end}
+}

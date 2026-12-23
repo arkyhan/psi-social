@@ -125,6 +125,10 @@ const PAYMENT_WAIT_MINUTES = 10; // espera do pagamento: não pagou, operação 
 const PAYMENT_WAIT_MS = PAYMENT_WAIT_MINUTES * 60e3;
 const paymentWaitExpiresAt = (from = Date.now()) => new Date(from + PAYMENT_WAIT_MS).toISOString();
 const PRICES = { first: 100, follow: 160, deposit: 80 };
+// Versão vigente dos Termos e da política de privacidade exibidos no site.
+// Gravada junto do aceite (termsAcceptedAt) para prova do texto aceito;
+// ao alterar os termos, subir esta versão.
+const TERMS_VERSION = '1.2';
 const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de teste interno — PSI Social' };
 // Produção real: produto de teste DESLIGADO por padrão. Só religar de forma
 // temporária e interna com TEST_PRODUCT_ENABLED=true; histórico financeiro
@@ -227,14 +231,18 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   // 'unsafe-inline' ainda é necessário pelos handlers onclick do front vanilla;
   // remover quando os handlers forem migrados para addEventListener.
-  res.setHeader('Content-Security-Policy', [
+  // upgrade-insecure-requests só em HTTPS: em http local quebraria os assets.
+  const csp = [
     "default-src 'self'", "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
     "font-src 'self'", "connect-src 'self'", "object-src 'none'",
     "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
-  ].join('; '));
+  ];
+  if (isHttpsRequest(req)) csp.push('upgrade-insecure-requests');
+  res.setHeader('Content-Security-Policy', csp.join('; '));
   if (isHttpsRequest(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   if (req.path.startsWith('/api/')) {
     res.setHeader('Cache-Control', 'no-store');
@@ -439,7 +447,7 @@ function publicUser(u, opts = {}) {
     bookable: u.bookable !== false, createdAt: u.createdAt || null, updatedAt: u.updatedAt || null,
     lastLoginAt: u.lastLoginAt || null, admissionDate: u.admissionDate || u.startDate || '',
     startDate: u.startDate || u.admissionDate || '', terminationDate: u.terminationDate || '',
-    termsAcceptedAt: u.termsAcceptedAt || null,
+    termsAcceptedAt: u.termsAcceptedAt || null, termsVersion: u.termsVersion || null,
   };
   rest.roles = userRoles(u);
   rest.role = rest.roles[0] || normalizeRole(u.role);
@@ -720,9 +728,19 @@ function requireAuth(roles) {
    } catch (err) { next(err); }
   };
 }
+const MAX_ACTIVE_SESSIONS_PER_USER = 5;
 async function createSession(req, res, user) {
   const token = crypto.randomBytes(32).toString('hex');
-  await store.insert('sessions', { id: uid('ses'), userId: user.id, tokenHash: sha(token), expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(), createdAt: nowIso() });
+  const session = await store.insert('sessions', { id: uid('ses'), userId: user.id, tokenHash: sha(token), expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(), createdAt: nowIso() });
+  // Teto de sessões ativas por usuário: mantém a nova + as 4 mais recentes;
+  // as mais antigas são encerradas (aparelho antigo pede login de novo).
+  try {
+    const active = (await store.all('sessions'))
+      .filter(x => x.userId === user.id && new Date(x.expiresAt) > new Date())
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    const keep = new Set([session.id, ...active.filter(x => x.id !== session.id).slice(0, MAX_ACTIVE_SESSIONS_PER_USER - 1).map(x => x.id)]);
+    for (const old of active) if (!keep.has(old.id)) await store.remove('sessions', old.id);
+  } catch (_) { /* teto é defesa extra: nunca bloqueia o login */ }
   const secure = (IS_PRODUCTION || isHttpsRequest(req)) ? '; Secure' : '';
   res.setHeader('Set-Cookie', `psi_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 86400}${secure}`);
 }
@@ -1265,12 +1283,60 @@ async function mpFetch(urlPath, options = {}) {
   }
 }
 
+/* Expurgo seguro de artefatos de autenticação (LGPD, minimização):
+   sessões expiradas saem de imediato; convites e códigos de troca de
+   senha só 30 dias depois de vencidos (janela de suporte/auditoria do
+   link). NUNCA toca paciente, financeiro, clínico ou auditoria.
+   Data inválida/ausente é preservada (não apagar o que não se entende). */
+const AUTH_PURGE_GRACE_MS = 30 * 864e5;
+async function purgeExpiredAuthArtifacts(nowMs = Date.now()) {
+  const counts = { sessions: 0, invites: 0, passwordCodes: 0 };
+  const expiredBefore = (value, cutoff) => {
+    const t = new Date(value).getTime();
+    return Number.isFinite(t) && t <= cutoff;
+  };
+  for (const session of await store.all('sessions')) {
+    if (expiredBefore(session.expiresAt, nowMs)) { await store.remove('sessions', session.id); counts.sessions += 1; }
+  }
+  for (const invite of await store.all('invites')) {
+    if (expiredBefore(invite.expiresAt, nowMs - AUTH_PURGE_GRACE_MS)) { await store.remove('invites', invite.id); counts.invites += 1; }
+  }
+  for (const code of await store.all('password_change_codes')) {
+    if (expiredBefore(code.expiresAt, nowMs - AUTH_PURGE_GRACE_MS)) { await store.remove('password_change_codes', code.id); counts.passwordCodes += 1; }
+  }
+  if (counts.sessions || counts.invites || counts.passwordCodes) {
+    await audit(null, 'auth_artifacts_purged',
+      `sessions=${counts.sessions};invites=${counts.invites};passwordCodes=${counts.passwordCodes}`);
+  }
+  return counts;
+}
+let authPurgeTimer = null;
+function startAuthPurgeScheduler() {
+  if (authPurgeTimer) return;
+  authPurgeTimer = setInterval(() => {
+    purgeExpiredAuthArtifacts().catch(err => console.error('auth_purge_scheduler', err && err.message ? err.message : err));
+  }, 24 * 3600e3);
+  if (authPurgeTimer.unref) authPurgeTimer.unref();
+}
+
 /* ---------- Rotas públicas ---------- */
-app.get('/api/health', wrap(async (req, res) => {
+app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('sitemap') }), wrap(async (req, res) => {
+  // SPA por hash: só a home é URL indexável (#termos etc. não indexam).
+  let base = APP_URL;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (/^[a-z0-9.-]+(:\d+)?$/i.test(host)) base = `${isHttpsRequest(req) ? 'https' : 'http'}://${host}`;
+  }
+  const loc = `${base}/`.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${loc}</loc></url>\n</urlset>\n`);
+}));
+app.get('/api/health', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('health') }), wrap(async (req, res) => {
   // Público e mínimo de propósito: não revelar banco, modo do Mercado Pago nem e-mail.
   res.json({ ok: true, service: 'psi-social', time: nowIso() });
 }));
-app.get('/api/public', wrap(async (req, res) => {
+app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('public') }), wrap(async (req, res) => {
   await expireHolds();
   const [psychologists, settings] = await Promise.all([psychologistProfiles(), getSettings()]);
   const publicPsychologists = psychologists.map(u => ({
@@ -1282,7 +1348,7 @@ app.get('/api/public', wrap(async (req, res) => {
   const nextSlots = [...new Set(slotSets.flatMap(([, v]) => v))].sort().slice(0, 60);
   res.json({
     psychologist: PSYCHOLOGIST, psychologists: publicPsychologists, services: SERVICES, plans: PLANS,
-    prices: PRICES, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 18h (pausa das 12h às 14h)',
+    prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 18h (pausa das 12h às 14h)',
     nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 97531-8522', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(), testProductEnabled: TEST_PRODUCT_ENABLED,
   });
 }));
@@ -1338,7 +1404,7 @@ app.post('/api/auth/register', rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipK
       id: uid('usr'), name: cleanText(name, 160), email: cleanMail,
       phone: cleanText(phone, 40), cpf: identity.cpf, birthDate: identity.birthDate, address: identity.address,
       role, roles: [role], status: 'active', startDate: '', notesAdmin: '',
-      passwordHash: hashPassword(String(password)), termsAcceptedAt: nowIso(), createdAt: nowIso(), lastLoginAt: nowIso(),
+      passwordHash: hashPassword(String(password)), termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION, createdAt: nowIso(), lastLoginAt: nowIso(),
     });
   if (invite) await store.update('invites', invite.id, { usedAt: nowIso(), usedBy: user.id });
   await audit(user, 'register', role);
@@ -1412,7 +1478,11 @@ app.post('/api/auth/activate', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipK
   await createSession(req, res, updated);
   res.json({ user: publicUser(updated), message: 'Conta ativada. Bem-vinda(o) à PSI Social.' });
 }));
-app.post('/api/auth/forgot-password', rateLimit({ windowMs: 3600e3, max: 5, keyFn: (req) => `forgot:${req.ip || 'sem-ip'}:${cleanEmail((req.body || {}).email)}` }), wrap(async (req, res) => {
+app.post('/api/auth/forgot-password',
+  rateLimit({ windowMs: 3600e3, max: 5, keyFn: (req) => `forgot:${req.ip || 'sem-ip'}:${cleanEmail((req.body || {}).email)}` }),
+  // Teto global por e-mail: IPs rotativos não invalidam o link nem geram spam.
+  rateLimit({ windowMs: 3600e3, max: 5, keyFn: (req) => `forgot-global:${cleanEmail((req.body || {}).email) || `sem-email:${req.ip || 'sem-ip'}`}` }),
+  wrap(async (req, res) => {
   const email = cleanEmail((req.body || {}).email);
   const generic = { ok: true, message: 'Se houver uma conta ativa com este e-mail, enviaremos um link para criar uma nova senha. Verifique também spam/lixo eletrônico.' };
   if (!isEmail(email)) return res.json(generic);
@@ -1433,7 +1503,12 @@ app.post('/api/auth/forgot-password', rateLimit({ windowMs: 3600e3, max: 5, keyF
   }
   res.json(generic);
 }));
-app.post('/api/auth/login', rateLimit({ windowMs: 15 * 60e3, max: 15, keyFn: (req) => `login:${req.ip || 'sem-ip'}:${cleanEmail((req.body || {}).email)}` }), wrap(async (req, res) => {
+app.post('/api/auth/login',
+  rateLimit({ windowMs: 15 * 60e3, max: 15, keyFn: (req) => `login:${req.ip || 'sem-ip'}:${cleanEmail((req.body || {}).email)}` }),
+  // Teto global generoso por e-mail contra força bruta distribuída, sem
+  // travar o uso legítimo (o limite por IP+e-mail continua o principal).
+  rateLimit({ windowMs: 15 * 60e3, max: 50, keyFn: (req) => `login-global:${cleanEmail((req.body || {}).email) || `sem-email:${req.ip || 'sem-ip'}`}` }),
+  wrap(async (req, res) => {
   const { email, password } = req.body || {};
   const users = await store.all('users');
   const user = users.find(u => u.email && u.email === cleanEmail(email));
@@ -1592,7 +1667,7 @@ app.post('/api/auth/change-password',
   await audit(req.user, 'password_changed', req.user.role); // nunca registrar senhas
   res.json({ ok: true, message: 'Senha alterada com sucesso. Outras sessões foram encerradas.' });
 }));
-app.get('/api/me', wrap(async (req, res) => {
+app.get('/api/me', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('me') }), wrap(async (req, res) => {
   const user = await currentUser(req);
   const usable = user && (user.status || 'active') === 'active' ? user : null;
   res.json({ user: publicUser(usable) });
@@ -1797,13 +1872,13 @@ app.post('/api/public/booking/checkout',
     user = await store.insert('users', {
       id: uid('usr'), name: resolved.name, email: resolved.email, phone: resolved.phone, cpf: resolved.cpf,
       role: 'cliente', roles: ['cliente'], status: 'pending', guestBooking: true,
-      termsAcceptedAt: nowIso(), startDate: '', notesAdmin: '', createdAt: nowIso(),
+      termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION, startDate: '', notesAdmin: '', createdAt: nowIso(),
     });
     await audit(user, 'guest_booking_account_pending', 'created_at_checkout');
   } else {
     // Visitante nunca altera telefone/CPF/status de registro existente;
     // CPF ausente no registro é vinculado (conferido com e-mail na quote).
-    user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), ...(user.cpf ? {} : { cpf: resolved.cpf }) });
+    user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION, ...(user.cpf ? {} : { cpf: resolved.cpf }) });
   }
   if (held) {
     const heldPayment = payments.find(p => p.appointmentId === held.id && p.status === 'pending');
@@ -6052,12 +6127,34 @@ app.post('/api/admin/appointments/:id/reminder', requireAuth(['administrador_ger
   if (!['confirmed', 'held'].includes(appt.status)) return res.status(400).json({ error: 'Lembrete somente para consulta reservada/confirmada.' });
   const client = await store.get('users', appt.clientId).catch(() => null);
   if (!client || !isEmail(client.email)) return res.status(400).json({ error: 'Cliente sem e-mail válido para lembrete.' });
+  // Cooldown de 10 min por consulta: clique repetido/duplo não vira spam.
+  // Vale o carimbo na consulta e, para registros antigos, a fila de e-mail.
+  const MANUAL_REMINDER_COOLDOWN_MS = 10 * 60e3;
+  const lastManualAt = Math.max(
+    new Date(appt.manualReminderLastAt || 0).getTime() || 0,
+    ...(await store.all('email_queue'))
+      .filter(m => m.type === 'manual_session_reminder'
+        && String(m.relatedId || '').startsWith(`${appt.id}:`)
+        && ['sent', 'sent_test', 'pending'].includes(m.status))
+      .map(m => new Date(m.createdAt).getTime() || 0),
+  );
+  const cooldownLeftMs = MANUAL_REMINDER_COOLDOWN_MS - (Date.now() - lastManualAt);
+  if (lastManualAt && cooldownLeftMs > 0) {
+    res.setHeader('Retry-After', String(Math.ceil(cooldownLeftMs / 1000)));
+    return res.status(409).json({
+      error: `Lembrete já enviado há pouco para esta consulta. Aguarde ${Math.ceil(cooldownLeftMs / 60e3)} minuto(s) para enviar outro.`,
+      code: 'REMINDER_COOLDOWN',
+    });
+  }
   const record = await sendTemplateEmail(client.email, 'Lembrete da sua consulta — PSI Social', 'Lembrete de consulta online', [
     `Olá, ${client.name.split(' ')[0]}.`,
     ...appointmentLines(appt),
     appt.sessionLink ? `Link da sessão: ${appt.sessionLink}` : 'O link da sessão será enviado entre 24h e 2h antes do horário.',
     appt.remainingDue > 0 ? `Há saldo pendente de ${fmtBRL(appt.remainingDue)}; confira na sua área ou fale com a clínica.` : '',
   ], 'manual_session_reminder', `${appt.id}:${nowIso()}`);
+  if (record && ['sent', 'sent_test', 'pending'].includes(record.status)) {
+    await store.update('appointments', appt.id, { manualReminderLastAt: nowIso() }).catch(() => null);
+  }
   await audit(req.user, 'session_reminder_sent_by_reception', appt.id);
   res.json({ ok: true, emailed: Boolean(record), emailStatus: record ? record.status : 'not_sent', message: 'Lembrete enviado ao cliente.' });
 }));
@@ -6395,7 +6492,8 @@ app.get('/api/admin/finance-entries/:id/receipt', requireAuth(['administrador_ge
   if (!entry || !entry.receiptContentBase64) return res.status(404).json({ error: 'Comprovante não encontrado.' });
   await audit(req.user, 'finance_receipt_downloaded', entry.id);
   res.setHeader('Content-Type', entry.receiptMimeType || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="${String(entry.receiptFilename || 'comprovante').replace(/"/g, '')}"`);
+  const receiptName = String(entry.receiptFilename || 'comprovante');
+  res.setHeader('Content-Disposition', `attachment; filename="${receiptName.replace(/[^A-Za-z0-9._-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(receiptName)}`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(Buffer.from(entry.receiptContentBase64, 'base64'));
 }));
@@ -6672,23 +6770,38 @@ app.get('/api/admin/marketing', requireAuth(['administrador_geral']), wrap(async
 }));
 app.post('/api/admin/marketing', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const { title, format, theme, script, caption, status, priority, favorite } = req.body || {};
+  // Tetos de tamanho: campo gigante/objeto não entra no banco nem na tela.
+  const MARKETING_CAPS = { title: 200, format: 60, theme: 160, script: 5000, caption: 3000 };
+  const cleanField = (k, v) => (typeof v === 'string' || typeof v === 'number') ? cleanText(v, MARKETING_CAPS[k]) : '';
+  const MARKETING_STATUSES = ['ideia', 'rascunho', 'roteiro pronto', 'gravado', 'pronto', 'publicado', 'arquivado'];
   if (req.body && req.body.id) {
     const existing = await store.get('marketing_ideas', req.body.id);
     if (!existing) return res.status(404).json({ error: 'Ideia não encontrada.' });
     const patch = {};
-    for (const [k, v] of Object.entries({ title, format, theme, script, caption, status, priority, favorite })) if (v !== undefined) patch[k] = v;
-    if (patch.title !== undefined && !cleanText(patch.title, 200)) return res.status(400).json({ error: 'Informe o título da ideia.' });
-    if (patch.status !== undefined && !['ideia','rascunho','pronto','publicado','arquivado'].includes(patch.status)) return res.status(400).json({ error: 'Status inválido.' });
-    if (patch.priority !== undefined) patch.priority = Math.min(5, Math.max(1, Number(patch.priority) || 3));
+    for (const k of Object.keys(MARKETING_CAPS)) {
+      if (req.body[k] !== undefined) patch[k] = cleanField(k, req.body[k]);
+    }
+    if (status !== undefined) patch.status = cleanText(status, 40);
+    if (priority !== undefined) patch.priority = priority;
+    if (favorite !== undefined) patch.favorite = Boolean(favorite);
+    if (patch.title !== undefined && !patch.title) return res.status(400).json({ error: 'Informe o título da ideia.' });
+    if (patch.format !== undefined && !patch.format) patch.format = 'Post';
+    if (patch.status !== undefined && !MARKETING_STATUSES.includes(patch.status)) return res.status(400).json({ error: 'Status inválido.' });
+    if (patch.priority !== undefined) patch.priority = Math.min(12, Math.max(1, Number(patch.priority) || 3));
     patch.updatedAt = nowIso();
     const updated = await store.update('marketing_ideas', req.body.id, patch);
     await audit(req.user, 'marketing_idea_updated', req.body.id);
     return res.json({ idea: updated });
   }
-  if (!title) return res.status(400).json({ error: 'Informe o título da ideia.' });
+  const cleanTitle = cleanField('title', title);
+  if (!cleanTitle) return res.status(400).json({ error: 'Informe o título da ideia.' });
+  const cleanStatus = status === undefined ? 'ideia' : cleanText(status, 40);
+  if (!MARKETING_STATUSES.includes(cleanStatus)) return res.status(400).json({ error: 'Status inválido.' });
   const idea = await store.insert('marketing_ideas', {
-    id: uid('mkt'), title, format: format || 'Post', theme: theme || '', script: script || '', caption: caption || '',
-    status: status || 'ideia', priority: priority || 3, favorite: Boolean(favorite), createdAt: nowIso(),
+    id: uid('mkt'), title: cleanTitle, format: cleanField('format', format) || 'Post',
+    theme: cleanField('theme', theme), script: cleanField('script', script), caption: cleanField('caption', caption),
+    status: cleanStatus, priority: Math.min(12, Math.max(1, Number(priority) || 3)),
+    favorite: Boolean(favorite), createdAt: nowIso(),
   });
   res.status(201).json({ idea });
 }));
@@ -7905,8 +8018,15 @@ async function seed() {
   }
 }
 
-app.get('*', (req, res) => {
+app.all('*', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Rota não encontrada.' });
+  // Arquivo inexistente (ex.: /nao-existe.js) é 404 de verdade, não o HTML
+  // da SPA (soft-404). Rotas da SPA são por hash; retorno do Mercado Pago e
+  // ativação usam query na home, então nada legítimo cai aqui com extensão.
+  if (/\/[^/]+\.[a-z0-9]{1,10}$/i.test(req.path) || !['GET', 'HEAD'].includes(req.method)) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).type('text/plain; charset=utf-8').send('Página não encontrada.');
+  }
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -7918,9 +8038,11 @@ app.use((err, req, res, next) => { // último recurso: JSON limpo, sem stack par
 
 store.init()
   .then(seed)
+  .then(() => purgeExpiredAuthArtifacts().catch(err => console.error('auth_purge_boot', err && err.message ? err.message : err)))
   .then(() => app.listen(PORT, () => {
     console.log(`PSI Social rodando na porta ${PORT} (store: ${store.kind})`);
     startReminderScheduler();
     startPaymentExpiryScheduler();
+    startAuthPurgeScheduler();
   }))
   .catch(err => { console.error('Falha ao iniciar:', err); process.exit(1); });
