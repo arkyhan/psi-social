@@ -1388,12 +1388,21 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       ], 'payment_confirmed', payment.id);
     }
   }
+  // v103: aviso interno somente após pagamento confirmado (nunca ao
+  // iniciar checkout/agendamento pendente), uma vez por pagamento.
   await notifyAdmin(isTestPayment(payment) ? 'Pagamento de teste confirmado — PSI Social' : 'Pagamento confirmado — PSI Social', isTestPayment(payment) ? 'Pagamento de teste confirmado' : 'Pagamento confirmado', [
-    `Descrição: ${payment.description}.`,
-    ...(isTestPayment(payment) ? ['Valor: R$ 1,00. Teste interno; não libera consulta nem créditos.'] : []),
-    payer ? `Cliente: ${payer.name} (${payer.email}).` : '',
-    activatedPlan ? `Plano ativado: ${activatedPlan.name}.` : '',
-    confirmedAppt ? `Consulta confirmada para ${fmtDateTimeBr(confirmedAppt.slot)}.` : '',
+    'Status: pagamento confirmado.',
+    payer ? `Cliente: ${payer.name}.` : '',
+    payer?.email ? `E-mail: ${payer.email}.` : '',
+    payer?.phone ? `Telefone/WhatsApp: ${payer.phone}.` : '',
+    `Descrição: ${payment.description || 'Pagamento PSI Social'}.`,
+    `Valor pago: ${fmtBRL(paid.amount ?? payment.amount)}.`,
+    paid.paidAt ? `Confirmado em: ${fmtDateTimeBr(paid.paidAt)}.` : '',
+    ...(isTestPayment(payment) ? ['Teste interno; não libera consulta nem créditos.'] : []),
+    activatedPlan ? `Plano ativado: ${activatedPlan.name} (${activatedPlan.credits} créditos).` : '',
+    ...(confirmedAppt ? appointmentLines(confirmedAppt, [
+      confirmedAppt.remainingDue > 0 ? `Saldo restante: ${fmtBRL(confirmedAppt.remainingDue)}.` : 'Sem saldo restante nesta consulta.',
+    ]) : []),
   ], 'admin_payment_confirmed', payment.id);
   return paid;
 }
@@ -3298,10 +3307,6 @@ app.post('/api/public/booking/checkout',
       'Após o pagamento confirmado, você recebe por e-mail o link para definir sua senha e acessar sua consulta.',
     ]),
   ], 'appointment_held', appt.id);
-  await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
-    `Cliente: ${user.name} (${user.email}).`,
-    ...appointmentLines(appt, ['Pré-marcação de visitante aguardando pagamento por até 10 minutos.']),
-  ], 'admin_payment_pending', appt.id);
   const checkout = await createMpCheckoutForPayment(user, payment);
   if (!checkout.ok) {
     return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(appt), payment: clientPayment(payment), summary: guestBookingSummary(resolved) });
@@ -3430,10 +3435,6 @@ app.post('/api/appointments', requireAuth(['cliente']),
         'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
       ]),
     ], 'appointment_held', appt.id);
-    await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
-      `Cliente: ${req.user.name} (${req.user.email}).`,
-      ...appointmentLines(appt, [bookingChannel === 'corporate' ? `Convênio ${corporate.companyName}: funcionário paga ${fmtBRL(dueNowChannel)}; subsídio ${fmtBRL(corporate.companyAmount)}.` : 'Familiar vinculado: pagamento integral do familiar.']),
-    ], 'admin_payment_pending', appt.id);
     return res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(payment), message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
   }
 
@@ -3523,10 +3524,6 @@ app.post('/api/appointments', requireAuth(['cliente']),
       'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
     ]),
   ], 'appointment_held', appt.id);
-  await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
-    `Cliente: ${req.user.name} (${req.user.email}).`,
-    ...appointmentLines(appt, ['Pré-marcação aguardando pagamento por até 10 minutos.']),
-  ], 'admin_payment_pending', appt.id);
   res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(payment), message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
 }));
 app.post('/api/appointments/:id/balance-payment', requireAuth(['cliente']), rateLimit({ windowMs: 3600e3, max: 20, keyFn: (req) => `balance-pay:${req.user.id}` }), wrap(async (req, res) => {
@@ -3921,13 +3918,6 @@ async function createMpCheckoutForPayment(actor, payment) {
     mpLinkIssuedAt: nowIso(),
   });
   await audit(actor, 'mercado_pago_checkout_created', `${payment.id}:preference=${body.id}:mode=${mpTokenMode()}`);
-  if (payment.userPlanId && !payment.checkoutCreatedAt) {
-    const buyer = await store.get('users', payment.userId).catch(() => null);
-    await notifyAdmin('Plano no checkout — PSI Social', 'Pagamento de plano no checkout', [
-      buyer ? `Cliente: ${buyer.name} (${buyer.email}).` : '',
-      `${payment.description || 'Plano PSI Social'}: cliente foi ao checkout, aguardando confirmação do pagamento.`,
-    ], 'admin_plan_pending', payment.userPlanId).catch(() => null);
-  }
   return { ok: true, initPoint, preferenceId: body.id, mercadoPagoMode: mpTokenMode(), payment: updatedPayment };
 }
 /* Retorno do Checkout Pro: visitante/cliente verifica sem login com token
