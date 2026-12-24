@@ -1,0 +1,407 @@
+[
+  {
+    "company": "Mixpan Indústria e Comércio",
+    "email": "contato@mixpan.com.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Indústria e distribuição para panificação",
+    "sourceUrl": "https://mixpan.com.br/2026/12/18/",
+    "hook": "Vi que a Mixpan mantém operação industrial em Ribeirão das Neves.",
+    "priority": 1
+  },
+  {
+    "company": "Colégio Santa Maria Minas - Unidade Ribeirão das Neves",
+    "email": "santamariarn@pucminas.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Educação",
+    "sourceUrl": "https://santamaria.pucminas.br/contato-das-unidades/",
+    "hook": "Como a unidade reúne professores e equipe administrativa em rotina intensa com alunos e famílias, achei que a proposta poderia fazer sentido.",
+    "priority": 1
+  },
+  {
+    "company": "Villefort Atacado e Varejo",
+    "email": "sac@villefort.com.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Atacarejo",
+    "sourceUrl": "https://www.villefort.com.br/node/101",
+    "hook": "Com matriz e centro de distribuição em Ribeirão das Neves e equipes de loja em turnos, o atendimento online pode ser acessível fora do horário comercial. Se este canal não for o ideal, poderia encaminhar ao RH?",
+    "priority": 1
+  },
+  {
+    "company": "Mart Minas",
+    "email": "comercial@martminas.com.br",
+    "city": "Belo Horizonte e Contagem",
+    "segment": "Atacarejo",
+    "sourceUrl": "https://www.martminas.com.br/central-de-atendimento/?categoria=parcerias-e-solicitacoes",
+    "hook": "Vi que vocês mantêm um canal para propostas de parceria e têm equipes grandes de loja e distribuição.",
+    "priority": 1
+  },
+  {
+    "company": "Mello Transportes",
+    "email": "comercial@mellotransportes.com.br",
+    "city": "Betim",
+    "segment": "Logística e distribuição",
+    "sourceUrl": "https://www.mellotransportes.log.br/blog/abril-verde-compromisso-com-a-vida-em-cada-operacao/",
+    "hook": "Vi que a Mello já comunica ações de saúde e suporte emocional para a operação.",
+    "priority": 1
+  },
+  {
+    "company": "Plena Alimentos",
+    "email": "rh@plenaalimentos.com.br",
+    "city": "Contagem",
+    "segment": "Indústria alimentícia",
+    "sourceUrl": "https://www.linkedin.com/posts/let%C3%ADcia-aguiar-_vagas-emprego-mutir%C3%A3odevagas-activity-7528137152195526657-XMh0",
+    "hook": "Com operação em turnos em Contagem e equipe numerosa, um benefício online pode alcançar funcionários em horários diferentes.",
+    "priority": 1
+  },
+  {
+    "company": "Grupo Supernosso",
+    "email": "rhatende@supernosso.com.br",
+    "city": "Contagem",
+    "segment": "Supermercados e atacarejo",
+    "sourceUrl": "https://www.linkedin.com/posts/supernosso-e-apoio-mineiro-abrem-mais-de-activity-7528548967102431232-CuI1",
+    "hook": "Em redes de supermercados, cuidar de quem atende o público todos os dias também ajuda na retenção da equipe.",
+    "priority": 1
+  },
+  {
+    "company": "DELP Engenharia Mecânica",
+    "email": "recrutamento@delp.com.br",
+    "city": "Vespasiano",
+    "segment": "Indústria de bens de capital",
+    "sourceUrl": "https://www.linkedin.com/showcase/carreiras-delp",
+    "hook": "A DELP tem uma operação industrial grande em Vespasiano, com equipes técnicas e de produção em turnos.",
+    "priority": 1
+  },
+  {
+    "company": "CLAMPER Indústria e Comércio",
+    "email": "curriculo@clamper.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Indústria elétrica",
+    "sourceUrl": "https://www.linkedin.com/posts/kimberly-aoliveira_novo-processo-seletivo-activity-7530965391490150400-0q6m",
+    "hook": "Com operação industrial em Lagoa Santa e mão de obra qualificada, a proposta pode apoiar a retenção da equipe.",
+    "priority": 1
+  },
+  {
+    "company": "Transpes",
+    "email": "comunicacao@transpes.com.br",
+    "city": "Betim",
+    "segment": "Logística de cargas pesadas",
+    "sourceUrl": "https://www.linkedin.com/company/transpesbrasil",
+    "hook": "A Transpes tem operação nacional a partir de Betim; se este não for o canal de benefícios, poderia encaminhar ao RH?",
+    "priority": 1
+  },
+  {
+    "company": "dti digital",
+    "email": "contato@dtidigital.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Tecnologia",
+    "sourceUrl": "https://www.dtidigital.com.br/en-us/contact?origem=kits-de-ia-en",
+    "hook": "Para um time de tecnologia em modelo híbrido ou remoto, o atendimento online combina com a rotina dos colaboradores.",
+    "priority": 1
+  },
+  {
+    "company": "RedeCall",
+    "email": "contato@redecall.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Call center",
+    "sourceUrl": "https://redecall.com.br/quem-e-a-redecall-call-center-e-telemarketing/quem-e-a-redecall-call-center-e-telemarketing02/",
+    "hook": "Operações de atendimento ao público têm carga emocional alta e rotatividade; a proposta foi pensada também para esse perfil de equipe.",
+    "priority": 1
+  },
+  {
+    "company": "Emccamp Residencial",
+    "email": "contato@emccamp.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Construção civil",
+    "sourceUrl": "https://emccamp.com.br/wp-content/uploads/2025/10/Regulamento-Black-Ape-Emccamp-2025.pdf",
+    "hook": "Com equipes de obra e administrativo, o formato online evita deslocamento e pode ser usado fora do horário de trabalho.",
+    "priority": 1
+  },
+  {
+    "company": "Faculdade de Saúde Santa Casa BH",
+    "email": "faculdade@faculdadesantacasabh.edu.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação em saúde",
+    "sourceUrl": "https://faculdadesantacasabh.org.br/wp-content/uploads/2026/04/Edital-Processo-Seletivo-Enfermagem-2026.2-1-1.pdf",
+    "hook": "Quem forma e trabalha na área da saúde também precisa de cuidado, especialmente em rotinas de alta exigência.",
+    "priority": 1
+  },
+  {
+    "company": "Droga Clara",
+    "email": "rh@drogaclara.com",
+    "city": "Contagem",
+    "segment": "Varejo e distribuição farmacêutica",
+    "sourceUrl": "https://www.linkedin.com/company/droga-clara",
+    "hook": "O lema de cuidar de gente combina com uma proposta de cuidado também para quem trabalha nas lojas e na logística.",
+    "priority": 1
+  },
+  {
+    "company": "Zênite Comercial",
+    "email": "zenitecomercial@yahoo.com.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Produtos hospitalares",
+    "sourceUrl": "https://icismep.mg.gov.br/wp-content/uploads/2024/11/ATA-DE-REGISTRO-DE-PRECOS-no-27.2025-ZENITE-COMERCIAL.pdf",
+    "hook": "Vi a atuação da Zênite Comercial no fornecimento de produtos hospitalares.",
+    "priority": 2
+  },
+  {
+    "company": "Conttrole Contabilidade",
+    "email": "contato@contabilidadeconttrole.com.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Contabilidade",
+    "sourceUrl": "http://www.contabilidadeconttrole.com.br/",
+    "hook": "Além da própria equipe, vocês atendem empresas que frequentemente procuram benefícios simples para funcionários.",
+    "priority": 2
+  },
+  {
+    "company": "SOFT Contabilidade",
+    "email": "contato@soft.cnt.br",
+    "city": "Ribeirão das Neves e Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://soft.cnt.br/",
+    "hook": "Com unidades em Ribeirão das Neves e Belo Horizonte, vocês conhecem bem a rotina de equipes administrativas e de atendimento a clientes.",
+    "priority": 2
+  },
+  {
+    "company": "Expresso Santa Clara",
+    "email": "comercial@expressosantaclara.com.br",
+    "city": "Betim e Contagem",
+    "segment": "Logística e transporte",
+    "sourceUrl": "http://www.expressosantaclara.com.br/",
+    "hook": "Para equipes em rota e operação logística, o atendimento online dispensa deslocamento até uma clínica.",
+    "priority": 2
+  },
+  {
+    "company": "Verde Minas Distribuidora",
+    "email": "contato@verdeminas.com.br",
+    "city": "Contagem",
+    "segment": "Distribuição de hortifrúti",
+    "sourceUrl": "http://verdeminas.com.br",
+    "hook": "A rotina de distribuição no CEASA começa cedo; sessões online em dias úteis podem se encaixar melhor na agenda da equipe.",
+    "priority": 2
+  },
+  {
+    "company": "Multifarma Comércio e Representações",
+    "email": "multifarma@multifarma.com.br",
+    "city": "Vespasiano",
+    "segment": "Distribuição de medicamentos",
+    "sourceUrl": "https://igesdf.org.br/wp-content/uploads/2024/09/Contrato-n.o-1001-2024.pdf",
+    "hook": "Com operação logística em Vespasiano, a proposta pode atender equipes administrativas e operacionais.",
+    "priority": 2
+  },
+  {
+    "company": "Nossa Distribuidora",
+    "email": "rh@nossadistribuidora.com.br",
+    "city": "Contagem",
+    "segment": "Distribuição atacadista",
+    "sourceUrl": "https://www.linkedin.com/company/nossa-distribuidora",
+    "hook": "Equipes de vendas externas e centro de distribuição nem sempre conseguem ir a uma clínica presencial.",
+    "priority": 2
+  },
+  {
+    "company": "Confins Transportes",
+    "email": "rh@confins.com.br",
+    "city": "Betim",
+    "segment": "Logística de cargas especiais",
+    "sourceUrl": "https://www.linkedin.com/posts/confins-transportes-ltda_vagasdeemprego-vagasembetim-empregobetim-activity-7534288709295161344-07Vc",
+    "hook": "Operações de alta responsabilidade pedem atenção também à saúde mental de quem está na linha de frente.",
+    "priority": 2
+  },
+  {
+    "company": "Modelaço",
+    "email": "dp.pessoal@modelaco.com.br",
+    "city": "Betim",
+    "segment": "Indústria do aço",
+    "sourceUrl": "https://www.linkedin.com/company/modelaco",
+    "hook": "Para equipes de chão de fábrica em Betim, o formato online pode ser usado fora do turno.",
+    "priority": 2
+  },
+  {
+    "company": "Beltis Tecnologia",
+    "email": "comercial@beltis.com.br",
+    "city": "Nova Lima e Belo Horizonte",
+    "segment": "Serviços de tecnologia",
+    "sourceUrl": "https://beltistecnologia.com.br/en/it-services-belo-horizonte/",
+    "hook": "Equipes de suporte e service desk trabalham sob pressão de chamados e prazos.",
+    "priority": 2
+  },
+  {
+    "company": "Lider BPO e Contact Center",
+    "email": "rh.curriculo@liderbpo.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contact center",
+    "sourceUrl": "https://pt.linkedin.com/posts/lider-bpo-contact-center-ltda_vagasbh-vagasdeemprego-teleatendimento-activity-7540770774085767170-RY5g",
+    "hook": "No teleatendimento, apoiar a saúde mental da equipe também é uma forma de cuidar da retenção.",
+    "priority": 2
+  },
+  {
+    "company": "Verdemar",
+    "email": "contato@superverdemar.com.br",
+    "city": "Belo Horizonte e Nova Lima",
+    "segment": "Supermercados",
+    "sourceUrl": "https://app.superverdemar.com.br/imagens/conteudodigital/Reg%20autorizado%20SPA.MF%20Torcida%20Pais%20Verdemar.pdf",
+    "hook": "Uma rede conhecida pelo cuidado com o cliente também pode oferecer cuidado a quem faz a operação acontecer. Se este não for o canal ideal, poderia encaminhar ao RH?",
+    "priority": 2
+  },
+  {
+    "company": "Grupo BHR",
+    "email": "rh@grupobhr.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Varejo de motocicletas",
+    "sourceUrl": "https://www.linkedin.com/company/grupobhr",
+    "hook": "Equipes comerciais e de oficina trabalham com metas e atendimento contínuo ao público.",
+    "priority": 2
+  },
+  {
+    "company": "Colégio Maria Clara Machado",
+    "email": "contato@mariaclaramachado.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação",
+    "sourceUrl": "https://mariaclaramachado.com.br/a-embalagem/",
+    "hook": "Professores e equipe escolar lidam diariamente com alunos, famílias e muitas demandas emocionais.",
+    "priority": 2
+  },
+  {
+    "company": "Escola Educar",
+    "email": "atendimento@escolaeducar.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação",
+    "sourceUrl": "https://escolaeducar.com.br/periodo-integral/",
+    "hook": "Vi que a escola já trabalha projetos socioemocionais; a parceria pode ser um cuidado adicional para educadores e equipe.",
+    "priority": 2
+  },
+  {
+    "company": "Escola Mundo Feliz",
+    "email": "mundofeliz@mundofeliz.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação",
+    "sourceUrl": "https://www.mundofeliz.com.br/ensino-fundamental-belo-horizonte/",
+    "hook": "Uma escola que valoriza aprendizado com afeto também pode cuidar de quem educa.",
+    "priority": 3
+  },
+  {
+    "company": "Colégio Rafael Brito",
+    "email": "colegiorafaelbrito@gmail.com",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "https://colegiorafaelbrito.com.br/landingpage/",
+    "hook": "Professores da educação infantil e do fundamental lidam com uma rotina intensa de cuidado.",
+    "priority": 3
+  },
+  {
+    "company": "Faculdade Asa de Brumadinho",
+    "email": "contato@faculdadeasa.com.br",
+    "city": "Brumadinho",
+    "segment": "Ensino superior",
+    "sourceUrl": "https://faculdadeasa.com.br/conhecimento-alem-da-sala-de-aula-semana-de-enfermagem-2022/",
+    "hook": "Docentes e equipe administrativa também podem se beneficiar de atendimento psicológico online e sigiloso.",
+    "priority": 3
+  },
+  {
+    "company": "Faculdade SKEMA Business School",
+    "email": "contato@skema.edu",
+    "city": "Belo Horizonte",
+    "segment": "Ensino superior",
+    "sourceUrl": "https://www.skema.edu/sites/default/files/2025-09/edital-direito-e-ri.pdf",
+    "hook": "Em uma instituição de ensino superior, cuidar da equipe acadêmica e administrativa faz parte de um ambiente saudável.",
+    "priority": 3
+  },
+  {
+    "company": "Clínica CEU Diagnósticos",
+    "email": "contato@clinicaceu.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Diagnóstico por imagem",
+    "sourceUrl": "https://www.clinicaceu.com.br/blog/ultrassom-na-gravidez-em-belo-horizonte/",
+    "hook": "Equipes de saúde que acolhem pacientes todos os dias também precisam de acolhimento.",
+    "priority": 3
+  },
+  {
+    "company": "AudioNova",
+    "email": "contato@audionova.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Saúde auditiva",
+    "sourceUrl": "https://www.audionova.com.br/clinicas/minas-gerais/belo-horizonte/av-contorno-9915-loja-a_s_3843112170964021924/",
+    "hook": "Quem atende pacientes em adaptação e cuidado contínuo também merece suporte.",
+    "priority": 3
+  },
+  {
+    "company": "OdontoBel",
+    "email": "odontobel@odontobel.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Odontologia",
+    "sourceUrl": "https://odontobel.com.br/dentista-perto-de-mim-bh/",
+    "hook": "Equipes clínicas e de recepção lidam com pacientes ansiosos e agenda cheia.",
+    "priority": 3
+  },
+  {
+    "company": "Contador BH",
+    "email": "contato@contadorbh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://contadorbh.com.br/contato/",
+    "hook": "Prazos fiscais recorrentes pesam sobre equipes contábeis; a proposta também pode ser indicada a clientes empresários.",
+    "priority": 3
+  },
+  {
+    "company": "Tríade Contabilidade",
+    "email": "contato@triadecontabilidade.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade e BPO",
+    "sourceUrl": "https://contabilidadetriade.com.br/blog/seu-contador-emite-sua-nota-fiscal-a-triade-emite/",
+    "hook": "Vocês trabalham para tirar burocracia dos clientes; nossa proposta segue a mesma ideia para o RH.",
+    "priority": 3
+  },
+  {
+    "company": "CF Contabilidade - Pampulha",
+    "email": "pampulha@cfcontabilidade.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://cfcontabilidade.com.br/unidades/cf-pampulha-mg/",
+    "hook": "Um piloto na unidade Pampulha pode mostrar, na prática, como o benefício funciona para a equipe.",
+    "priority": 3
+  },
+  {
+    "company": "Seven Contabilidade",
+    "email": "comercial@sevencontabilidade.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://sevencontabilidade.com.br/blog/abrir-empresa-em-belo-horizonte/",
+    "hook": "Além da própria equipe, vocês conversam com novos empresários que podem se interessar por benefícios para funcionários.",
+    "priority": 3
+  },
+  {
+    "company": "Royal Hotéis",
+    "email": "contato@royalhoteis.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://book.omnibees.com/chain/1676/incentive/841015/1310125?lang=en-US¤cyId=16",
+    "hook": "Equipes de hospitalidade trabalham em turnos e atendimento contínuo ao hóspede.",
+    "priority": 3
+  },
+  {
+    "company": "Sidertrans",
+    "email": "comercial@sidertrans.com.br",
+    "city": "Betim",
+    "segment": "Transporte e logística",
+    "sourceUrl": "https://www.sidertrans.com.br/",
+    "hook": "Motoristas e equipes de operação têm rotina de estrada e prazos apertados.",
+    "priority": 3
+  },
+  {
+    "company": "Transmartins",
+    "email": "comercialetm@transmartins.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Transporte",
+    "sourceUrl": "https://www.linkedin.com/company/transmartins",
+    "hook": "Com operação de transporte e equipes numerosas, o atendimento online alcança quem não está sempre na base.",
+    "priority": 3
+  },
+  {
+    "company": "Construtora Lage",
+    "email": "contato@construtoralage.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Construção civil",
+    "sourceUrl": "https://www.construtoralage.com.br/blog/excelencia-nos-melhores-bairros-de-bh",
+    "hook": "Saúde mental também faz parte de um ambiente de obra e escritório mais seguro e saudável.",
+    "priority": 3
+  }
+]

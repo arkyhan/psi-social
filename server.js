@@ -10,6 +10,7 @@ const zlib = require('zlib');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe, ADMIN_EMAIL_TEST_RECIPIENTS, isAllowedAdminEmailTestRecipient } = require('./lib/mailer');
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
+const companyOutreach = require('./lib/company-outreach');
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -675,7 +676,7 @@ function emailTemplate(title, lines, options = {}) {
 async function sendTemplateEmail(to, subject, title, lines, type, relatedId = '', options = {}) {
   if (!to) return null;
   const { text, html } = emailTemplate(title, lines, options);
-  return queueEmailSafe(store, { to, subject, text, html, type, relatedId, attachments: options.attachments || [] });
+  return queueEmailSafe(store, { to, subject, text, html, type, relatedId, attachments: options.attachments || [], headers: options.headers || {} });
 }
 async function notifyAdmin(subject, title, lines, type, relatedId = '') {
   const internalType = String(type || '').startsWith('admin_') ? type : `admin_${type || 'notification'}`;
@@ -9028,6 +9029,78 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
   }
   return { ...summary, config: reminderConfig() };
 }
+
+/* ---------- Campanha autorizada: parcerias com empresas (v107) ----------
+   Fila individual (sem disparo em massa): no máximo 15 tentativas por
+   dia útil, 3 dias, espaçadas, somente pelo SMTP corporativo da
+   Hostinger. Seed idempotente com e-mails comerciais públicos e fonte;
+   dedupe por campanha+e-mail; opt-out por link assinado e List-Unsubscribe. */
+let companyOutreachSeeded = false;
+async function processCompanyOutreach({ now = new Date(), actor = null, force = false } = {}) {
+  const seedResult = await companyOutreach.ensureCompanyOutreachSeed(store, now);
+  companyOutreachSeeded = true;
+  const rows = await store.all('company_outreach');
+  const parts = companyOutreach.spParts(now);
+  const today = companyOutreach.spDateKey(now);
+  const inWindow = companyOutreach.isBusinessKey(today) && parts.hour >= companyOutreach.SEND_HOUR && parts.hour < companyOutreach.SEND_END_HOUR;
+  if (!inWindow && !force) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'fora_da_janela', summary: companyOutreach.summary(rows) };
+  const cfg = await resolveMailConfig(store);
+  if (!cfg.configured || cfg.host !== 'smtp.hostinger.com' || cfg.from !== 'administrativo@psisocialonline.com.br') {
+    return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'smtp_corporativo_nao_configurado', summary: companyOutreach.summary(rows) };
+  }
+  const attemptsToday = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && r.lastAttemptAt && companyOutreach.spDateKey(new Date(r.lastAttemptAt)) === today).length;
+  if (attemptsToday >= companyOutreach.DAILY_LIMIT) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'limite_diario', summary: companyOutreach.summary(rows) };
+  const lastAttempt = rows.filter(r => r.lastAttemptAt).map(r => new Date(r.lastAttemptAt).getTime()).sort((a,b)=>b-a)[0] || 0;
+  if (!force && now.getTime() - lastAttempt < companyOutreach.SPACING_MS) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'espacamento', summary: companyOutreach.summary(rows) };
+  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error'].includes(r.status) && Number(r.attempts || 0) < 2 && new Date(r.scheduledFor) <= now)
+    .sort((a,b)=>String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || (a.priority-b.priority) || a.company.localeCompare(b.company,'pt-BR'))[0];
+  if (!due) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'sem_pendentes', summary: companyOutreach.summary(rows) };
+  const claimed = await store.update('company_outreach', due.id, { status: 'sending', lastAttemptAt: now.toISOString(), attempts: Number(due.attempts || 0) + 1, error: '' });
+  const msg = companyOutreach.outreachMessage(claimed, APP_URL, sessionSecret());
+  const record = await sendTemplateEmail(claimed.email, msg.subject, 'Parceria PSI Social para empresas', msg.lines, 'company_partnership_outreach', claimed.id, {
+    ctaLabel: 'Ver apresentação em PDF', ctaUrl: msg.presentationUrl,
+    headers: { 'List-Unsubscribe': `<${msg.optOutUrl}>, <mailto:administrativo@psisocialonline.com.br?subject=remover>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  });
+  const sent = record && ['sent','sent_test'].includes(record.status);
+  const nextDate = companyOutreach.nextBusinessKey(today);
+  const updated = await store.update('company_outreach', claimed.id, sent ? {
+    status: 'sent', sentAt: nowIso(), emailQueueId: record.id, error: '',
+  } : {
+    status: Number(claimed.attempts || 0) >= 2 ? 'error' : 'queued',
+    scheduledDate: nextDate, scheduledFor: companyOutreach.scheduledIso(nextDate),
+    emailQueueId: record ? record.id : null, error: record ? (record.error || record.status || 'Falha no envio') : 'Falha no envio',
+  });
+  await audit(actor, 'company_outreach_attempt', `company=${updated.company};status=${updated.status};batch=${updated.batch}`);
+  return { seeded: seedResult, attempted: 1, sent: sent ? 1 : 0, company: updated.company, status: updated.status, summary: companyOutreach.summary(await store.all('company_outreach')) };
+}
+app.get('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('company-optout') }), wrap(async (req, res) => {
+  const email = cleanEmail(req.query.email || (req.body || {}).email || '');
+  const token = cleanText(req.query.token || (req.body || {}).token || '', 200);
+  if (!isEmail(email) || !companyOutreach.verifyOptOutToken(email, token, sessionSecret())) return res.status(400).send('Link inválido.');
+  const rows = await store.all('company_outreach');
+  for (const row of rows.filter(r => cleanEmail(r.email) === email)) {
+    await store.update('company_outreach', row.id, { status: row.status === 'sent' ? 'sent' : 'opted_out', optedOutAt: nowIso(), error: '' });
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>PSI Social</title><body style="font-family:Arial,sans-serif;max-width:560px;margin:40px auto;padding:24px;color:#173f3a"><h1>Pronto.</h1><p>Você não receberá novas mensagens de parceria da PSI Social neste e-mail.</p><p>Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p></body></html>');
+}));
+app.post('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('company-optout') }), wrap(async (req, res) => {
+  const email = cleanEmail(req.query.email || (req.body || {}).email || '');
+  const token = cleanText(req.query.token || (req.body || {}).token || '', 200);
+  if (!isEmail(email) || !companyOutreach.verifyOptOutToken(email, token, sessionSecret())) return res.status(400).json({ error: 'Link inválido.' });
+  const rows = await store.all('company_outreach');
+  for (const row of rows.filter(r => cleanEmail(r.email) === email)) await store.update('company_outreach', row.id, { status: row.status === 'sent' ? 'sent' : 'opted_out', optedOutAt: nowIso(), error: '' });
+  res.json({ ok: true });
+}));
+app.get('/api/admin/company-outreach', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  await companyOutreach.ensureCompanyOutreachSeed(store);
+  res.json(companyOutreach.summary(await store.all('company_outreach')));
+}));
+app.post('/api/admin/company-outreach/run', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const result = await processCompanyOutreach({ actor: req.user, force: Boolean((req.body || {}).force) });
+  res.json(result);
+}));
+
 /* Scheduler único: um timer só, tarefas sequenciais e lock de instância.
    Evita vários intervals acordando o processo e, se a Hostinger subir mais
    de uma instância, só a dona do lock MySQL executa as varreduras. */
@@ -9047,6 +9120,7 @@ async function schedulerTick() {
     await expireHoldsFromScheduler();
     await backfillManualReceivables(null).catch(() => null);
     await processAbandonedCheckouts().catch(() => null);
+    await processCompanyOutreach().catch(() => null);
     const now = Date.now();
     if (REMINDERS_ENABLED && now >= schedulerNextReminderAt && reminderActiveOrQueued === 0) {
       schedulerNextReminderAt = now + REMINDERS_INTERVAL_MINUTES * 60e3;
