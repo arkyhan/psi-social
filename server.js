@@ -658,7 +658,7 @@ function emailTemplate(title, lines, options = {}) {
 async function sendTemplateEmail(to, subject, title, lines, type, relatedId = '', options = {}) {
   if (!to) return null;
   const { text, html } = emailTemplate(title, lines, options);
-  return queueEmailSafe(store, { to, subject, text, html, type, relatedId });
+  return queueEmailSafe(store, { to, subject, text, html, type, relatedId, attachments: options.attachments || [] });
 }
 async function notifyAdmin(subject, title, lines, type, relatedId = '') {
   const internalType = String(type || '').startsWith('admin_') ? type : `admin_${type || 'notification'}`;
@@ -804,6 +804,9 @@ function clinicDateParts(date) {
   };
 }
 function clinicDayKey(dateOrIso) {
+  // Data pura YYYY-MM-DD já é o dia da clínica; não converter via UTC
+  // (meia-noite UTC ainda é o dia anterior em Brasília).
+  if (typeof dateOrIso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateOrIso)) return dateOrIso;
   const p = clinicDateParts(dateOrIso instanceof Date ? dateOrIso : new Date(dateOrIso));
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
@@ -1861,6 +1864,7 @@ function companySummary(company, memberships = [], invoices = [], reports = []) 
   return {
     id: company.id, name: company.name || '', cnpj: formatCnpj(company.cnpj), cnpjDigits: String(company.cnpj || ''),
     hrName: company.hrName || '', hrEmail: company.hrEmail || '', hrPhone: company.hrPhone || '',
+    address: company.address || null,
     model: company.model, modelLabel: model.label,
     employeeAmount: model.employeeAmount, companyAmount: model.companyAmount, price: CORPORATE_PRICE,
     monthlyCap: company.monthlyCap ?? null, status: company.status || 'active',
@@ -1893,7 +1897,22 @@ function parseCompanyInput(body = {}, existing = {}) {
   if (hrPhone && !normalizeBrPhone(hrPhone)) return { error: 'Informe um telefone do RH válido com DDD ou deixe em branco.' };
   if (!CORPORATE_MODELS[model]) return { error: 'Escolha o modelo: empresa subsidia integralmente, coparticipação ou funcionário paga integralmente.' };
   const codeEnabled = body.codeEnabled === undefined ? existing.codeEnabled === true : body.codeEnabled === true;
-  return { name, cnpj, hrName, hrEmail, hrPhone, model, monthlyCap, codeEnabled };
+  // Endereço do sacado: obrigatório para emitir boleto direto no Mercado Pago.
+  const rawAddress = body.address && typeof body.address === 'object' ? body.address : body;
+  const address = {
+    zipCode: String(rawAddress.zipCode === undefined ? (existing.address?.zipCode || '') : rawAddress.zipCode || '').replace(/\D/g, ''),
+    streetName: cleanText(rawAddress.streetName === undefined ? (existing.address?.streetName || '') : rawAddress.streetName, 160),
+    streetNumber: cleanText(rawAddress.streetNumber === undefined ? (existing.address?.streetNumber || '') : rawAddress.streetNumber, 20),
+    neighborhood: cleanText(rawAddress.neighborhood === undefined ? (existing.address?.neighborhood || '') : rawAddress.neighborhood, 120),
+    city: cleanText(rawAddress.city === undefined ? (existing.address?.city || '') : rawAddress.city, 120),
+    federalUnit: cleanText(rawAddress.federalUnit === undefined ? (existing.address?.federalUnit || '') : rawAddress.federalUnit, 2).toUpperCase(),
+  };
+  const addressFilled = Object.values(address).some(Boolean);
+  if (addressFilled && (!/^\d{8}$/.test(address.zipCode) || !address.streetName || !address.streetNumber
+    || !address.neighborhood || !address.city || !/^[A-Z]{2}$/.test(address.federalUnit))) {
+    return { error: 'Para emitir boleto, complete o endereço da empresa: CEP (8 dígitos), rua, número, bairro, cidade e UF.' };
+  }
+  return { name, cnpj, hrName, hrEmail, hrPhone, model, monthlyCap, codeEnabled, address: addressFilled ? address : null };
 }
 async function uniqueCompanyCode() {
   const companies = await store.all('companies');
@@ -1993,14 +2012,14 @@ async function clientCompanyOverview(user) {
     consentText: 'Autorizo a PSI Social a informar à empresa somente meu nome, a quantidade de sessões realizadas pelo convênio e o valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não serão informados.',
   };
 }
-function corporateReportRows(appointments, users, companyId, periodStart, periodEnd) {
+function corporateReportRows(appointments, users, companyId, periodStart, periodEnd, now = new Date()) {
   const usersById = new Map(users.map(u => [u.id, u]));
   const eligible = appointments.filter(a => {
     if (a.corporate?.companyId !== companyId) return false;
     const day = clinicDayKey(a.slot);
     if (day < periodStart || day > periodEnd) return false;
     if (['completed', 'no_show'].includes(a.status)) return true;
-    if (a.status === 'confirmed' && new Date(a.slot).getTime() + 50 * 60e3 <= Date.now()) return true;
+    if (a.status === 'confirmed' && new Date(a.slot).getTime() + 50 * 60e3 <= now.getTime()) return true;
     return a.status === 'cancelled' && a.corporate.chargeCompany === true;
   });
   const byEmployee = new Map();
@@ -2020,27 +2039,35 @@ const fmtDayKeyBr = (key) => {
   const [y,m,d] = String(key).split('-').map(Number);
   return `${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
 };
-async function sendCompanyReport(company, periodStart, periodEnd, actor = null, { force = false } = {}) {
+async function sendCompanyReport(company, periodStart, periodEnd, actor = null, { force = false, now = new Date(), invoice = null } = {}) {
   const [appointments, users, reports] = await Promise.all([
     store.all('appointments'), store.all('users'), store.all('company_reports'),
   ]);
   const existing = reports.find(r => r.companyId === company.id && r.periodStart === periodStart && r.periodEnd === periodEnd);
   if (existing && !force) return { report: existing, reused: true, rows: existing.rows || [] };
-  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd);
+  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd, now);
   const totalSessions = rows.reduce((s,r)=>s+r.sessions,0);
+  // Sem utilização no período, nenhum relatório é enviado (nem vazio):
+  // a empresa só recebe e-mail quando algum funcionário usou o convênio.
+  if (!totalSessions) return { report: null, reused: false, skipped: true, reason: 'no_usage', rows: [] };
   const totalSubsidy = roundMoney(rows.reduce((s,r)=>s+r.subsidy,0));
   const lines = [
     `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
     `Relatório semanal de utilização do convênio da ${company.name}, de ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
-    rows.length ? '' : 'Nenhuma sessão pelo convênio foi realizada no período.',
     'Este relatório contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não são informados.',
     'Familiares vinculados não fazem parte deste relatório.',
+    ...(invoice ? companyInvoiceEmailLines(invoice) : []),
   ];
   const email = await sendTemplateEmail(company.hrEmail,
-    `Relatório semanal do convênio — ${company.name}`,
+    invoice ? `Relatório semanal e boleto do convênio — ${company.name}` : `Relatório semanal do convênio — ${company.name}`,
     'Relatório semanal de utilização', lines, 'company_weekly_report', `${company.id}:${periodStart}:${periodEnd}`,
     {
-      ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL,
+      ctaLabel: invoice?.boletoUrl ? 'Abrir boleto' : 'Acessar a PSI Social',
+      ctaUrl: invoice?.boletoUrl || APP_URL,
+      attachments: invoice?.boletoPdfBase64 ? [{
+        filename: `boleto-psi-social-${invoice.dueDate}.pdf`, contentType: 'application/pdf',
+        contentBase64: invoice.boletoPdfBase64,
+      }] : [],
       table: {
         headers: ['Funcionário', 'Sessões', 'Subsídio'],
         rows: rows.map(r => [r.name, String(r.sessions), fmtBRL(r.subsidy)]),
@@ -2057,13 +2084,194 @@ async function sendCompanyReport(company, periodStart, periodEnd, actor = null, 
   await audit(actor, 'company_weekly_report_sent', `${company.id}:${periodStart}:${periodEnd}:sessions=${totalSessions}`);
   return { report, reused: false, rows };
 }
-async function generateCompanyInvoice(company, periodStart, periodEnd, actor = null, { sendEmail = true } = {}) {
+/* Boleto direto (Payments API) da fatura da empresa: sem direcionar o RH
+   ao Checkout Pro. O PDF oficial é baixado e anexado ao e-mail; a linha
+   digitável vai no corpo. Se a conta/dados não permitirem boleto, o erro
+   exato fica registrado e o fallback é Pix copia-e-cola direto. */
+function publicCompanyInvoice(invoice) {
+  if (!invoice) return invoice;
+  const { boletoPdfBase64, ...rest } = invoice;
+  return { ...rest, boletoPdfAttached: Boolean(boletoPdfBase64) };
+}
+function companyInvoiceEmailLines(invoice) {
+  const lines = [
+    `Fatura do subsídio: ${fmtBRL(invoice.amount)}, com vencimento em ${fmtDayKeyBr(invoice.dueDate)}.`,
+  ];
+  if (invoice.boletoBarcode) {
+    lines.push(invoice.boletoPdfBase64
+      ? 'O boleto em PDF está anexado a este e-mail.'
+      : 'O boleto pode ser aberto pelo botão abaixo (link oficial do Mercado Pago).');
+    lines.push(`Linha digitável do boleto: ${invoice.boletoBarcode}`);
+  } else if (invoice.pixCopyPaste) {
+    lines.push('Não foi possível emitir o boleto nesta fatura; segue o Pix copia-e-cola para pagamento:');
+    lines.push(invoice.pixCopyPaste);
+  } else {
+    lines.push('Para pagamento, fale com a PSI Social pelos canais oficiais. Não envie informações clínicas por e-mail.');
+  }
+  lines.push('Após a confirmação do pagamento, a baixa é automática.');
+  return lines;
+}
+async function downloadBoletoPdf(url) {
+  if (!url || !(/^(https:\/\/|http:\/\/127\.0\.0\.1)/i.test(url))) return null;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
+    clearTimeout(timeout);
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 2 * 1024 * 1024) return null;
+    if (buf.subarray(0, 4).toString('latin1') !== '%PDF') return null;
+    return buf.toString('base64');
+  } catch (_) { return null; }
+}
+async function issueCompanyInvoiceBoleto(company, invoice, now = new Date()) {
+  if (invoice.status === 'paid') return invoice;
+  if (invoice.mpPaymentId && invoice.boletoBarcode) return invoice;
+  const fail = async (message) => {
+    const updated = await store.update('company_invoices', invoice.id, {
+      boletoError: cleanText(message, 400), boletoErrorAt: nowIso(),
+    }).catch(() => invoice);
+    await audit(null, 'company_invoice_boleto_failed', `${invoice.id}:${company.id}:${cleanText(message, 200)}`);
+    return updated || invoice;
+  };
+  if (!MP_TOKEN) return fail('Mercado Pago não configurado (token ausente).');
+  const cnpj = String(company.cnpj || '').replace(/\D/g, '');
+  if (!isValidCnpj(cnpj)) return issueCompanyInvoicePixFallback(company, await fail('CNPJ da empresa ausente ou inválido; boleto exige CNPJ do sacado.'), now);
+  const address = company.address || {};
+  if (!/^\d{8}$/.test(String(address.zipCode || '')) || !address.streetName || !address.streetNumber
+    || !address.neighborhood || !address.city || !/^[A-Z]{2}$/.test(String(address.federalUnit || ''))) {
+    return issueCompanyInvoicePixFallback(company, await fail('Endereço da empresa incompleto; boleto exige CEP, rua, número, bairro, cidade e UF.'), now);
+  }
+  const due = clinicWallTimeToUtc(...invoice.dueDate.split('-').map(Number), 23, 59);
+  const nameParts = String(company.name || 'Empresa').trim().split(/\s+/);
+  const body = {
+    transaction_amount: roundMoney(invoice.amount),
+    description: `PSI Social — subsídio convênio ${fmtDayKeyBr(invoice.periodStart)} a ${fmtDayKeyBr(invoice.periodEnd)}`,
+    payment_method_id: 'bolbradesco',
+    date_of_expiration: mpDateTimeSaoPaulo(due),
+    external_reference: `company_invoice:${invoice.id}`,
+    notification_url: /^https:\/\//i.test(APP_URL) ? `${APP_URL}${MP_WEBHOOK_PATH}` : undefined,
+    metadata: { type: 'company_invoice', company_invoice_id: invoice.id, company_id: company.id },
+    payer: {
+      email: company.hrEmail,
+      first_name: nameParts[0] || 'Empresa',
+      last_name: nameParts.slice(1).join(' ') || 'Parceira',
+      identification: { type: 'CNPJ', number: cnpj },
+      address: {
+        zip_code: String(address.zipCode), street_name: address.streetName,
+        street_number: String(address.streetNumber), neighborhood: address.neighborhood,
+        city: address.city, federal_unit: address.federalUnit,
+      },
+    },
+  };
+  const { status, body: resp } = await mpFetch('/v1/payments', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': `company-invoice-${invoice.id}` },
+    body: JSON.stringify(body),
+  });
+  const barcode = resp?.barcode?.content || resp?.transaction_details?.barcode?.content || '';
+  const boletoUrl = resp?.transaction_details?.external_resource_url || '';
+  if (status < 200 || status >= 300 || !resp?.id || (!barcode && !boletoUrl)) {
+    const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto.');
+    await logMpError(null, 'company_invoice_boleto_error', invoice.id, info).catch(() => null);
+    const withError = await fail(`Boleto recusado pelo Mercado Pago: ${info.message || resp?.message || `HTTP ${status}`}`);
+    return issueCompanyInvoicePixFallback(company, withError, now);
+  }
+  const boletoPdfBase64 = await downloadBoletoPdf(boletoUrl);
+  const updated = await store.update('company_invoices', invoice.id, {
+    mpPaymentId: String(resp.id), mpStatus: resp.status || 'pending',
+    boletoBarcode: barcode || null, boletoUrl: boletoUrl || null,
+    boletoPdfBase64: boletoPdfBase64 || null,
+    boletoIssuedAt: nowIso(), boletoError: null, boletoErrorAt: null,
+  });
+  await audit(null, 'company_invoice_boleto_issued', `${invoice.id}:${company.id}:mp=${resp.id}:pdf=${boletoPdfBase64 ? 'anexo' : 'link'}`);
+  return updated || invoice;
+}
+async function issueCompanyInvoicePixFallback(company, invoice, now = new Date()) {
+  if (invoice.status === 'paid' || invoice.pixCopyPaste) return invoice;
+  if (!MP_TOKEN) return invoice;
+  const due = clinicWallTimeToUtc(...invoice.dueDate.split('-').map(Number), 23, 59);
+  const { status, body: resp } = await mpFetch('/v1/payments', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': `company-invoice-pix-${invoice.id}` },
+    body: JSON.stringify({
+      transaction_amount: roundMoney(invoice.amount),
+      description: `PSI Social — subsídio convênio ${fmtDayKeyBr(invoice.periodStart)} a ${fmtDayKeyBr(invoice.periodEnd)}`,
+      payment_method_id: 'pix',
+      date_of_expiration: mpDateTimeSaoPaulo(due),
+      external_reference: `company_invoice:${invoice.id}`,
+      notification_url: /^https:\/\//i.test(APP_URL) ? `${APP_URL}${MP_WEBHOOK_PATH}` : undefined,
+      metadata: { type: 'company_invoice', company_invoice_id: invoice.id, company_id: company.id },
+      payer: { email: company.hrEmail },
+    }),
+  });
+  const copyPaste = resp?.point_of_interaction?.transaction_data?.qr_code || '';
+  if (status < 200 || status >= 300 || !resp?.id || !copyPaste) {
+    const info = mpErrorInfo(status, resp, 'Mercado Pago recusou o Pix de contingência.');
+    await logMpError(null, 'company_invoice_pix_error', invoice.id, info).catch(() => null);
+    await audit(null, 'company_invoice_pix_failed', `${invoice.id}:${company.id}:${cleanText(info.message || '', 200)}`);
+    return invoice;
+  }
+  const updated = await store.update('company_invoices', invoice.id, {
+    mpPaymentId: String(resp.id), mpStatus: resp.status || 'pending',
+    pixCopyPaste: copyPaste, pixIssuedAt: nowIso(),
+  });
+  await audit(null, 'company_invoice_pix_issued', `${invoice.id}:${company.id}:mp=${resp.id}`);
+  return updated || invoice;
+}
+async function settleCompanyInvoice(invoice, mpBody, source) {
+  if (!invoice || invoice.status === 'paid') return invoice;
+  const paidAt = mpBody.date_approved || nowIso();
+  const updated = await store.update('company_invoices', invoice.id, {
+    status: 'paid', paidAt, mpPaymentId: String(mpBody.id), mpStatus: mpBody.status,
+    paidVia: mpBody.payment_method_id || mpBody.payment_type_id || 'mercadopago',
+    boletoPdfBase64: null, // PDF não fica retido após a baixa
+  });
+  if (invoice.financeEntryId) {
+    await store.update('finance_entries', invoice.financeEntryId, {
+      status: 'paid', settledAt: paidAt, paymentMethod: 'mercadopago', method: 'mercadopago',
+      updatedAt: nowIso(),
+    }).catch(() => null);
+  }
+  await audit(null, 'company_invoice_paid', `${invoice.id}:${invoice.companyId}:mp=${mpBody.id}:source=${source}`);
+  const company = await store.get('companies', invoice.companyId).catch(() => null);
+  if (company) {
+    await sendTemplateEmail(company.hrEmail,
+      `Pagamento confirmado — convênio ${company.name}`,
+      'Pagamento do convênio confirmado', [
+        `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
+        `Confirmamos o pagamento de ${fmtBRL(invoice.amount)} referente ao subsídio de ${fmtDayKeyBr(invoice.periodStart)} a ${fmtDayKeyBr(invoice.periodEnd)}. Obrigado.`,
+      ], 'company_invoice_paid', invoice.id, { ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL }).catch(() => null);
+  }
+  return updated || invoice;
+}
+async function reconcileCompanyInvoice(invoice) {
+  if (!invoice || invoice.status !== 'pending' || !invoice.mpPaymentId || !MP_TOKEN) return invoice;
+  const { status, body } = await mpFetch(`/v1/payments/${encodeURIComponent(invoice.mpPaymentId)}`);
+  if (status < 200 || status >= 300) return invoice;
+  if (body.status === 'approved'
+    && Math.abs(Number(body.transaction_amount) - Number(invoice.amount)) <= 0.01) {
+    return settleCompanyInvoice(invoice, body, 'mercadopago-reconcile');
+  }
+  if (body.status && body.status !== invoice.mpStatus) {
+    return store.update('company_invoices', invoice.id, { mpStatus: body.status }).catch(() => invoice);
+  }
+  return invoice;
+}
+async function generateCompanyInvoice(company, periodStart, periodEnd, actor = null,
+  { sendEmail = true, dueDays = 7, now = new Date(), kind = 'weekly' } = {}) {
   const [appointments, users, invoices] = await Promise.all([
     store.all('appointments'), store.all('users'), store.all('company_invoices'),
   ]);
   const existing = invoices.find(i => i.companyId === company.id && i.periodStart === periodStart && i.periodEnd === periodEnd && i.status !== 'cancelled');
-  if (existing) return { invoice: existing, reused: true };
-  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd);
+  if (existing) {
+    // Idempotente: mesma fatura; só completa o boleto se ainda não emitido.
+    const completed = existing.status === 'pending' && !existing.boletoBarcode && !existing.pixCopyPaste
+      ? await issueCompanyInvoiceBoleto(company, existing, now) : existing;
+    return { invoice: completed, reused: true };
+  }
+  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd, now);
   const eligibleIds = new Set(rows.flatMap(r => r.appointmentIds));
   const eligible = appointments.filter(a => eligibleIds.has(a.id) && !a.corporate.invoiceId && Number(a.corporate.companyAmount || 0) > 0);
   const amount = roundMoney(eligible.reduce((s,a)=>s+Number(a.corporate.companyAmount || 0),0));
@@ -2074,10 +2282,10 @@ async function generateCompanyInvoice(company, periodStart, periodEnd, actor = n
     row.sessions += 1; row.subsidy = roundMoney(row.subsidy + Number(a.corporate.companyAmount || 0));
     map.set(a.clientId, row); return map;
   }, new Map()).values()].sort((a,b)=>a.name.localeCompare(b.name));
-  const issuedAt = nowIso();
-  const dueDate = addDaysToKey(clinicDayKey(new Date()), 15);
+  const issuedAt = now.toISOString();
+  const dueDate = addDaysToKey(clinicDayKey(now), dueDays);
   const invoice = await store.insert('company_invoices', {
-    id: uid('cinv'), companyId: company.id, periodStart, periodEnd,
+    id: uid('cinv'), companyId: company.id, periodStart, periodEnd, kind,
     appointmentIds: eligible.map(a=>a.id), rows: invoiceRows, totalSessions: eligible.length,
     amount, status: 'pending', issuedAt, dueDate, createdBy: actor?.id || null, createdAt: issuedAt,
   });
@@ -2087,23 +2295,28 @@ async function generateCompanyInvoice(company, periodStart, periodEnd, actor = n
   const entry = await store.insert('finance_entries', {
     id: uid('fin'), type: 'revenue', companyId: company.id, companyInvoiceId: invoice.id,
     description: `Subsídio convênio ${company.name} · ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}`,
-    category: 'Convênios com empresas', amount, date: clinicDayKey(new Date()), dueDate,
+    category: 'Convênios com empresas', amount, date: clinicDayKey(now), dueDate,
     status: 'pending', settledAt: null, paymentMethod: null, method: null,
     observations: '', source: 'company_invoice', createdBy: actor?.id || null,
     createdAt: issuedAt, updatedAt: issuedAt,
   });
-  const saved = await store.update('company_invoices', invoice.id, { financeEntryId: entry.id });
+  let saved = await store.update('company_invoices', invoice.id, { financeEntryId: entry.id });
+  saved = await issueCompanyInvoiceBoleto(company, saved || invoice, now);
   if (sendEmail) {
     await sendTemplateEmail(company.hrEmail,
-      `Fatura do convênio — ${company.name}`,
+      `Boleto do convênio — ${company.name}`,
       'Fatura do subsídio do convênio', [
         `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
         `Período: ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
-        `Vencimento: ${fmtDayKeyBr(dueDate)} (15 dias após a emissão).`,
-        'Para pagamento e envio do comprovante administrativo, fale com a PSI Social pelos canais oficiais. Não envie informações clínicas por e-mail.',
+        ...companyInvoiceEmailLines(saved),
         'Este documento contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário.',
       ], 'company_invoice', invoice.id, {
-        ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL,
+        ctaLabel: saved.boletoUrl ? 'Abrir boleto' : 'Acessar a PSI Social',
+        ctaUrl: saved.boletoUrl || APP_URL,
+        attachments: saved.boletoPdfBase64 ? [{
+          filename: `boleto-psi-social-${dueDate}.pdf`, contentType: 'application/pdf',
+          contentBase64: saved.boletoPdfBase64,
+        }] : [],
         table: {
           headers: ['Funcionário', 'Sessões', 'Subsídio'],
           rows: saved.rows.map(r => [r.name, String(r.sessions), fmtBRL(r.subsidy)]),
@@ -2111,43 +2324,65 @@ async function generateCompanyInvoice(company, periodStart, periodEnd, actor = n
         },
       });
   }
-  await audit(actor, 'company_invoice_generated', `${invoice.id}:${company.id}:amount=${amount}`);
+  await audit(actor, 'company_invoice_generated', `${invoice.id}:${company.id}:amount=${amount}:kind=${kind}`);
   return { invoice: saved, reused: false, financeEntry: entry };
 }
-async function runCompanyBillingJobs(actor = null) {
+/* Fluxo semanal das empresas: toda segunda-feira (horário de Brasília, a
+   partir das 8h) a empresa recebe o relatório da semana anterior
+   (segunda a domingo) junto com o boleto do subsídio, vencendo na
+   segunda seguinte (+7 dias). Sem utilização na semana, nenhum e-mail é
+   enviado. Se o servidor ficar fora na segunda, a rotina recupera nas
+   varreduras seguintes (idempotente por empresa+período), inclusive
+   semanas anteriores ainda não processadas (até 12 semanas). */
+function companyWeeklyDuePeriods(company, now = new Date()) {
+  const todayKey = clinicDayKey(now);
+  const parts = clinicDateParts(now);
+  const currentWeek = clinicWeekRange(todayKey);
+  const mondayKey = currentWeek.start;
+  const isMonday = todayKey === mondayKey;
+  if (isMonday && parts.hour < 8) return []; // segunda antes das 8h: ainda não
+  const periods = [];
+  const createdKey = clinicDayKey(company.createdAt || todayKey);
+  for (let back = 1; back <= 12; back += 1) {
+    const start = addDaysToKey(mondayKey, -7 * back);
+    const end = addDaysToKey(start, 6);
+    if (end < createdKey) break;
+    periods.push({ start, end });
+  }
+  return periods.reverse();
+}
+async function runCompanyBillingJobs(actor = null, now = new Date()) {
   const companies = (await store.all('companies')).filter(c => (c.status || 'active') === 'active');
-  const today = clinicDayKey(new Date());
-  const yesterday = addDaysToKey(today, -1);
-  let reports = 0; let invoices = 0;
+  let reports = 0; let invoices = 0; let skippedNoUsage = 0;
   for (const company of companies) {
-    // Relatório da semana encerrada mais recente (segunda a domingo).
-    const currentWeek = clinicWeekRange(today);
-    const lastWeekEnd = addDaysToKey(currentWeek.start, -1);
-    const lastWeekStart = addDaysToKey(lastWeekEnd, -6);
-    if (clinicDayKey(company.createdAt || today) <= lastWeekEnd) {
-      const out = await sendCompanyReport(company, lastWeekStart, lastWeekEnd, actor).catch(() => null);
-      if (out && !out.reused) reports += 1;
-    }
-    // Fatura quinzenal: 1–15 e 16–fim do mês, gerada após o fechamento.
-    const [y,m,d] = yesterday.split('-').map(Number);
-    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const periods = [];
-    if (d >= 16) periods.push({ start: `${y}-${String(m).padStart(2,'0')}-01`, end: `${y}-${String(m).padStart(2,'0')}-15` });
-    if (d === lastDay) periods.push({ start: `${y}-${String(m).padStart(2,'0')}-16`, end: yesterday });
-    // Recuperação: se o servidor ficou fora no fechamento, o mês anterior
-    // inteiro entra na varredura (idempotente por período).
-    const prev = new Date(Date.UTC(y, m - 2, 1));
-    const py = prev.getUTCFullYear(); const pm = prev.getUTCMonth() + 1;
-    const prevLast = new Date(Date.UTC(py, pm, 0)).getUTCDate();
-    periods.push({ start: `${py}-${String(pm).padStart(2,'0')}-01`, end: `${py}-${String(pm).padStart(2,'0')}-15` });
-    periods.push({ start: `${py}-${String(pm).padStart(2,'0')}-16`, end: `${py}-${String(pm).padStart(2,'0')}-${String(prevLast).padStart(2,'0')}` });
-    for (const period of periods) {
-      if (clinicDayKey(company.createdAt || today) > period.end) continue;
-      const out = await generateCompanyInvoice(company, period.start, period.end, actor).catch(() => null);
-      if (out?.invoice && !out.reused) invoices += 1;
+    // Baixa de faturas pendentes mesmo se o webhook atrasar/falhar.
+    const pending = (await store.all('company_invoices'))
+      .filter(i => i.companyId === company.id && i.status === 'pending');
+    for (const invoice of pending) await reconcileCompanyInvoice(invoice).catch(() => null);
+    for (const period of companyWeeklyDuePeriods(company, now)) {
+      const [appointments, users] = await Promise.all([store.all('appointments'), store.all('users')]);
+      const rows = corporateReportRows(appointments, users, company.id, period.start, period.end, now);
+      const totalSessions = rows.reduce((s,r)=>s+r.sessions,0);
+      if (!totalSessions) { skippedNoUsage += 1; continue; }
+      const totalSubsidy = roundMoney(rows.reduce((s,r)=>s+r.subsidy,0));
+      const reportsExisting = await store.all('company_reports');
+      const reportExists = reportsExisting.some(r => r.companyId === company.id
+        && r.periodStart === period.start && r.periodEnd === period.end);
+      let invoice = null;
+      if (totalSubsidy > 0) {
+        const out = await generateCompanyInvoice(company, period.start, period.end, actor,
+          { sendEmail: reportExists, dueDays: 7, now, kind: 'weekly' }).catch(() => null);
+        invoice = out?.invoice || null;
+        if (invoice && !out.reused) invoices += 1;
+      }
+      if (!reportExists) {
+        const out = await sendCompanyReport(company, period.start, period.end, actor,
+          { now, invoice }).catch(() => null);
+        if (out && !out.reused && !out.skipped) reports += 1;
+      }
     }
   }
-  return { reports, invoices };
+  return { reports, invoices, skippedNoUsage };
 }
 
 /* Cliente: vínculo com empresa e familiares */
@@ -2321,7 +2556,7 @@ app.get('/api/company/overview', requireAuth(['empresa']), wrap(async (req, res)
       totalSubsidy: roundMoney(currentRows.reduce((s,r)=>s+r.subsidy,0)),
     },
     invoices: invoices.filter(i=>i.companyId===company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
-      .map(i=>{ const e=financeEntries.find(x=>x.id===i.financeEntryId); return { ...i, status:e?.status==='paid'?'paid':e?.status==='cancelled'?'cancelled':i.status }; }),
+      .map(i=>{ const e=financeEntries.find(x=>x.id===i.financeEntryId); return { ...publicCompanyInvoice(i), status:e?.status==='paid'?'paid':e?.status==='cancelled'?'cancelled':i.status }; }),
     reports: reports.filter(r=>r.companyId===company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20),
     privacyNote: 'A empresa vê somente funcionários cadastrados, nome, quantidade de sessões e valor do subsídio. Nunca conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.',
   });
@@ -2413,7 +2648,7 @@ app.post('/api/company/report', requireAuth(['empresa']), wrap(async (req, res) 
   const periodEnd = cleanText((req.body||{}).periodEnd,10) || addDaysToKey(currentWeek.start,-1);
   if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Período inválido.' });
   const out = await sendCompanyReport(company, periodStart, periodEnd, req.user, { force: (req.body||{}).force === true });
-  res.json({ ...out, message: out.reused ? 'Relatório deste período já enviado.' : `Relatório enviado para ${company.hrEmail}.` });
+  res.json({ ...out, message: out.skipped ? 'Nenhuma utilização no período; nenhum relatório foi enviado.' : out.reused ? 'Relatório deste período já enviado.' : `Relatório enviado para ${company.hrEmail}.` });
 }));
 
 /* Aceite do convite do funcionário (link pessoal, uso único) */
@@ -2570,7 +2805,7 @@ app.get('/api/admin/companies/:id', requireAuth(['administrador_geral', 'adminis
     .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
     .map(i=>{
       const entry = financeEntries.find(e=>e.id===i.financeEntryId);
-      return { ...i, status: entry?.status === 'paid' ? 'paid' : entry?.status === 'cancelled' ? 'cancelled' : i.status, financeStatus: entry?.status || null };
+      return { ...publicCompanyInvoice(i), status: entry?.status === 'paid' ? 'paid' : entry?.status === 'cancelled' ? 'cancelled' : i.status, financeStatus: entry?.status || null };
     });
   res.json({
     company: { ...companySummary(company, memberships, invoices, reports), monthSubsidy: companyMonthSubsidy(appointments, company.id, new Date()) },
@@ -2659,7 +2894,7 @@ app.post('/api/admin/companies/:id/report', requireAuth(['administrador_geral', 
   }
   if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Informe um período válido.' });
   const out = await sendCompanyReport(company, periodStart, periodEnd, req.user, { force: body.force === true });
-  res.json({ ...out, message: out.reused ? 'Relatório deste período já tinha sido enviado; nada foi duplicado. Use reenviar se precisar.' : `Relatório enviado para ${company.hrEmail}.` });
+  res.json({ ...out, message: out.skipped ? 'Nenhuma utilização no período; nenhum relatório foi enviado.' : out.reused ? 'Relatório deste período já tinha sido enviado; nada foi duplicado. Use reenviar se precisar.' : `Relatório enviado para ${company.hrEmail}.` });
 }));
 app.post('/api/admin/companies/:id/invoice', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const company = await store.get('companies', req.params.id).catch(() => null);
@@ -2673,14 +2908,14 @@ app.post('/api/admin/companies/:id/invoice', requireAuth(['administrador_geral',
     periodEnd = today;
   }
   if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Informe um período válido.' });
-  const out = await generateCompanyInvoice(company, periodStart, periodEnd, req.user);
+  const out = await generateCompanyInvoice(company, periodStart, periodEnd, req.user, { dueDays: 15, kind: 'manual' });
   if (!out.invoice) return res.json({ ...out, message: 'Nenhum subsídio faturável no período. Nenhuma fatura foi criada.' });
-  res.status(out.reused ? 200 : 201).json({ ...out, message: out.reused ? 'Fatura deste período já existia; nada foi duplicado.' : `Fatura de ${fmtBRL(out.invoice.amount)} gerada, com vencimento em ${fmtDayKeyBr(out.invoice.dueDate)}, e enviada ao RH.` });
+  res.status(out.reused ? 200 : 201).json({ ...out, invoice: publicCompanyInvoice(out.invoice), message: out.reused ? 'Fatura deste período já existia; nada foi duplicado.' : `Fatura de ${fmtBRL(out.invoice.amount)} gerada, com vencimento em ${fmtDayKeyBr(out.invoice.dueDate)}, e enviada ao RH.` });
 }));
 app.post('/api/admin/companies/run-jobs', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const out = await runCompanyBillingJobs(req.user);
   await audit(req.user, 'company_jobs_run', `reports=${out.reports};invoices=${out.invoices}`);
-  res.json({ ...out, message: `Rotina de empresas processada: ${out.reports} relatório(s) e ${out.invoices} fatura(s) gerados.` });
+  res.json({ ...out, message: `Rotina de empresas processada: ${out.reports} relatório(s) e ${out.invoices} fatura(s) gerados${out.skippedNoUsage ? `; ${out.skippedNoUsage} período(s) sem utilização, sem envio` : ''}.` });
 }));
 
 
@@ -3647,6 +3882,28 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
     return false;
   }
   if (!body.external_reference) return false;
+  if (String(body.external_reference).startsWith('company_invoice:')) {
+    const invoiceId = String(body.external_reference).slice('company_invoice:'.length);
+    const invoice = await store.get('company_invoices', invoiceId).catch(() => null);
+    if (!invoice) return false;
+    if (body.status === 'approved'
+      && Math.abs(Number(body.transaction_amount) - Number(invoice.amount)) <= 0.01
+      && ['ticket', 'bank_transfer', 'account_money'].includes(body.payment_type_id || 'ticket')) {
+      await settleCompanyInvoice(invoice, body, source);
+      return true;
+    }
+    if (['refunded', 'charged_back', 'in_mediation'].includes(body.status)) {
+      await audit(null, 'company_invoice_mp_status_alert', `${invoice.id}:${body.id}:${body.status}`);
+      await notifyAdmin('Estorno/contestação em fatura de empresa — PSI Social', 'Verificar fatura de empresa',
+        [`A fatura ${invoice.id} mudou para ${body.status} no Mercado Pago (${body.id}). Nada foi alterado automaticamente; verifique no Financeiro.`],
+        'admin_company_invoice_status', invoice.id).catch(() => null);
+      return true;
+    }
+    if (body.status && body.status !== invoice.mpStatus) {
+      await store.update('company_invoices', invoice.id, { mpStatus: body.status }).catch(() => null);
+    }
+    return false;
+  }
   const payment = await store.get('payments', body.external_reference);
   if (['refunded', 'charged_back', 'in_mediation'].includes(body.status)) {
     // Estorno/contestação externo: flag financeira + aviso, sem mexer em
@@ -8624,7 +8881,7 @@ const BACKUP_ALLOWLIST = {
   settings: ['id','acceptNewBookings','supportEmail','supportWhatsapp','sessionLinkWindow','bookingHoldMinutes','updatedAt','updatedBy'],
   schedule_change_requests: ['id','appointmentId','psychologistId','status','currentSlot','requestedSlot','proposedSlot','patientContactStatus','createdAt','updatedAt','decidedAt'],
   waitlist_entries: ['id','name','email','phone','service','preferredTimes','status','contactedAt','createdAt','updatedAt'],
-  companies: ['id','name','cnpj','hrName','hrEmail','hrPhone','model','monthlyCap','status','codeEnabled','loginEmail','loginUserId','createdAt','updatedAt'],
+  companies: ['id','name','cnpj','hrName','hrEmail','hrPhone','address','model','monthlyCap','status','codeEnabled','loginEmail','loginUserId','createdAt','updatedAt'],
   company_memberships: ['id','userId','companyId','status','consentAt','consentVersion','createdAt','updatedAt','deactivatedAt'],
   company_family_links: ['id','sponsorUserId','companyId','familyUserId','name','email','status','createdAt','updatedAt','revokedAt'],
   company_invoices: ['id','companyId','periodStart','periodEnd','issuedAt','dueDate','amount','totalSessions','rows','appointmentIds','financeEntryId','status','createdAt','updatedAt'],
