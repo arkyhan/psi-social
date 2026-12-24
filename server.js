@@ -7,6 +7,7 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
+const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -650,23 +651,9 @@ async function audit(actor, action, detail) {
   try { await store.insert('audit_log', { id: uid('aud'), actorId: actor ? actor.id : null, actorRole: actor ? userRoles(actor).join('+') : 'system', action, detail: detail || '', createdAt: nowIso() }); } catch (_) {}
 }
 /* ---------- E-mail automático (Gmail SMTP por variáveis) ---------- */
-const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDateTimeBr = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: CLINIC_TIME_ZONE, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 function emailTemplate(title, lines, options = {}) {
-  const cleanLines = lines.filter(Boolean);
-  const text = [title, '', ...cleanLines, '', 'PSI Social · Clínica de psicologia online',
-    'Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.',
-    `${options.ctaLabel || 'Acesse'}: ${options.ctaUrl || APP_URL}`,
-    'Este é um e-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.'].join('\n');
-  const html = `<div style="font-family:Arial,sans-serif;color:#17324a;line-height:1.55;max-width:640px;margin:auto">
-    <p style="color:#0f766e;font-weight:bold;letter-spacing:.06em;text-transform:uppercase;font-size:12px">PSI Social · Psicologia online</p>
-    <h1 style="font-size:24px">${escHtml(title)}</h1>
-    ${cleanLines.map(l => `<p>${escHtml(l)}</p>`).join('')}
-    <p><a href="${escHtml(options.ctaUrl || APP_URL)}" style="display:inline-block;background:#0f766e;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:bold">${escHtml(options.ctaLabel || 'Acessar a PSI Social')}</a></p>
-    <hr style="border:0;border-top:1px solid #dce7ef">
-    <p style="color:#5b7186;font-size:13px">Atendimento com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.<br>
-    E-mail automático. Não envie anotações clínicas ou informações sensíveis por e-mail.</p></div>`;
-  return { text, html };
+  return buildEmailTemplate(title, lines, { appUrl: APP_URL, ...options });
 }
 async function sendTemplateEmail(to, subject, title, lines, type, relatedId = '', options = {}) {
   if (!to) return null;
@@ -2045,17 +2032,21 @@ async function sendCompanyReport(company, periodStart, periodEnd, actor = null, 
   const lines = [
     `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
     `Relatório semanal de utilização do convênio da ${company.name}, de ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
-    rows.length
-      ? rows.map(r => `${r.name}: ${r.sessions} sessão(ões) · subsídio de ${fmtBRL(r.subsidy)}.`).join('\n')
-      : 'Nenhuma sessão pelo convênio foi realizada no período.',
-    `Total do período: ${totalSessions} sessão(ões) · subsídio de ${fmtBRL(totalSubsidy)}.`,
+    rows.length ? '' : 'Nenhuma sessão pelo convênio foi realizada no período.',
     'Este relatório contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não são informados.',
     'Familiares vinculados não fazem parte deste relatório.',
   ];
   const email = await sendTemplateEmail(company.hrEmail,
     `Relatório semanal do convênio — ${company.name}`,
     'Relatório semanal de utilização', lines, 'company_weekly_report', `${company.id}:${periodStart}:${periodEnd}`,
-    { ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL });
+    {
+      ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL,
+      table: {
+        headers: ['Funcionário', 'Sessões', 'Subsídio'],
+        rows: rows.map(r => [r.name, String(r.sessions), fmtBRL(r.subsidy)]),
+        footer: ['Total do período', String(totalSessions), fmtBRL(totalSubsidy)],
+      },
+    });
   const reportData = {
     companyId: company.id, periodStart, periodEnd, rows, totalSessions, totalSubsidy,
     emailId: email?.id || null, sentTo: company.hrEmail, sentAt: nowIso(), createdBy: actor?.id || null,
@@ -2108,12 +2099,17 @@ async function generateCompanyInvoice(company, periodStart, periodEnd, actor = n
       'Fatura do subsídio do convênio', [
         `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
         `Período: ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
-        ...saved.rows.map(r => `${r.name}: ${r.sessions} sessão(ões) · subsídio de ${fmtBRL(r.subsidy)}.`),
-        `Valor total da fatura: ${fmtBRL(amount)}.`,
         `Vencimento: ${fmtDayKeyBr(dueDate)} (15 dias após a emissão).`,
         'Para pagamento e envio do comprovante administrativo, fale com a PSI Social pelos canais oficiais. Não envie informações clínicas por e-mail.',
         'Este documento contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário.',
-      ], 'company_invoice', invoice.id, { ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL });
+      ], 'company_invoice', invoice.id, {
+        ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL,
+        table: {
+          headers: ['Funcionário', 'Sessões', 'Subsídio'],
+          rows: saved.rows.map(r => [r.name, String(r.sessions), fmtBRL(r.subsidy)]),
+          footer: ['Valor total da fatura', String(saved.totalSessions), fmtBRL(amount)],
+        },
+      });
   }
   await audit(actor, 'company_invoice_generated', `${invoice.id}:${company.id}:amount=${amount}`);
   return { invoice: saved, reused: false, financeEntry: entry };
