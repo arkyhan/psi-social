@@ -4,6 +4,11 @@ Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicó
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
 sessões de 50 minutos, dias úteis das 8h às 19h (último início às 18h, até 18h50), pausa das 12h às 14h.
 
+## v79 — hero desktop compacto de verdade
+
+- No desktop, conteúdo público em ~1120px e hero com altura alvo de 380–460px em 1440/1920: título de 40–48px, foto/cartão de próximos horários menores, paddings reduzidos e próxima seção visível na primeira tela.
+- Mobile e tablet sem alteração neste ajuste.
+
 ## v78 — sempre claro + agenda até 19h
 
 - Site público e painel sempre claros, mesmo com o aparelho no tema escuro (`color-scheme: only light`, sem `prefers-color-scheme: dark`), para transmitir leveza. Hero, barra e sidebar do painel em tons claros.
