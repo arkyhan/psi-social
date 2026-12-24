@@ -18,8 +18,8 @@ const addressPayloadFromForm = (fd) => ({ street:String(fd.get('addressStreet')|
 const STATUS_LABELS = { active:'Ativo', pending:'Pendente', pending_invite:'Aguardando aceite', inactive:'Inativo', confirmed:'Confirmada', held:'Reservada', completed:'Realizada', no_show:'Falta', cancelled:'Cancelada', expired:'Expirada', paid:'Pago', sent:'Enviado', sent_test:'Enviado (teste)', error:'Erro no e-mail', not_sent:'Não enviado', refunded:'Reembolsado', refund_pending:'Reembolso pendente', refund:'Reembolso pendente', archived:'Arquivado', courtesy:'Cortesia', pay_later:'Pagar depois', unpaid:'Não pago', failed:'Recusado', exhausted:'Esgotado', review:'Em revisão', partially_paid:'Parcialmente pago', partially_refunded:'Reembolso parcial', refund_pending:'Reembolso pendente', voided:'Anulado' };
 const statusLabel = (v) => STATUS_LABELS[v] || v || '—';
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do navegador
-const CLINIC_WHATSAPP_DISPLAY = '+55 31 97531-8522';
-const CLINIC_WHATSAPP_URL = 'https://wa.me/5531975318522?text=' + encodeURIComponent('Olá! Gostaria de informações sobre o atendimento online e o agendamento na PSI Social.');
+const CLINIC_WHATSAPP_DISPLAY = '+55 31 98396-9223';
+const CLINIC_WHATSAPP_URL = 'https://wa.me/5531983969223?text=' + encodeURIComponent('Olá! Gostaria de informações sobre o atendimento online e o agendamento na PSI Social.');
 const WHATSAPP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.3 1.5 2.6 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2Z"/></svg>';
 function whatsappLinkHtml(className = 'btn whatsapp-btn', label = 'Falar no WhatsApp') {
   return `<a class="${className}" href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer" aria-label="${label} da PSI Social">${WHATSAPP_ICON}<span>${label}</span></a>`;
@@ -6890,7 +6890,7 @@ views.companies = () => {
       <p class="lead">A PSI Social oferece convênio para empresas que querem apoiar a saúde mental dos funcionários sem acessar qualquer informação clínica.</p>
       <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · sessões online de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
       <div class="row-actions">
-        <a class="btn primary btn-lg" href="https://wa.me/5531975318522?text=${encodeURIComponent('Olá! Sou de uma empresa e quero informações sobre o convênio da PSI Social para funcionários.')}" target="_blank" rel="noopener noreferrer">Falar sobre parceria</a>
+        <a class="btn primary btn-lg" href="https://wa.me/5531983969223?text=${encodeURIComponent('Olá! Sou de uma empresa e quero informações sobre o convênio da PSI Social para funcionários.')}" target="_blank" rel="noopener noreferrer">Falar sobre parceria</a>
         <button type="button" class="btn btn-lg" data-nav="login">Já sou empresa parceira</button>
       </div>
     </div>

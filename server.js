@@ -657,10 +657,10 @@ async function getSettings() {
       try { await store.update('settings', 'clinic', { supportEmail: 'administrativo@psisocialonline.com.br', updatedAt: nowIso() }); } catch (_) {}
     }
     const { bookingHoldHours, ...savedClean } = saved;
-    return { ...savedClean, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: saved.supportWhatsapp || '+55 31 97531-8522', bookingHoldMinutes: PAYMENT_WAIT_MINUTES };
+    return { ...savedClean, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: (!saved.supportWhatsapp || String(saved.supportWhatsapp).includes('97531')) ? '+55 31 98396-9223' : saved.supportWhatsapp, bookingHoldMinutes: PAYMENT_WAIT_MINUTES };
   }
   return {
-    id: 'clinic', acceptNewBookings: true, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: '+55 31 97531-8522',
+    id: 'clinic', acceptNewBookings: true, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: '+55 31 98396-9223',
     sessionLinkWindow: '24h a 2h antes', bookingHoldMinutes: PAYMENT_WAIT_MINUTES, updatedAt: null,
   };
 }
@@ -1615,7 +1615,7 @@ app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('publi
   res.json({
     psychologist: PSYCHOLOGIST, psychologists: publicPsychologists, services: SERVICES, plans: PLANS,
     prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 19h, horário de Brasília',
-    nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 97531-8522', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(), testProductEnabled: TEST_PRODUCT_ENABLED,
+    nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 98396-9223', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(), testProductEnabled: TEST_PRODUCT_ENABLED,
   });
 }));
 
