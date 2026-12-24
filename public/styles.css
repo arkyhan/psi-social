@@ -4242,3 +4242,28 @@ body:not(.panel-mode) footer.site-footer{
   .site-footer .footer-emergency{margin-top:1.4rem}
   .site-footer .footer-bottom{flex-direction:column;gap:.3rem;padding-right:0}
 }
+
+/* Empresas parceiras v85 */
+.companies-public .page-head{max-width:900px}
+.company-public-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.company-steps,.company-list{margin:0;padding-left:1.25rem;display:grid;gap:.55rem}
+.company-privacy-card{border-color:var(--accent,#176b5d)}
+.company-portal,.company-profile-card{display:grid;gap:1rem}
+.company-kpis .stat{font-size:1.65rem}
+.company-search{display:grid;gap:.35rem;margin:.75rem 0}
+.company-employee-row,.company-admin-row{align-items:flex-start}
+.company-modal-card{width:min(920px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.company-detail-list{max-height:300px;overflow:auto}
+.company-detail-actions{flex-wrap:wrap}
+.company-code-big{font-size:clamp(1.8rem,8vw,3rem);font-weight:800;letter-spacing:.18em;text-align:center;padding:1rem;border:1px dashed var(--border,#cbd5d1);border-radius:16px;overflow-wrap:anywhere}
+.company-invite-card .check{align-items:flex-start}
+@media (max-width:760px){
+  .company-public-grid{grid-template-columns:1fr}
+  .company-modal-card{width:calc(100vw - 16px);max-height:calc(100dvh - 16px)}
+  .company-employee-row .row-actions,.company-admin-row .row-actions{width:100%}
+  .company-employee-row .row-actions .btn,.company-admin-row .row-actions .btn{flex:1}
+}
+.company-kpis article{display:grid;gap:.25rem;align-content:start}
+.company-kpis .stat{line-height:1.1}
+.company-admin-row .badge,.company-employee-row .badge{width:fit-content;justify-self:start}
+@media (max-width:480px){.topbar .brand{font-size:.95rem;gap:.35rem}.topbar .brand-mark{width:36px;height:36px}.topbar .nav-cta,.topbar .nav-enter{padding:.55rem .7rem;font-size:.92rem}}

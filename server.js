@@ -66,7 +66,7 @@ const REMINDERS_INITIAL_DELAY_SECONDS = Math.min(3600, Math.max(5, Number(proces
 const TEST_DATA_CLEANUP_CONFIRMATION = 'APAGAR DADOS DE TESTE';
 // Tabelas administrativas exportáveis no backup. Fora de propósito:
 // clinical_notes (prontuário), sessions e invites (tokens de acesso).
-const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credit_ledger', 'finance_entries', 'marketing_ideas', 'settings', 'schedule_change_requests', 'waitlist_entries'];
+const BACKUP_TABLES = ['users', 'appointments', 'payments', 'user_plans', 'credit_ledger', 'finance_entries', 'marketing_ideas', 'settings', 'schedule_change_requests', 'waitlist_entries', 'companies', 'company_memberships', 'company_family_links', 'company_invoices', 'company_reports'];
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const fmtBRL = (v) => roundMoney(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 /* v68 financeiro: taxas MP, eventos de estorno/contestação e serializers.
@@ -108,7 +108,7 @@ function financeEntrySummary(entry) {
     // Observação só de lançamento manual; espelho de consulta nunca expõe
     // nota administrativa (legado pode ter adminNotes copiado aqui).
     observations: entry.appointmentId ? '' : (entry.observations || ''),
-    appointmentId: entry.appointmentId || null, clientId: entry.clientId || null,
+    appointmentId: entry.appointmentId || null, clientId: entry.clientId || null, companyId: entry.companyId || null, companyInvoiceId: entry.companyInvoiceId || null,
     userPlanId: entry.userPlanId || null, source: entry.source || null,
     createdBy: entry.createdBy || null, createdAt: entry.createdAt || null,
     updatedAt: entry.updatedAt || null, cancelledAt: entry.cancelledAt || null,
@@ -141,7 +141,7 @@ const PRICES = { first: 100, follow: 160, deposit: 80 };
 // Versão vigente dos Termos e da política de privacidade exibidos no site.
 // Gravada junto do aceite (termsAcceptedAt) para prova do texto aceito;
 // ao alterar os termos, subir esta versão.
-const TERMS_VERSION = '1.2';
+const TERMS_VERSION = '1.3';
 const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de teste interno — PSI Social' };
 // Produção real: produto de teste DESLIGADO por padrão. Só religar de forma
 // temporária e interna com TEST_PRODUCT_ENABLED=true; histórico financeiro
@@ -166,8 +166,9 @@ const ROLE_RH = 'rh';
 const ROLE_RECEPCAO = 'recepcao';
 const ROLE_PSICOLOGO = 'psicologo';
 const ROLE_CLIENTE = 'cliente';
+const ROLE_EMPRESA = 'empresa';
 const STAFF_ROLES = [ROLE_ADMINISTRADOR_GERAL, ROLE_ADMINISTRATIVO, ROLE_RH, ROLE_RECEPCAO, ROLE_PSICOLOGO];
-const ALL_ROLES = [...STAFF_ROLES, ROLE_CLIENTE];
+const ALL_ROLES = [...STAFF_ROLES, ROLE_EMPRESA, ROLE_CLIENTE];
 const LEGACY_ROLE_MAP = {
   admin: ROLE_ADMINISTRADOR_GERAL, administrador: ROLE_ADMINISTRADOR_GERAL,
   finance: ROLE_ADMINISTRATIVO, financeiro: ROLE_ADMINISTRATIVO,
@@ -180,7 +181,7 @@ function normalizeRole(role) {
   const raw = String(role || '').trim().toLowerCase();
   return ALL_ROLES.includes(raw) ? raw : (LEGACY_ROLE_MAP[raw] || raw);
 }
-const ROLE_PRIORITY = [ROLE_ADMINISTRADOR_GERAL, ROLE_ADMINISTRATIVO, ROLE_RH, ROLE_RECEPCAO, ROLE_PSICOLOGO, ROLE_CLIENTE];
+const ROLE_PRIORITY = [ROLE_ADMINISTRADOR_GERAL, ROLE_ADMINISTRATIVO, ROLE_RH, ROLE_RECEPCAO, ROLE_PSICOLOGO, ROLE_EMPRESA, ROLE_CLIENTE];
 function normalizeRoles(input) {
   const raw = Array.isArray(input) ? input
     : input && Array.isArray(input.roles) ? input.roles
@@ -212,7 +213,7 @@ const isCliente = (u) => hasRole(u, ROLE_CLIENTE);
 const isPureCliente = (u) => isCliente(u) && !hasAnyRole(u, STAFF_ROLES);
 const ROLE_LABELS = {
   administrador_geral: 'Administrador geral', administrativo: 'Administrativo', rh: 'RH',
-  recepcao: 'Recepção', psicologo: 'Psicóloga/o', cliente: 'Cliente',
+  recepcao: 'Recepção', psicologo: 'Psicóloga/o', empresa: 'Empresa parceira', cliente: 'Cliente',
 };
 /* Matriz resumida exibida em Equipe/Configurações. O enforcement real é
    sempre no servidor (requireAuth + regras por registro); a UI só esconde. */
@@ -222,6 +223,7 @@ const ROLE_PERMISSIONS = {
   rh: ['Funcionários: cadastrar, listar, ficha, editar e desativar (exceto administrador geral e a si)', 'Arquivos de funcionários com acesso restrito', 'Enviar notificação interna para um funcionário ou todos e listar envios', 'Sem financeiro completo, agenda clínica, configurações ou anotações clínicas'],
   recepcao: ['Clientes e pacientes manuais: cadastrar e editar dados administrativos', 'Agendar, remarcar e cancelar conforme as regras da clínica', 'Presença administrativa, link da sessão e lembretes', 'Status de pagamento e marcar pago manual (com auditoria)', 'Lista de espera e aprovação de alteração de horário', 'Sem financeiro completo, equipe, configurações ou anotações clínicas'],
   psicologo: ['Somente a própria agenda e pacientes atribuídos', 'Ficha administrativa necessária dos próprios pacientes', 'Somente suas anotações clínicas', 'Presença/falta e link da sessão', 'Adicionar paciente manual na própria agenda', 'Solicitar alteração de horário (aprovação da recepção/administrativo/administrador geral)'],
+  empresa: ['Painel leve da própria empresa: funcionários cadastrados, utilização agregada por nome/quantidade/valor, relatórios e faturas', 'Sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado'],
   cliente: ['Site público e área do cliente no mesmo link', 'Perfil, créditos, agendamentos e link da sessão', 'Somente os próprios dados'],
 };
 const ROLE_MATRIX = [
@@ -500,7 +502,7 @@ function publicUser(u, opts = {}) {
     bookable: u.bookable !== false, createdAt: u.createdAt || null, updatedAt: u.updatedAt || null,
     lastLoginAt: u.lastLoginAt || null, admissionDate: u.admissionDate || u.startDate || '',
     startDate: u.startDate || u.admissionDate || '', terminationDate: u.terminationDate || '',
-    termsAcceptedAt: u.termsAcceptedAt || null, termsVersion: u.termsVersion || null,
+    termsAcceptedAt: u.termsAcceptedAt || null, termsVersion: u.termsVersion || null, companyId: u.companyId || null,
   };
   rest.roles = userRoles(u);
   rest.role = rest.roles[0] || normalizeRole(u.role);
@@ -1173,7 +1175,8 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
   if (payment.appointmentId) {
     const appt = await store.get('appointments', payment.appointmentId);
     if (appt && ['held', 'confirmed'].includes(appt.status)) {
-      const remaining = roundMoney(Math.max(0, (appt.price || 0) - (appt.paidAmount || 0) - payment.amount));
+      const clientDueTotal = appt.corporate ? Number(appt.corporate.employeeAmount || 0) : (appt.price || 0);
+      const remaining = roundMoney(Math.max(0, clientDueTotal - (appt.paidAmount || 0) - payment.amount));
       confirmedAppt = await store.update('appointments', appt.id, {
         status: 'confirmed',
         paidAmount: roundMoney((appt.paidAmount || 0) + payment.amount),
@@ -1750,6 +1753,9 @@ function clientAppointment(a) {
     holdExpiresAt: a.holdExpiresAt || null,
     refundAmount: a.refundAmount ?? null, refundStatus: a.refundStatus || null,
     userPlanId: a.userPlanId || null, createdAt: a.createdAt || null,
+    bookingChannel: a.bookingChannel || (a.corporate ? 'corporate' : a.familyBenefit ? 'family' : null),
+    corporate: a.corporate ? { companyName: a.corporate.companyName || '', employeeAmount: a.corporate.employeeAmount, companyAmount: a.corporate.companyAmount, total: a.corporate.total } : null,
+    familyBenefit: a.familyBenefit ? { price: a.familyBenefit.price } : null,
   };
 }
 function clientPayment(pay) {
@@ -1819,8 +1825,869 @@ app.get('/api/client/overview', requireAuth(['cliente']), wrap(async (req, res) 
     psychologists: (await psychologistProfiles()).map(u => ({ id: u.id, name: u.name, crp: u.crp || '', specialties: sanitizeSpecialties(u.specialties), bio: u.bio || '', availability: sanitizeAvailability(u.availability) })),
     slotsByPsychologist: Object.fromEntries(await Promise.all((await psychologistProfiles()).map(async u => [u.id, (await availableSlots(14, u.id)).slice(0, 80)]))),
     bookingWindow: bookingWindow(),
+    company: await clientCompanyOverview(req.user),
   });
 }));
+
+/* ---------- Empresas conveniadas (v85) ----------
+   Sem painel para a empresa: cadastro interno, código de vínculo,
+   relatório semanal e fatura do subsídio por e-mail ao RH.
+   Privacidade: a empresa recebe somente nome do funcionário, quantidade
+   de sessões e valor do subsídio, mediante consentimento expresso.
+   Nunca recebe conteúdo clínico, diagnóstico, tipo de atendimento ou
+   data/horário detalhado. Familiares não entram no relatório. */
+const CORPORATE_PRICE = 60;
+const FAMILY_PRICE = 100;
+const CORPORATE_MODELS = {
+  full_subsidy: { employeeAmount: 0, companyAmount: 60, label: 'Empresa subsidia integralmente' },
+  copay: { employeeAmount: 30, companyAmount: 30, label: 'Coparticipação' },
+  employee_pays: { employeeAmount: 60, companyAmount: 0, label: 'Funcionário paga integralmente pelo convênio' },
+};
+const COMPANY_CONSENT_VERSION = 'empresa-1.0';
+const COMPANY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function generateCompanyCode() {
+  let code = '';
+  for (let i = 0; i < 8; i++) code += COMPANY_CODE_ALPHABET[crypto.randomInt(COMPANY_CODE_ALPHABET.length)];
+  return code;
+}
+const normalizeCompanyCode = (v) => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+const companyCodeHash = (code) => sha(`company:${normalizeCompanyCode(code)}`);
+const familyCodeHash = (code) => sha(`family:${normalizeCompanyCode(code)}`);
+function isValidCnpj(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+  const calc = (len) => {
+    let sum = 0; let pos = len - 7;
+    for (let i = 0; i < len; i++) { sum += Number(d[i]) * pos--; if (pos < 2) pos = 9; }
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+}
+const formatCnpj = (v) => {
+  const d = String(v || '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}` : '';
+};
+function companySummary(company, memberships = [], invoices = [], reports = []) {
+  if (!company) return null;
+  const model = CORPORATE_MODELS[company.model] || CORPORATE_MODELS.copay;
+  return {
+    id: company.id, name: company.name || '', cnpj: formatCnpj(company.cnpj), cnpjDigits: String(company.cnpj || ''),
+    hrName: company.hrName || '', hrEmail: company.hrEmail || '', hrPhone: company.hrPhone || '',
+    model: company.model, modelLabel: model.label,
+    employeeAmount: model.employeeAmount, companyAmount: model.companyAmount, price: CORPORATE_PRICE,
+    monthlyCap: company.monthlyCap ?? null, status: company.status || 'active',
+    codeHint: company.codeHint || '', codeRotatedAt: company.codeRotatedAt || null, codeEnabled: company.codeEnabled === true, loginEmail: company.loginEmail || '', loginUserId: company.loginUserId || null,
+    activeEmployees: memberships.filter(m => m.companyId === company.id && m.status === 'active').length,
+    pendingInvoices: invoices.filter(i => i.companyId === company.id && i.status === 'pending').length,
+    pendingInvoiceAmount: roundMoney(invoices.filter(i => i.companyId === company.id && i.status === 'pending').reduce((s, i) => s + Number(i.amount || 0), 0)),
+    lastReportAt: reports.filter(r => r.companyId === company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0]?.createdAt || null,
+    createdAt: company.createdAt || null, updatedAt: company.updatedAt || null,
+  };
+}
+function parseCompanyInput(body = {}, existing = {}) {
+  const pick = (name, max) => body[name] === undefined ? (existing[name] || '') : cleanText(body[name], max);
+  const name = pick('name', 180);
+  const cnpj = String(body.cnpj === undefined ? (existing.cnpj || '') : body.cnpj || '').replace(/\D/g, '');
+  const hrName = pick('hrName', 160);
+  const hrEmail = cleanEmail(body.hrEmail === undefined ? existing.hrEmail : body.hrEmail);
+  const hrPhone = pick('hrPhone', 40);
+  const model = cleanText(body.model === undefined ? existing.model : body.model, 40);
+  let monthlyCap = body.monthlyCap === undefined ? (existing.monthlyCap ?? null) : body.monthlyCap;
+  if (monthlyCap === '' || monthlyCap === null) monthlyCap = null;
+  else {
+    monthlyCap = roundMoney(monthlyCap);
+    if (!Number.isFinite(monthlyCap) || monthlyCap < 0) return { error: 'Informe um teto mensal válido ou deixe em branco para não limitar.' };
+    if (monthlyCap > FINANCE_AMOUNT_MAX) return { error: 'Teto mensal acima do limite do sistema.' };
+  }
+  if (name.length < 2 || /[<>&]/.test(name)) return { error: 'Informe o nome da empresa.' };
+  if (cnpj && !isValidCnpj(cnpj)) return { error: 'Informe um CNPJ válido ou deixe em branco.' };
+  if (!isEmail(hrEmail)) return { error: 'Informe o e-mail do RH responsável pelo relatório e pela fatura.' };
+  if (hrPhone && !normalizeBrPhone(hrPhone)) return { error: 'Informe um telefone do RH válido com DDD ou deixe em branco.' };
+  if (!CORPORATE_MODELS[model]) return { error: 'Escolha o modelo: empresa subsidia integralmente, coparticipação ou funcionário paga integralmente.' };
+  const codeEnabled = body.codeEnabled === undefined ? existing.codeEnabled === true : body.codeEnabled === true;
+  return { name, cnpj, hrName, hrEmail, hrPhone, model, monthlyCap, codeEnabled };
+}
+async function uniqueCompanyCode() {
+  const companies = await store.all('companies');
+  for (let i = 0; i < 50; i++) {
+    const code = generateCompanyCode();
+    if (!companies.some(c => c.codeHash === companyCodeHash(code))) return code;
+  }
+  throw new Error('Não foi possível gerar um código único. Tente novamente.');
+}
+function clinicWeekRange(dateOrIso = new Date()) {
+  const key = clinicDayKey(dateOrIso);
+  const [y, m, d] = key.split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  const start = addDaysToKey(key, mondayOffset);
+  return { start, end: addDaysToKey(start, 6) };
+}
+function corporateCountsTowardLimit(appt) {
+  if (!appt?.corporate) return false;
+  if (['held', 'confirmed', 'completed', 'no_show'].includes(appt.status)) {
+    return !(appt.status === 'held' && new Date(appt.holdExpiresAt) <= new Date());
+  }
+  return appt.status === 'cancelled' && appt.corporate.chargeCompany === true;
+}
+function corporateUsage(appointments, userId, slotDate, excludeAppointmentId = null) {
+  const week = clinicWeekRange(slotDate);
+  const month = clinicDayKey(slotDate).slice(0, 7);
+  const own = appointments.filter(a => a.clientId === userId && a.id !== excludeAppointmentId && corporateCountsTowardLimit(a));
+  return {
+    week: own.filter(a => { const k = clinicDayKey(a.slot); return k >= week.start && k <= week.end; }).length,
+    month: own.filter(a => clinicDayKey(a.slot).slice(0, 7) === month).length,
+    weekRange: week, monthKey: month,
+  };
+}
+function companyMonthSubsidy(appointments, companyId, slotDate, excludeAppointmentId = null) {
+  const month = clinicDayKey(slotDate).slice(0, 7);
+  return roundMoney(appointments
+    .filter(a => a.id !== excludeAppointmentId && a.corporate?.companyId === companyId && corporateCountsTowardLimit(a)
+      && clinicDayKey(a.slot).slice(0, 7) === month)
+    .reduce((sum, a) => sum + Number(a.corporate.companyAmount || 0), 0));
+}
+async function activeCompanyMembershipForUser(userId) {
+  const [memberships, companies] = await Promise.all([store.all('company_memberships'), store.all('companies')]);
+  const membership = memberships.filter(m => m.userId === userId && m.status === 'active')
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+  if (!membership) return { membership: null, company: null };
+  const company = companies.find(c => c.id === membership.companyId && (c.status || 'active') === 'active') || null;
+  return { membership: company ? membership : null, company, inactiveMembership: company ? null : membership };
+}
+async function activeFamilyBenefitForUser(userId) {
+  const links = await store.all('company_family_links');
+  const link = links.filter(l => l.familyUserId === userId && l.status === 'active')
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+  if (!link) return { link: null, sponsor: null, company: null };
+  const sponsorMembership = await activeCompanyMembershipForUser(link.sponsorUserId);
+  if (!sponsorMembership.membership || !sponsorMembership.company) return { link: null, inactiveLink: link, sponsor: null, company: null };
+  const sponsor = await store.get('users', link.sponsorUserId).catch(() => null);
+  return { link, sponsor, company: sponsorMembership.company };
+}
+async function clientCompanyOverview(user) {
+  const [appointments, users, familyLinks] = await Promise.all([
+    store.all('appointments'), store.all('users'), store.all('company_family_links'),
+  ]);
+  const { membership, company } = await activeCompanyMembershipForUser(user.id);
+  const familyBenefit = await activeFamilyBenefitForUser(user.id);
+  const usage = membership ? corporateUsage(appointments, user.id, new Date()) : null;
+  const sponsored = familyLinks.filter(l => l.sponsorUserId === user.id && ['pending','active'].includes(l.status))
+    .sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)))
+    .map(l => {
+      const fam = users.find(u => u.id === l.familyUserId);
+      return {
+        id: l.id, status: l.status, relationship: l.relationship || '',
+        name: fam?.name || l.invitedName || l.name || '', email: fam?.email || l.invitedEmail || l.email || '',
+        invitedName: l.invitedName || l.name || '', invitedEmail: l.invitedEmail || l.email || '',
+        familyName: fam?.name || '', expiresAt: l.expiresAt || l.inviteExpiresAt || null,
+        createdAt: l.createdAt, activatedAt: l.activatedAt || null,
+        benefitActive: Boolean(membership && company && l.status === 'active'),
+      };
+    });
+  const model = company ? CORPORATE_MODELS[company.model] : null;
+  return {
+    membership: membership && company ? {
+      id: membership.id, companyId: company.id, companyName: company.name,
+      model: company.model, modelLabel: model.label, price: CORPORATE_PRICE,
+      employeeAmount: model.employeeAmount, companyAmount: model.companyAmount,
+      consentAt: membership.consentAt, usageWeek: usage.week, usageMonth: usage.month,
+      weeklyLimit: 1, monthlyLimit: 4,
+    } : null,
+    familyBenefit: familyBenefit.link ? {
+      id: familyBenefit.link.id, sponsorName: familyBenefit.sponsor?.name || '',
+      companyName: familyBenefit.company?.name || '',
+      relationship: familyBenefit.link.relationship || '', price: FAMILY_PRICE,
+    } : null,
+    sponsoredFamily: sponsored,
+    familyLinks: sponsored, familyPrice: FAMILY_PRICE, familyLimit: 2,
+    familySlotsUsed: sponsored.length, familySlotsLimit: 2,
+    consentText: 'Autorizo a PSI Social a informar à empresa somente meu nome, a quantidade de sessões realizadas pelo convênio e o valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não serão informados.',
+  };
+}
+function corporateReportRows(appointments, users, companyId, periodStart, periodEnd) {
+  const usersById = new Map(users.map(u => [u.id, u]));
+  const eligible = appointments.filter(a => {
+    if (a.corporate?.companyId !== companyId) return false;
+    const day = clinicDayKey(a.slot);
+    if (day < periodStart || day > periodEnd) return false;
+    if (['completed', 'no_show'].includes(a.status)) return true;
+    if (a.status === 'confirmed' && new Date(a.slot).getTime() + 50 * 60e3 <= Date.now()) return true;
+    return a.status === 'cancelled' && a.corporate.chargeCompany === true;
+  });
+  const byEmployee = new Map();
+  for (const appt of eligible) {
+    const current = byEmployee.get(appt.clientId) || {
+      userId: appt.clientId, name: usersById.get(appt.clientId)?.name || appt.clientName || 'Funcionário',
+      sessions: 0, subsidy: 0, appointmentIds: [],
+    };
+    current.sessions += 1;
+    current.subsidy = roundMoney(current.subsidy + Number(appt.corporate.companyAmount || 0));
+    current.appointmentIds.push(appt.id);
+    byEmployee.set(appt.clientId, current);
+  }
+  return [...byEmployee.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+const fmtDayKeyBr = (key) => {
+  const [y,m,d] = String(key).split('-').map(Number);
+  return `${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
+};
+async function sendCompanyReport(company, periodStart, periodEnd, actor = null, { force = false } = {}) {
+  const [appointments, users, reports] = await Promise.all([
+    store.all('appointments'), store.all('users'), store.all('company_reports'),
+  ]);
+  const existing = reports.find(r => r.companyId === company.id && r.periodStart === periodStart && r.periodEnd === periodEnd);
+  if (existing && !force) return { report: existing, reused: true, rows: existing.rows || [] };
+  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd);
+  const totalSessions = rows.reduce((s,r)=>s+r.sessions,0);
+  const totalSubsidy = roundMoney(rows.reduce((s,r)=>s+r.subsidy,0));
+  const lines = [
+    `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
+    `Relatório semanal de utilização do convênio da ${company.name}, de ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
+    rows.length
+      ? rows.map(r => `${r.name}: ${r.sessions} sessão(ões) · subsídio de ${fmtBRL(r.subsidy)}.`).join('\n')
+      : 'Nenhuma sessão pelo convênio foi realizada no período.',
+    `Total do período: ${totalSessions} sessão(ões) · subsídio de ${fmtBRL(totalSubsidy)}.`,
+    'Este relatório contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não são informados.',
+    'Familiares vinculados não fazem parte deste relatório.',
+  ];
+  const email = await sendTemplateEmail(company.hrEmail,
+    `Relatório semanal do convênio — ${company.name}`,
+    'Relatório semanal de utilização', lines, 'company_weekly_report', `${company.id}:${periodStart}:${periodEnd}`,
+    { ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL });
+  const reportData = {
+    companyId: company.id, periodStart, periodEnd, rows, totalSessions, totalSubsidy,
+    emailId: email?.id || null, sentTo: company.hrEmail, sentAt: nowIso(), createdBy: actor?.id || null,
+  };
+  const report = existing
+    ? await store.update('company_reports', existing.id, { ...reportData, resentAt: nowIso() })
+    : await store.insert('company_reports', { id: uid('crep'), ...reportData, createdAt: nowIso() });
+  await audit(actor, 'company_weekly_report_sent', `${company.id}:${periodStart}:${periodEnd}:sessions=${totalSessions}`);
+  return { report, reused: false, rows };
+}
+async function generateCompanyInvoice(company, periodStart, periodEnd, actor = null, { sendEmail = true } = {}) {
+  const [appointments, users, invoices] = await Promise.all([
+    store.all('appointments'), store.all('users'), store.all('company_invoices'),
+  ]);
+  const existing = invoices.find(i => i.companyId === company.id && i.periodStart === periodStart && i.periodEnd === periodEnd && i.status !== 'cancelled');
+  if (existing) return { invoice: existing, reused: true };
+  const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd);
+  const eligibleIds = new Set(rows.flatMap(r => r.appointmentIds));
+  const eligible = appointments.filter(a => eligibleIds.has(a.id) && !a.corporate.invoiceId && Number(a.corporate.companyAmount || 0) > 0);
+  const amount = roundMoney(eligible.reduce((s,a)=>s+Number(a.corporate.companyAmount || 0),0));
+  if (!(amount > 0)) return { invoice: null, reused: false, amount: 0, rows };
+  const invoiceRows = [...eligible.reduce((map, a) => {
+    const user = users.find(u => u.id === a.clientId);
+    const row = map.get(a.clientId) || { userId: a.clientId, name: user?.name || a.clientName || 'Funcionário', sessions: 0, subsidy: 0 };
+    row.sessions += 1; row.subsidy = roundMoney(row.subsidy + Number(a.corporate.companyAmount || 0));
+    map.set(a.clientId, row); return map;
+  }, new Map()).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const issuedAt = nowIso();
+  const dueDate = addDaysToKey(clinicDayKey(new Date()), 15);
+  const invoice = await store.insert('company_invoices', {
+    id: uid('cinv'), companyId: company.id, periodStart, periodEnd,
+    appointmentIds: eligible.map(a=>a.id), rows: invoiceRows, totalSessions: eligible.length,
+    amount, status: 'pending', issuedAt, dueDate, createdBy: actor?.id || null, createdAt: issuedAt,
+  });
+  for (const appt of eligible) {
+    await store.update('appointments', appt.id, { corporate: { ...appt.corporate, invoiceId: invoice.id } });
+  }
+  const entry = await store.insert('finance_entries', {
+    id: uid('fin'), type: 'revenue', companyId: company.id, companyInvoiceId: invoice.id,
+    description: `Subsídio convênio ${company.name} · ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}`,
+    category: 'Convênios com empresas', amount, date: clinicDayKey(new Date()), dueDate,
+    status: 'pending', settledAt: null, paymentMethod: null, method: null,
+    observations: '', source: 'company_invoice', createdBy: actor?.id || null,
+    createdAt: issuedAt, updatedAt: issuedAt,
+  });
+  const saved = await store.update('company_invoices', invoice.id, { financeEntryId: entry.id });
+  if (sendEmail) {
+    await sendTemplateEmail(company.hrEmail,
+      `Fatura do convênio — ${company.name}`,
+      'Fatura do subsídio do convênio', [
+        `Olá${company.hrName ? `, ${company.hrName.split(' ')[0]}` : ''}.`,
+        `Período: ${fmtDayKeyBr(periodStart)} a ${fmtDayKeyBr(periodEnd)}.`,
+        ...saved.rows.map(r => `${r.name}: ${r.sessions} sessão(ões) · subsídio de ${fmtBRL(r.subsidy)}.`),
+        `Valor total da fatura: ${fmtBRL(amount)}.`,
+        `Vencimento: ${fmtDayKeyBr(dueDate)} (15 dias após a emissão).`,
+        'Para pagamento e envio do comprovante administrativo, fale com a PSI Social pelos canais oficiais. Não envie informações clínicas por e-mail.',
+        'Este documento contém somente nome, quantidade de sessões e valor do subsídio, conforme consentimento do funcionário.',
+      ], 'company_invoice', invoice.id, { ctaLabel: 'Acessar a PSI Social', ctaUrl: APP_URL });
+  }
+  await audit(actor, 'company_invoice_generated', `${invoice.id}:${company.id}:amount=${amount}`);
+  return { invoice: saved, reused: false, financeEntry: entry };
+}
+async function runCompanyBillingJobs(actor = null) {
+  const companies = (await store.all('companies')).filter(c => (c.status || 'active') === 'active');
+  const today = clinicDayKey(new Date());
+  const yesterday = addDaysToKey(today, -1);
+  let reports = 0; let invoices = 0;
+  for (const company of companies) {
+    // Relatório da semana encerrada mais recente (segunda a domingo).
+    const currentWeek = clinicWeekRange(today);
+    const lastWeekEnd = addDaysToKey(currentWeek.start, -1);
+    const lastWeekStart = addDaysToKey(lastWeekEnd, -6);
+    if (clinicDayKey(company.createdAt || today) <= lastWeekEnd) {
+      const out = await sendCompanyReport(company, lastWeekStart, lastWeekEnd, actor).catch(() => null);
+      if (out && !out.reused) reports += 1;
+    }
+    // Fatura quinzenal: 1–15 e 16–fim do mês, gerada após o fechamento.
+    const [y,m,d] = yesterday.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const periods = [];
+    if (d >= 16) periods.push({ start: `${y}-${String(m).padStart(2,'0')}-01`, end: `${y}-${String(m).padStart(2,'0')}-15` });
+    if (d === lastDay) periods.push({ start: `${y}-${String(m).padStart(2,'0')}-16`, end: yesterday });
+    // Recuperação: se o servidor ficou fora no fechamento, o mês anterior
+    // inteiro entra na varredura (idempotente por período).
+    const prev = new Date(Date.UTC(y, m - 2, 1));
+    const py = prev.getUTCFullYear(); const pm = prev.getUTCMonth() + 1;
+    const prevLast = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    periods.push({ start: `${py}-${String(pm).padStart(2,'0')}-01`, end: `${py}-${String(pm).padStart(2,'0')}-15` });
+    periods.push({ start: `${py}-${String(pm).padStart(2,'0')}-16`, end: `${py}-${String(pm).padStart(2,'0')}-${String(prevLast).padStart(2,'0')}` });
+    for (const period of periods) {
+      if (clinicDayKey(company.createdAt || today) > period.end) continue;
+      const out = await generateCompanyInvoice(company, period.start, period.end, actor).catch(() => null);
+      if (out?.invoice && !out.reused) invoices += 1;
+    }
+  }
+  return { reports, invoices };
+}
+
+/* Cliente: vínculo com empresa e familiares */
+app.get('/api/client/company', requireAuth(['cliente']), wrap(async (req, res) => {
+  res.json(await clientCompanyOverview(req.user));
+}));
+app.post('/api/client/company/link', requireAuth(['cliente']),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `company-link:${req.user.id}` }),
+  wrap(async (req, res) => {
+    const code = normalizeCompanyCode((req.body || {}).code);
+    if ((req.body || {}).consent !== true) return res.status(400).json({ error: 'Para vincular, aceite o compartilhamento somente de nome, quantidade de sessões e valor do subsídio com a empresa.' });
+    if (code.length !== 8) return res.status(400).json({ error: 'Informe o código da empresa com 8 caracteres.' });
+    const companies = await store.all('companies');
+    const company = companies.find(c => c.codeEnabled === true && c.codeHash === companyCodeHash(code) && (c.status || 'active') === 'active');
+    if (!company) return res.status(404).json({ error: 'Código não encontrado ou empresa inativa. Confira com o RH.' });
+    const memberships = await store.all('company_memberships');
+    const active = memberships.find(m => m.userId === req.user.id && m.status === 'active');
+    if (active && active.companyId !== company.id) return res.status(409).json({ error: 'Você já está vinculado a outra empresa. Desvincule primeiro ou fale com a clínica.' });
+    if (active) return res.json({ ...(await clientCompanyOverview(req.user)), reused: true, message: 'Você já está vinculado a esta empresa.' });
+    const membership = await store.insert('company_memberships', {
+      id: uid('cmem'), userId: req.user.id, companyId: company.id, status: 'active',
+      consentAt: nowIso(), consentVersion: COMPANY_CONSENT_VERSION,
+      consentText: 'Nome, quantidade de sessões e valor do subsídio para controle/faturamento; sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.',
+      createdAt: nowIso(),
+    });
+    await audit(req.user, 'company_membership_linked', `${membership.id}:${company.id}`);
+    res.status(201).json({ ...(await clientCompanyOverview(req.user)), message: `Vínculo com ${company.name} ativado.` });
+  }));
+app.post('/api/client/company/unlink', requireAuth(['cliente']), wrap(async (req, res) => {
+  const memberships = await store.all('company_memberships');
+  const active = memberships.find(m => m.userId === req.user.id && m.status === 'active');
+  if (!active) return res.status(404).json({ error: 'Nenhum vínculo ativo com empresa.' });
+  await store.update('company_memberships', active.id, { status: 'inactive', deactivatedAt: nowIso(), deactivatedBy: req.user.id, deactivationReason: 'employee_unlinked' });
+  await audit(req.user, 'company_membership_unlinked', `${active.id}:${active.companyId}`);
+  res.json({ ...(await clientCompanyOverview(req.user)), message: 'Vínculo com a empresa encerrado. Consultas já confirmadas continuam valendo; novos agendamentos pelo convênio e benefício de familiares ficam inativos.' });
+}));
+app.post('/api/client/company/family', requireAuth(['cliente']),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `family-add:${req.user.id}` }),
+  wrap(async (req, res) => {
+    const { membership, company } = await activeCompanyMembershipForUser(req.user.id);
+    if (!membership || !company) return res.status(403).json({ error: 'Vincule sua empresa antes de adicionar familiares.' });
+    const links = await store.all('company_family_links');
+    const current = links.filter(l => l.sponsorUserId === req.user.id && ['pending','active'].includes(l.status));
+    if (current.length >= 2) return res.status(409).json({ error: 'Limite de 2 familiares atingido. Remova um vínculo para adicionar outro.' });
+    const invitedName = cleanText((req.body || {}).name, 160);
+    const invitedEmail = cleanEmail((req.body || {}).email);
+    const relationship = cleanText((req.body || {}).relationship, 80);
+    if (invitedName.trim().split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(invitedName)) return res.status(400).json({ error: 'Informe o nome completo do familiar.' });
+    if (!isEmail(invitedEmail)) return res.status(400).json({ error: 'Informe o e-mail do familiar. Ele precisará criar a própria conta com esse e-mail.' });
+    if (invitedEmail === req.user.email) return res.status(400).json({ error: 'O familiar precisa ter conta própria, com outro e-mail.' });
+    if (current.some(l => l.invitedEmail === invitedEmail)) return res.status(409).json({ error: 'Este familiar já está vinculado ou aguardando aceite.' });
+    let code = '';
+    for (let i = 0; i < 50 && !code; i++) {
+      const candidate = generateCompanyCode();
+      if (!links.some(l => l.codeHash === familyCodeHash(candidate) && ['pending','active'].includes(l.status))) code = candidate;
+    }
+    if (!code) return res.status(500).json({ error: 'Não foi possível gerar o código do familiar. Tente novamente.' });
+    const link = await store.insert('company_family_links', {
+      id: uid('cfam'), sponsorUserId: req.user.id, familyUserId: null, companyId: company.id,
+      invitedName, invitedEmail, relationship, status: 'pending', codeHash: familyCodeHash(code),
+      codeHint: `••••${code.slice(-2)}`, createdAt: nowIso(),
+    });
+    await sendTemplateEmail(invitedEmail, 'Convite de familiar — PSI Social', 'Você foi convidado como familiar', [
+      `Olá, ${invitedName.split(' ')[0]}.`,
+      `${req.user.name} adicionou você como familiar na PSI Social.`,
+      'Para aceitar, crie sua própria conta com este e-mail, entre em Minha conta e informe o código de familiar que a pessoa que convidou vai compartilhar com você.',
+      'O código não vai neste e-mail por segurança. A empresa não recebe informações sobre familiares.',
+    ], 'company_family_invite', link.id);
+    await audit(req.user, 'company_family_invited', `${link.id}:${company.id}`);
+    res.status(201).json({ ...(await clientCompanyOverview(req.user)), familyCode: code, message: 'Familiar adicionado. Compartilhe o código somente com ele; o código aparece uma única vez.' });
+  }));
+app.post('/api/client/company/family/accept', requireAuth(['cliente']),
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: (req) => `family-accept:${req.user.id}` }),
+  wrap(async (req, res) => {
+    const code = normalizeCompanyCode((req.body || {}).code);
+    if (code.length !== 8) return res.status(400).json({ error: 'Informe o código de familiar com 8 caracteres.' });
+    const links = await store.all('company_family_links');
+    const link = links.find(l => l.codeHash === familyCodeHash(code) && l.status === 'pending');
+    if (!link) return res.status(404).json({ error: 'Código de familiar não encontrado ou já utilizado.' });
+    if (link.sponsorUserId === req.user.id) return res.status(400).json({ error: 'Você não pode aceitar o próprio convite de familiar.' });
+    if (link.invitedEmail && link.invitedEmail !== req.user.email) return res.status(403).json({ error: 'Este convite foi criado para outro e-mail. Entre com a conta do e-mail convidado.' });
+    const existing = links.find(l => l.familyUserId === req.user.id && l.status === 'active');
+    if (existing) return res.status(409).json({ error: 'Você já está vinculado como familiar. Encerre o vínculo atual antes de aceitar outro.' });
+    const sponsor = await activeCompanyMembershipForUser(link.sponsorUserId);
+    if (!sponsor.membership || !sponsor.company) return res.status(409).json({ error: 'O vínculo do funcionário com a empresa não está ativo no momento.' });
+    await store.update('company_family_links', link.id, {
+      familyUserId: req.user.id, status: 'active', activatedAt: nowIso(), codeHash: null, codeHint: '',
+    });
+    await audit(req.user, 'company_family_accepted', link.id);
+    res.json({ ...(await clientCompanyOverview(req.user)), message: 'Vínculo de familiar ativado. A empresa não recebe informações sobre você.' });
+  }));
+app.post('/api/client/company/family/:id/revoke', requireAuth(['cliente']), wrap(async (req, res) => {
+  const link = await store.get('company_family_links', req.params.id).catch(() => null);
+  if (!link || (link.sponsorUserId !== req.user.id && link.familyUserId !== req.user.id)) return res.status(404).json({ error: 'Vínculo de familiar não encontrado.' });
+  if (!['pending','active'].includes(link.status)) return res.status(409).json({ error: 'Este vínculo já está encerrado.' });
+  await store.update('company_family_links', link.id, { status: 'inactive', deactivatedAt: nowIso(), deactivatedBy: req.user.id, codeHash: null, codeHint: '' });
+  await audit(req.user, 'company_family_revoked', link.id);
+  res.json({ ...(await clientCompanyOverview(req.user)), message: 'Vínculo de familiar encerrado.' });
+}));
+
+
+/* Empresa parceira: login próprio e painel leve (v85, decisão Willian).
+   A empresa cadastra funcionários; cada funcionário recebe convite
+   individual por e-mail, cria/confirma a própria senha e aceita o
+   consentimento. Só então o benefício ativa. Código genérico fica
+   desligado por padrão para não vazar. */
+async function companyForPortalUser(user) {
+  if (!user || !hasRole(user, ROLE_EMPRESA)) return null;
+  const companies = await store.all('companies');
+  return companies.find(c => c.id === user.companyId || c.loginUserId === user.id) || null;
+}
+async function requireCompanyPortal(req, res) {
+  const company = await companyForPortalUser(req.user);
+  if (!company) { res.status(403).json({ error: 'Conta de empresa não vinculada. Fale com a PSI Social.' }); return null; }
+  if ((company.status || 'active') !== 'active') { res.status(403).json({ error: 'Empresa inativa no convênio. Fale com a PSI Social.' }); return null; }
+  return company;
+}
+function companyEmployeeSummary(membership, user, appointments) {
+  return {
+    id: membership.id, userId: membership.userId,
+    name: user?.name || membership.invitedName || 'Funcionário',
+    email: user?.email || membership.invitedEmail || '',
+    phone: user?.phone || membership.invitedPhone || '',
+    cpfMasked: maskCpf(user?.cpf || membership.cpf),
+    status: membership.status, consentAt: membership.consentAt || null,
+    invitedAt: membership.invitedAt || membership.createdAt || null,
+    inviteExpiresAt: membership.inviteExpiresAt || null,
+    createdAt: membership.createdAt, deactivatedAt: membership.deactivatedAt || null,
+    usageWeek: corporateUsage(appointments, membership.userId, new Date()).week,
+    usageMonth: corporateUsage(appointments, membership.userId, new Date()).month,
+  };
+}
+async function sendCompanyEmployeeInvite(company, membership, user, actor = null) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + 7 * 864e5).toISOString();
+  const updated = await store.update('company_memberships', membership.id, {
+    inviteTokenHash: sha(`company-invite:${token}`), inviteExpiresAt: expiresAt,
+    invitedAt: nowIso(), inviteUsedAt: null,
+  });
+  const url = `${APP_URL}/?empresaConvite=${encodeURIComponent(token)}`;
+  await sendTemplateEmail(user.email, 'Convite do convênio da sua empresa — PSI Social', 'Ative seu benefício na PSI Social', [
+    `Olá, ${user.name.split(' ')[0]}.`,
+    `${company.name} cadastrou você no convênio com a PSI Social, clínica de psicologia online.`,
+    'Para ativar, abra o link seguro abaixo, crie ou confirme sua senha e aceite o consentimento de compartilhamento limitado.',
+    'A empresa receberá somente seu nome, a quantidade de sessões realizadas pelo convênio e o valor do subsídio, para controle e faturamento.',
+    'Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca serão informados à empresa.',
+    `Este link é pessoal, de uso único e vale por 7 dias (até ${fmtDateTimeBr(expiresAt)}). Não compartilhe.`,
+    'Se você não reconhece este cadastro, ignore este e-mail e fale com o RH da empresa.',
+  ], 'company_employee_invite', membership.id, { ctaLabel: 'Aceitar convite e ativar benefício', ctaUrl: url });
+  await audit(actor, 'company_employee_invite_sent', `${membership.id}:${company.id}`);
+  return updated;
+}
+app.get('/api/company/overview', requireAuth(['empresa']), wrap(async (req, res) => {
+  const company = await requireCompanyPortal(req, res); if (!company) return;
+  const [memberships, users, invoices, reports, appointments, financeEntries] = await Promise.all([
+    store.all('company_memberships'), store.all('users'), store.all('company_invoices'),
+    store.all('company_reports'), store.all('appointments'), store.all('finance_entries'),
+  ]);
+  const usersById = new Map(users.map(u=>[u.id,u]));
+  const employees = memberships.filter(m=>m.companyId===company.id)
+    .sort((a,b)=>(usersById.get(a.userId)?.name || a.invitedName || '').localeCompare(usersById.get(b.userId)?.name || b.invitedName || ''))
+    .map(m=>companyEmployeeSummary(m, usersById.get(m.userId), appointments));
+  const currentWeek = clinicWeekRange(new Date());
+  const currentRows = corporateReportRows(appointments, users, company.id, currentWeek.start, clinicDayKey(new Date()));
+  res.json({
+    company: { ...companySummary(company, memberships, invoices, reports), monthSubsidy: companyMonthSubsidy(appointments, company.id, new Date()) },
+    employees,
+    usage: {
+      weekStart: currentWeek.start, weekEnd: currentWeek.end, rows: currentRows,
+      totalSessions: currentRows.reduce((s,r)=>s+r.sessions,0),
+      totalSubsidy: roundMoney(currentRows.reduce((s,r)=>s+r.subsidy,0)),
+    },
+    invoices: invoices.filter(i=>i.companyId===company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+      .map(i=>{ const e=financeEntries.find(x=>x.id===i.financeEntryId); return { ...i, status:e?.status==='paid'?'paid':e?.status==='cancelled'?'cancelled':i.status }; }),
+    reports: reports.filter(r=>r.companyId===company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20),
+    privacyNote: 'A empresa vê somente funcionários cadastrados, nome, quantidade de sessões e valor do subsídio. Nunca conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.',
+  });
+}));
+app.post('/api/company/employees', requireAuth(['empresa']),
+  rateLimit({ windowMs: 3600e3, max: 60, keyFn: (req) => `company-employee:${req.user.id}` }),
+  wrap(async (req, res) => {
+    const company = await requireCompanyPortal(req, res); if (!company) return;
+    const body = req.body || {};
+    const name = cleanText(body.name, 160);
+    const cpf = cpfDigits(body.cpf);
+    const phone = normalizeBrPhone(body.phone);
+    const email = cleanEmail(body.email);
+    if (name.trim().split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(name)) return res.status(400).json({ error: 'Informe o nome completo do funcionário.' });
+    if (!isValidCpf(cpf)) return res.status(400).json({ error: 'Informe um CPF válido do funcionário.' });
+    if (!phone) return res.status(400).json({ error: 'Informe telefone/WhatsApp válido com DDD.' });
+    if (!isEmail(email)) return res.status(400).json({ error: 'Informe um e-mail válido do funcionário.' });
+    const [users, memberships] = await Promise.all([store.all('users'), store.all('company_memberships')]);
+    const byEmail = users.find(u=>String(u.email||'').toLowerCase()===email);
+    const byCpf = users.find(u=>cpfDigits(u.cpf)===cpf);
+    if (byEmail && byCpf && byEmail.id !== byCpf.id) return res.status(409).json({ error: 'E-mail e CPF pertencem a cadastros diferentes. Confira os dados ou fale com a PSI Social.' });
+    let user = byEmail || byCpf || null;
+    if (user && hasAnyRole(user, [...STAFF_ROLES, ROLE_EMPRESA])) return res.status(409).json({ error: 'Este e-mail/CPF já pertence a uma conta de equipe ou empresa e não pode ser cadastrado como funcionário.' });
+    if (user && (user.status || 'active') === 'inactive') return res.status(409).json({ error: 'Esta conta está desativada. Fale com a PSI Social.' });
+    if (user && user.cpf && cpfDigits(user.cpf) !== cpf) return res.status(409).json({ error: 'O CPF não confere com o cadastro deste e-mail. Confira os dados.' });
+    if (user && memberships.some(m=>m.userId===user.id && m.companyId===company.id && ['pending_invite','active'].includes(m.status))) {
+      return res.status(409).json({ error: 'Este funcionário já está cadastrado nesta empresa ou aguardando aceite do convite.' });
+    }
+    if (user && memberships.some(m=>m.userId===user.id && m.companyId!==company.id && m.status==='active')) {
+      return res.status(409).json({ error: 'Este funcionário já tem benefício ativo em outra empresa. Ele precisa encerrar o vínculo anterior.' });
+    }
+    if (!user) {
+      user = await store.insert('users', {
+        id: uid('usr'), name, email, phone, cpf, role: 'cliente', roles: ['cliente'],
+        status: 'pending', companyEmployeePending: true, startDate: '', notesAdmin: '', createdAt: nowIso(),
+      });
+    } else if (!user.cpf) {
+      user = await store.update('users', user.id, { cpf });
+    }
+    let membership = await store.insert('company_memberships', {
+      id: uid('cmem'), userId: user.id, companyId: company.id, status: 'pending_invite',
+      invitedName: name, invitedEmail: email, invitedPhone: phone, cpf,
+      consentAt: null, consentVersion: COMPANY_CONSENT_VERSION, createdBy: req.user.id, createdAt: nowIso(),
+    });
+    membership = await sendCompanyEmployeeInvite(company, membership, user, req.user);
+    await audit(req.user, 'company_employee_registered', `${membership.id}:${company.id}`);
+    res.status(201).json({
+      employee: companyEmployeeSummary(membership, user, []),
+      message: 'Funcionário cadastrado. Enviamos convite individual por e-mail; o benefício ativa após ele criar/confirmar a senha e aceitar o consentimento.',
+    });
+  }));
+app.post('/api/company/employees/:membershipId/resend-invite', requireAuth(['empresa']), wrap(async (req, res) => {
+  const company = await requireCompanyPortal(req, res); if (!company) return;
+  const membership = await store.get('company_memberships', req.params.membershipId).catch(() => null);
+  if (!membership || membership.companyId !== company.id) return res.status(404).json({ error: 'Funcionário não encontrado.' });
+  if (membership.status !== 'pending_invite') return res.status(409).json({ error: 'Convite só pode ser reenviado enquanto o funcionário não aceitou.' });
+  const user = await store.get('users', membership.userId).catch(() => null);
+  if (!user) return res.status(404).json({ error: 'Funcionário não encontrado.' });
+  const updated = await sendCompanyEmployeeInvite(company, membership, user, req.user);
+  res.json({ employee: companyEmployeeSummary(updated, user, []), message: 'Novo convite enviado. O link anterior deixou de valer.' });
+}));
+app.post('/api/company/employees/:membershipId/status', requireAuth(['empresa']), wrap(async (req, res) => {
+  const company = await requireCompanyPortal(req, res); if (!company) return;
+  const membership = await store.get('company_memberships', req.params.membershipId).catch(() => null);
+  if (!membership || membership.companyId !== company.id) return res.status(404).json({ error: 'Funcionário não encontrado.' });
+  const status = cleanText((req.body || {}).status, 20);
+  if (!['active','inactive'].includes(status)) return res.status(400).json({ error: 'Status inválido.' });
+  if (status === 'active' && !membership.consentAt) return res.status(409).json({ error: 'Funcionário ainda não aceitou o convite e o consentimento. Reenvie o convite.' });
+  if (status === 'active') {
+    const memberships = await store.all('company_memberships');
+    if (memberships.some(m=>m.userId===membership.userId && m.status==='active' && m.id!==membership.id)) {
+      return res.status(409).json({ error: 'Este funcionário já tem benefício ativo em outra empresa.' });
+    }
+  }
+  const updated = await store.update('company_memberships', membership.id, {
+    status, deactivatedAt: status==='inactive' ? nowIso() : null,
+    deactivatedBy: status==='inactive' ? req.user.id : null,
+    deactivationReason: status==='inactive' ? 'company_disabled_employee' : null,
+    ...(status==='inactive' ? { inviteTokenHash: null } : {}),
+  });
+  await audit(req.user, status==='active' ? 'company_employee_reactivated_by_company' : 'company_employee_disabled_by_company', `${membership.id}:${company.id}`);
+  res.json({ employee: companyEmployeeSummary(updated, await store.get('users', membership.userId).catch(()=>null), []),
+    message: status==='active' ? 'Funcionário reativado no convênio.' : 'Funcionário desligado do convênio. Novos agendamentos pelo convênio e benefício de familiares ficam inativos; consultas confirmadas continuam valendo.' });
+}));
+app.post('/api/company/report', requireAuth(['empresa']), wrap(async (req, res) => {
+  const company = await requireCompanyPortal(req, res); if (!company) return;
+  const currentWeek = clinicWeekRange(new Date());
+  const periodStart = cleanText((req.body||{}).periodStart,10) || addDaysToKey(currentWeek.start,-7);
+  const periodEnd = cleanText((req.body||{}).periodEnd,10) || addDaysToKey(currentWeek.start,-1);
+  if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Período inválido.' });
+  const out = await sendCompanyReport(company, periodStart, periodEnd, req.user, { force: (req.body||{}).force === true });
+  res.json({ ...out, message: out.reused ? 'Relatório deste período já enviado.' : `Relatório enviado para ${company.hrEmail}.` });
+}));
+
+/* Aceite do convite do funcionário (link pessoal, uso único) */
+async function findCompanyEmployeeInvite(rawToken) {
+  const token = String(rawToken || '').trim();
+  if (!token) return null;
+  const memberships = await store.all('company_memberships');
+  return memberships.find(m => m.status === 'pending_invite' && m.inviteTokenHash === sha(`company-invite:${token}`)
+    && new Date(m.inviteExpiresAt) > new Date()) || null;
+}
+app.get('/api/company/invite', rateLimit({ windowMs: 3600e3, max: 60, keyFn: ipKey('company-invite') }), wrap(async (req, res) => {
+  const membership = await findCompanyEmployeeInvite(req.query.token);
+  if (!membership) return res.status(400).json({ error: 'Convite inválido, expirado ou já utilizado. Peça ao RH para reenviar.' });
+  const [user, company] = await Promise.all([
+    store.get('users', membership.userId).catch(()=>null),
+    store.get('companies', membership.companyId).catch(()=>null),
+  ]);
+  if (!user || !company || (company.status || 'active') !== 'active') return res.status(400).json({ error: 'Convite não está mais ativo. Fale com o RH.' });
+  const model = CORPORATE_MODELS[company.model];
+  res.json({
+    name: user.name, email: user.email, companyName: company.name,
+    modelLabel: model.label, price: CORPORATE_PRICE,
+    employeeAmount: model.employeeAmount, companyAmount: model.companyAmount,
+    hasPassword: Boolean(user.passwordHash), expiresAt: membership.inviteExpiresAt,
+    consentText: 'Autorizo a PSI Social a informar à empresa somente meu nome, a quantidade de sessões realizadas pelo convênio e o valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado não serão informados.',
+  });
+}));
+app.post('/api/company/invite/accept',
+  rateLimit({ windowMs: 3600e3, max: 20, keyFn: ipKey('company-invite-accept') }),
+  wrap(async (req, res) => {
+    const body = req.body || {};
+    if (body.consent !== true) return res.status(400).json({ error: 'Aceite o consentimento de compartilhamento limitado para ativar o benefício.' });
+    if (body.termsAccepted !== true) return res.status(400).json({ error: 'Aceite os Termos e a política de privacidade.' });
+    const membership = await findCompanyEmployeeInvite(body.token);
+    if (!membership) return res.status(400).json({ error: 'Convite inválido, expirado ou já utilizado. Peça ao RH para reenviar.' });
+    const [user, company, memberships] = await Promise.all([
+      store.get('users', membership.userId).catch(()=>null),
+      store.get('companies', membership.companyId).catch(()=>null),
+      store.all('company_memberships'),
+    ]);
+    if (!user || !company || (company.status || 'active') !== 'active') return res.status(400).json({ error: 'Convite não está mais ativo. Fale com o RH.' });
+    if (memberships.some(m=>m.userId===user.id && m.status==='active' && m.id!==membership.id)) {
+      return res.status(409).json({ error: 'Você já tem benefício ativo em outra empresa. Encerre o vínculo anterior antes de aceitar este convite.' });
+    }
+    let updatedUser = user;
+    if (!user.passwordHash) {
+      if (String(body.password || '') !== String(body.confirmPassword || '')) return res.status(400).json({ error: 'A confirmação não confere com a senha.' });
+      const passwordError = validateNewPassword(body.password);
+      if (passwordError) return res.status(400).json({ error: passwordError });
+      updatedUser = await store.update('users', user.id, {
+        passwordHash: hashPassword(String(body.password)), passwordChangedAt: nowIso(),
+        status: 'active', activatedAt: nowIso(), lastLoginAt: nowIso(),
+        termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION,
+      });
+    } else {
+      const current = await currentUser(req).catch(()=>null);
+      const passwordOk = body.password && verifyPassword(String(body.password), user.passwordHash);
+      if ((!current || current.id !== user.id) && !passwordOk) {
+        return res.status(401).json({ error: 'Você já tem conta na PSI Social. Informe sua senha atual ou entre na sua conta e abra o convite novamente.' });
+      }
+      updatedUser = await store.update('users', user.id, {
+        status: 'active', lastLoginAt: nowIso(), termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION,
+      });
+    }
+    await store.update('company_memberships', membership.id, {
+      status: 'active', consentAt: nowIso(), consentVersion: COMPANY_CONSENT_VERSION,
+      consentText: 'Nome, quantidade de sessões e valor do subsídio para controle/faturamento; sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.',
+      inviteTokenHash: null, inviteUsedAt: nowIso(), activatedAt: nowIso(),
+    });
+    await invalidateInvites(user.id, 'company_invite_accepted').catch(()=>null);
+    await audit(updatedUser, 'company_employee_invite_accepted', `${membership.id}:${company.id}`);
+    await sendTemplateEmail(user.email, 'Benefício ativado — PSI Social', 'Seu benefício foi ativado', [
+      `Olá, ${user.name.split(' ')[0]}.`,
+      `Seu vínculo com ${company.name} está ativo na PSI Social.`,
+      'Na sua área do cliente você pode agendar pelo convênio e adicionar até 2 familiares com conta própria.',
+      'A empresa recebe somente nome, quantidade de sessões e valor do subsídio. Conteúdo clínico nunca é compartilhado.',
+    ], 'company_employee_activated', membership.id);
+    await createSession(req, res, updatedUser);
+    res.json({ user: publicUser(updatedUser), message: 'Benefício ativado. Bem-vinda(o) à PSI Social.' });
+  }));
+
+
+/* Admin/administrativo: empresas, membros, relatórios e faturas */
+app.get('/api/admin/companies', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const [companies, memberships, invoices, reports, appointments] = await Promise.all([
+    store.all('companies'), store.all('company_memberships'), store.all('company_invoices'),
+    store.all('company_reports'), store.all('appointments'),
+  ]);
+  res.json({
+    companies: companies.sort((a,b)=>a.name.localeCompare(b.name)).map(c => ({
+      ...companySummary(c, memberships, invoices, reports),
+      monthSubsidy: companyMonthSubsidy(appointments, c.id, new Date()),
+    })),
+    models: Object.entries(CORPORATE_MODELS).map(([id,m]) => ({ id, ...m, price: CORPORATE_PRICE })),
+    canManage: isAdministradorGeral(req.user),
+  });
+}));
+app.post('/api/admin/companies', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const parsed = parseCompanyInput(req.body || {});
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const companies = await store.all('companies');
+  if (parsed.cnpj && companies.some(c => c.cnpj === parsed.cnpj && (c.status || 'active') === 'active')) {
+    return res.status(409).json({ error: 'Já existe empresa ativa com este CNPJ.' });
+  }
+  const loginEmail = cleanEmail((req.body || {}).loginEmail || parsed.hrEmail);
+  const temporaryPassword = String((req.body || {}).temporaryPassword || '');
+  if (!isEmail(loginEmail)) return res.status(400).json({ error: 'Informe o e-mail de login da empresa.' });
+  const passwordError = validateNewPassword(temporaryPassword);
+  if (passwordError) return res.status(400).json({ error: `Senha temporária da empresa: ${passwordError}` });
+  const users = await store.all('users');
+  if (users.some(u => String(u.email || '').toLowerCase() === loginEmail)) {
+    return res.status(409).json({ error: 'Já existe uma conta com este e-mail de login. Use outro e-mail para a empresa.' });
+  }
+  const code = await uniqueCompanyCode();
+  const company = await store.insert('companies', {
+    id: uid('comp'), ...parsed, status: 'active', codeHash: companyCodeHash(code),
+    codeHint: `••••${code.slice(-2)}`, codeRotatedAt: nowIso(), loginEmail,
+    createdBy: req.user.id, createdAt: nowIso(),
+  });
+  const loginUser = await store.insert('users', {
+    id: uid('usr'), name: parsed.name, email: loginEmail, phone: parsed.hrPhone,
+    role: ROLE_EMPRESA, roles: [ROLE_EMPRESA], companyId: company.id, status: 'active',
+    passwordHash: hashPassword(temporaryPassword), mustChangePassword: true,
+    startDate: '', notesAdmin: '', createdAt: nowIso(),
+  });
+  const savedCompany = await store.update('companies', company.id, { loginUserId: loginUser.id });
+  await sendTemplateEmail(loginEmail, 'Acesso da empresa parceira — PSI Social', 'Seu acesso à PSI Social foi criado', [
+    `Olá${parsed.hrName ? `, ${parsed.hrName.split(' ')[0]}` : ''}.`,
+    `O acesso da ${parsed.name} ao painel leve da PSI Social foi criado pelo administrador.`,
+    `Login: ${loginEmail}. A senha temporária será informada pelo administrador por canal seguro; no primeiro acesso, o sistema pedirá a troca.`,
+    'No painel, a empresa cadastra funcionários e acompanha somente nome, quantidade de sessões e valor do subsídio. Conteúdo clínico nunca é compartilhado.',
+  ], 'company_login_created', company.id, { ctaLabel: 'Entrar na PSI Social', ctaUrl: `${APP_URL}/#entrar` });
+  await audit(req.user, 'company_created', `${company.id}:${company.model}`);
+  res.status(201).json({ company: companySummary(savedCompany), companyCode: parsed.codeEnabled ? code : null, loginEmail, message: 'Empresa cadastrada com login próprio. Informe a senha temporária ao RH por canal seguro; ela deverá ser trocada no primeiro acesso.' });
+}));
+app.get('/api/admin/companies/:id', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const [memberships, users, invoices, reports, appointments, financeEntries] = await Promise.all([
+    store.all('company_memberships'), store.all('users'), store.all('company_invoices'),
+    store.all('company_reports'), store.all('appointments'), store.all('finance_entries'),
+  ]);
+  const usersById = new Map(users.map(u=>[u.id,u]));
+  const members = memberships.filter(m=>m.companyId===company.id)
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+    .map(m=>({
+      id:m.id, userId:m.userId, name:usersById.get(m.userId)?.name || 'Funcionário',
+      email:usersById.get(m.userId)?.email || '', status:m.status, consentAt:m.consentAt || null,
+      createdAt:m.createdAt, deactivatedAt:m.deactivatedAt || null,
+      usageWeek: corporateUsage(appointments, m.userId, new Date()).week,
+      usageMonth: corporateUsage(appointments, m.userId, new Date()).month,
+    }));
+  const companyInvoices = invoices.filter(i=>i.companyId===company.id)
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+    .map(i=>{
+      const entry = financeEntries.find(e=>e.id===i.financeEntryId);
+      return { ...i, status: entry?.status === 'paid' ? 'paid' : entry?.status === 'cancelled' ? 'cancelled' : i.status, financeStatus: entry?.status || null };
+    });
+  res.json({
+    company: { ...companySummary(company, memberships, invoices, reports), monthSubsidy: companyMonthSubsidy(appointments, company.id, new Date()) },
+    members, invoices: companyInvoices,
+    reports: reports.filter(r=>r.companyId===company.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,20),
+    canManage: isAdministradorGeral(req.user),
+  });
+}));
+app.patch('/api/admin/companies/:id', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const parsed = parseCompanyInput(req.body || {}, company);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const companies = await store.all('companies');
+  if (parsed.cnpj && companies.some(c => c.id !== company.id && c.cnpj === parsed.cnpj && (c.status || 'active') === 'active')) {
+    return res.status(409).json({ error: 'Já existe outra empresa ativa com este CNPJ.' });
+  }
+  const updated = await store.update('companies', company.id, parsed);
+  await audit(req.user, 'company_updated', company.id);
+  res.json({ company: companySummary(updated), message: 'Empresa atualizada. O novo modelo vale para novos agendamentos; consultas já marcadas mantêm os valores combinados.' });
+}));
+app.post('/api/admin/companies/:id/status', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const status = cleanText((req.body || {}).status, 20);
+  if (!['active','inactive'].includes(status)) return res.status(400).json({ error: 'Status inválido.' });
+  const updated = await store.update('companies', company.id, { status, statusChangedAt: nowIso(), statusChangedBy: req.user.id });
+  if (company.loginUserId) {
+    await store.update('users', company.loginUserId, { status: status === 'active' ? 'active' : 'inactive' }).catch(()=>null);
+    if (status !== 'active') await invalidateUserSessions(company.loginUserId).catch(()=>null);
+  }
+  await audit(req.user, status === 'active' ? 'company_activated' : 'company_deactivated', company.id);
+  res.json({ company: companySummary(updated), message: status === 'active' ? 'Empresa reativada.' : 'Empresa desativada. Novos agendamentos pelo convênio e benefício de familiares ficam inativos; consultas confirmadas continuam valendo.' });
+}));
+app.post('/api/admin/companies/:id/reset-login-password', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company || !company.loginUserId) return res.status(404).json({ error: 'Login da empresa não encontrado.' });
+  const temporaryPassword = String((req.body || {}).temporaryPassword || '');
+  const passwordError = validateNewPassword(temporaryPassword);
+  if (passwordError) return res.status(400).json({ error: `Senha temporária: ${passwordError}` });
+  await store.update('users', company.loginUserId, {
+    passwordHash: hashPassword(temporaryPassword), mustChangePassword: true, passwordChangedAt: nowIso(),
+  });
+  await invalidateUserSessions(company.loginUserId);
+  await audit(req.user, 'company_login_password_reset', company.id);
+  res.json({ message: 'Senha temporária redefinida. Informe ao RH por canal seguro; a troca será exigida no próximo acesso.' });
+}));
+app.post('/api/admin/companies/:id/rotate-code', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const code = await uniqueCompanyCode();
+  const updated = await store.update('companies', company.id, {
+    codeHash: companyCodeHash(code), codeHint: `••••${code.slice(-2)}`, codeRotatedAt: nowIso(),
+  });
+  await audit(req.user, 'company_code_rotated', company.id);
+  res.json({ company: companySummary(updated), companyCode: code, message: 'Código trocado. Quem já está vinculado continua vinculado; entregue o novo código somente ao RH.' });
+}));
+app.post('/api/admin/companies/:id/members/:membershipId/status', requireAuth(['administrador_geral']), wrap(async (req, res) => {
+  const membership = await store.get('company_memberships', req.params.membershipId).catch(() => null);
+  if (!membership || membership.companyId !== req.params.id) return res.status(404).json({ error: 'Vínculo não encontrado.' });
+  const status = cleanText((req.body || {}).status, 20);
+  if (!['active','inactive'].includes(status)) return res.status(400).json({ error: 'Status inválido.' });
+  if (status === 'active') {
+    const memberships = await store.all('company_memberships');
+    if (memberships.some(m => m.userId === membership.userId && m.status === 'active' && m.id !== membership.id)) {
+      return res.status(409).json({ error: 'Este funcionário já está vinculado a outra empresa.' });
+    }
+  }
+  const updated = await store.update('company_memberships', membership.id, {
+    status, deactivatedAt: status === 'inactive' ? nowIso() : null,
+    deactivatedBy: status === 'inactive' ? req.user.id : null,
+    deactivationReason: status === 'inactive' ? 'admin' : null,
+  });
+  await audit(req.user, status === 'active' ? 'company_member_activated' : 'company_member_deactivated', `${membership.id}:${membership.companyId}`);
+  res.json({ member: updated, message: status === 'active' ? 'Funcionário reativado no convênio.' : 'Funcionário desativado no convênio. Familiares vinculados perdem o benefício enquanto estiver inativo.' });
+}));
+app.post('/api/admin/companies/:id/report', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const body = req.body || {};
+  let periodStart = cleanText(body.periodStart, 10); let periodEnd = cleanText(body.periodEnd, 10);
+  if (!periodStart || !periodEnd) {
+    const currentWeek = clinicWeekRange(new Date());
+    periodEnd = addDaysToKey(currentWeek.start, -1);
+    periodStart = addDaysToKey(periodEnd, -6);
+  }
+  if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Informe um período válido.' });
+  const out = await sendCompanyReport(company, periodStart, periodEnd, req.user, { force: body.force === true });
+  res.json({ ...out, message: out.reused ? 'Relatório deste período já tinha sido enviado; nada foi duplicado. Use reenviar se precisar.' : `Relatório enviado para ${company.hrEmail}.` });
+}));
+app.post('/api/admin/companies/:id/invoice', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const company = await store.get('companies', req.params.id).catch(() => null);
+  if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
+  const body = req.body || {};
+  const today = clinicDayKey(new Date());
+  const [y,m,d] = today.split('-').map(Number);
+  let periodStart = cleanText(body.periodStart, 10); let periodEnd = cleanText(body.periodEnd, 10);
+  if (!periodStart || !periodEnd) {
+    periodStart = `${y}-${String(m).padStart(2,'0')}-${d <= 15 ? '01' : '16'}`;
+    periodEnd = today;
+  }
+  if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Informe um período válido.' });
+  const out = await generateCompanyInvoice(company, periodStart, periodEnd, req.user);
+  if (!out.invoice) return res.json({ ...out, message: 'Nenhum subsídio faturável no período. Nenhuma fatura foi criada.' });
+  res.status(out.reused ? 200 : 201).json({ ...out, message: out.reused ? 'Fatura deste período já existia; nada foi duplicado.' : `Fatura de ${fmtBRL(out.invoice.amount)} gerada, com vencimento em ${fmtDayKeyBr(out.invoice.dueDate)}, e enviada ao RH.` });
+}));
+app.post('/api/admin/companies/run-jobs', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
+  const out = await runCompanyBillingJobs(req.user);
+  await audit(req.user, 'company_jobs_run', `reports=${out.reports};invoices=${out.invoices}`);
+  res.json({ ...out, message: `Rotina de empresas processada: ${out.reports} relatório(s) e ${out.invoices} fatura(s) gerados.` });
+}));
+
+
 /* Disponibilidade sob demanda: calendário pede um dia ou um mês por vez,
    então datas de até ~12 meses não pesam no carregamento inicial. */
 app.get('/api/availability/day', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('availability') }), wrap(async (req, res) => {
@@ -2034,8 +2901,11 @@ app.post('/api/appointments', requireAuth(['cliente']),
   wrap(async (req, res) => {
   await expireHolds();
   const { service, slot, useCredit, psychologistId } = req.body || {};
+  const bookingChannel = cleanText((req.body || {}).bookingChannel || '', 30).toLowerCase();
   const recurrence = parseBiweeklyRecurrence(req.body || {});
   if (recurrence.error) return res.status(400).json({ error: recurrence.error });
+  if (bookingChannel && !['corporate','family'].includes(bookingChannel)) return res.status(400).json({ error: 'Forma de agendamento inválida.' });
+  if (bookingChannel && useCredit === true) return res.status(400).json({ error: 'Escolha uma forma de agendamento: crédito de plano ou convênio/familiar.' });
   if (recurrence.occurrences > 1 && useCredit !== true) return res.status(400).json({ error: 'Repetir a cada 15 dias pelo site usa créditos do plano (1 crédito por consulta). Para consulta avulsa, agende uma por vez ou fale com a clínica.' });
   const settings = await getSettings();
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
@@ -2068,6 +2938,91 @@ app.post('/api/appointments', requireAuth(['cliente']),
   const hasHistory = appointments.some(a => a.clientId === req.user.id && ['confirmed', 'completed'].includes(a.status));
   const isFirst = !hasHistory;
   const price = isFirst ? PRICES.first : PRICES.follow;
+
+  if (bookingChannel) {
+    let corporate = null; let familyBenefit = null; let channelPrice = 0; let dueNowChannel = 0;
+    if (bookingChannel === 'corporate') {
+      const { membership, company } = await activeCompanyMembershipForUser(req.user.id);
+      if (!membership || !company) return res.status(403).json({ error: 'Seu vínculo com a empresa não está ativo. Confira em Minha conta ou fale com o RH.' });
+      const usage = corporateUsage(appointments, req.user.id, slotDate);
+      if (usage.week >= 1) return res.status(409).json({ error: 'Limite do convênio: 1 consulta por semana. Escolha uma data na próxima semana ou agende fora do convênio.' });
+      if (usage.month >= 4) return res.status(409).json({ error: 'Limite do convênio: 4 consultas por mês. Escolha uma data no próximo mês ou agende fora do convênio.' });
+      const model = CORPORATE_MODELS[company.model];
+      if (company.monthlyCap !== null && company.monthlyCap !== undefined
+        && companyMonthSubsidy(appointments, company.id, slotDate) + model.companyAmount > Number(company.monthlyCap)) {
+        return res.status(409).json({ error: 'O teto mensal de subsídio da empresa foi atingido para este mês. Fale com o RH ou agende fora do convênio.' });
+      }
+      channelPrice = CORPORATE_PRICE;
+      dueNowChannel = model.employeeAmount;
+      corporate = {
+        companyId: company.id, companyName: company.name, membershipId: membership.id,
+        model: company.model, total: CORPORATE_PRICE,
+        employeeAmount: model.employeeAmount, companyAmount: model.companyAmount,
+        consentVersion: membership.consentVersion || COMPANY_CONSENT_VERSION,
+        chargeCompany: model.companyAmount > 0, invoiceId: null,
+      };
+    } else {
+      const benefit = await activeFamilyBenefitForUser(req.user.id);
+      if (!benefit.link) return res.status(403).json({ error: 'Seu benefício de familiar não está ativo. Ele depende do vínculo ativo do funcionário com a empresa.' });
+      channelPrice = FAMILY_PRICE;
+      dueNowChannel = FAMILY_PRICE;
+      familyBenefit = {
+        linkId: benefit.link.id, sponsorUserId: benefit.link.sponsorUserId,
+        companyId: benefit.company.id, price: FAMILY_PRICE,
+      };
+    }
+    const confirmedWithoutPayment = dueNowChannel <= 0;
+    const appt = await store.insert('appointments', {
+      id: uid('apt'), clientId: req.user.id, clientName: req.user.name,
+      psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '',
+      service, slot: slotDate.toISOString(),
+      status: confirmedWithoutPayment ? 'confirmed' : 'held',
+      holdExpiresAt: confirmedWithoutPayment ? null : paymentWaitExpiresAt(),
+      psychologistDecision: 'pending', needsReassignment: false,
+      paymentMethod: confirmedWithoutPayment ? 'corporate' : 'mercadopago',
+      isFirst, price: channelPrice, paidAmount: 0,
+      remainingDue: dueNowChannel, sessionLink: '', createdAt: nowIso(),
+      bookingChannel, corporate, familyBenefit,
+    });
+    await audit(req.user, bookingChannel === 'corporate' ? 'corporate_appointment_created' : 'family_appointment_created', appt.id);
+    if (confirmedWithoutPayment) {
+      await sendTemplateEmail(req.user.email, 'Consulta confirmada — PSI Social', 'Consulta confirmada', [
+        `Olá, ${req.user.name.split(' ')[0]}.`,
+        ...appointmentLines(appt, [
+          `Consulta pelo convênio com ${corporate.companyName}. Valor total ${fmtBRL(CORPORATE_PRICE)}, subsidiado integralmente pela empresa; nada a pagar por você.`,
+          'Limite do convênio: 1 consulta por semana e 4 por mês. Falta ou cancelamento com menos de 24h conta no limite e gera cobrança do subsídio à empresa.',
+          'O link da sessão será enviado entre 24h e 2h antes.',
+        ]),
+      ], 'corporate_appointment_confirmed', appt.id);
+      await createInternalNotifications({ userIds: [psychologist.id], type: 'novo_agendamento', title: 'Novo agendamento', body: `${req.user.name} · ${service} · ${fmtDateTimeBr(appt.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user }).catch(() => null);
+      await notifyAdmin('Novo agendamento pelo convênio — PSI Social', 'Novo agendamento', [
+        `Cliente: ${req.user.name} (${req.user.email}).`,
+        ...appointmentLines(appt, [`Convênio ${corporate.companyName}: subsídio integral de ${fmtBRL(corporate.companyAmount)}.`]),
+      ], 'admin_new_appointment', appt.id);
+      return res.status(201).json({ appointment: clientAppointment(appt), message: 'Consulta confirmada pelo convênio. Nada a pagar por você.' });
+    }
+    const payment = await store.insert('payments', {
+      id: uid('pay'), userId: req.user.id, appointmentId: appt.id, amount: dueNowChannel, status: 'pending',
+      description: bookingChannel === 'corporate' ? 'Consulta pelo convênio da empresa — PSI Social' : 'Consulta de familiar vinculado — PSI Social',
+      externalReference: appt.id, createdAt: nowIso(),
+      bookingChannel, companyId: corporate?.companyId || null,
+    });
+    await sendTemplateEmail(req.user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
+      `Olá, ${req.user.name.split(' ')[0]}.`,
+      ...appointmentLines(appt, [
+        bookingChannel === 'corporate'
+          ? `Consulta pelo convênio com ${corporate.companyName}: valor total ${fmtBRL(CORPORATE_PRICE)}; sua parte é ${fmtBRL(dueNowChannel)}${corporate.companyAmount ? ` e o subsídio da empresa é ${fmtBRL(corporate.companyAmount)}` : ''}.`
+          : `Consulta de familiar vinculado: ${fmtBRL(FAMILY_PRICE)}, sem subsídio da empresa.`,
+        'Seu horário ficou reservado por 10 minutos enquanto o pagamento é concluído.',
+        'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
+      ]),
+    ], 'appointment_held', appt.id);
+    await notifyAdmin('Novo agendamento com pagamento pendente — PSI Social', 'Pagamento pendente', [
+      `Cliente: ${req.user.name} (${req.user.email}).`,
+      ...appointmentLines(appt, [bookingChannel === 'corporate' ? `Convênio ${corporate.companyName}: funcionário paga ${fmtBRL(dueNowChannel)}; subsídio ${fmtBRL(corporate.companyAmount)}.` : 'Familiar vinculado: pagamento integral do familiar.']),
+    ], 'admin_payment_pending', appt.id);
+    return res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(payment), message: 'Horário reservado por 10 minutos. Conclua o pagamento para confirmar.' });
+  }
 
   if (useCredit === true) {
     const userPlans = await store.all('user_plans');
@@ -2180,7 +3135,28 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   const daysSinceBooking = (Date.now() - new Date(appt.createdAt)) / 864e5;
   let refund = 0; let policy = '';
   const clinicInitiated = appt.clientId !== req.user.id;
-  if (clinicInitiated && appt.paymentMethod === 'credit' && appt.status === 'confirmed') {
+  let corporatePatch = null;
+  if (appt.corporate) {
+    if (clinicInitiated || hoursUntil >= 24) {
+      refund = appt.paidAmount || 0;
+      corporatePatch = { ...appt.corporate, chargeCompany: false, cancelledWithoutCharge: true };
+      policy = clinicInitiated
+        ? 'Cancelamento pela clínica: reembolso integral da parte do funcionário e sem cobrança de subsídio à empresa.'
+        : 'Cancelamento do convênio com pelo menos 24h: reembolso integral da parte do funcionário, sem cobrança de subsídio e sem contar no limite.';
+    } else {
+      refund = 0;
+      corporatePatch = { ...appt.corporate, chargeCompany: Number(appt.corporate.companyAmount || 0) > 0, lateCancellation: true };
+      policy = 'Cancelamento do convênio com menos de 24h: sem reembolso da parte do funcionário, conta no limite e o subsídio é cobrado da empresa.';
+    }
+  } else if (appt.familyBenefit) {
+    if (clinicInitiated || hoursUntil >= 24) {
+      refund = appt.paidAmount || 0;
+      policy = clinicInitiated ? 'Cancelamento pela clínica: reembolso integral.' : 'Cancelamento de familiar com pelo menos 24h: reembolso integral.';
+    } else {
+      refund = 0;
+      policy = 'Cancelamento de familiar com menos de 24h ou falta: sem reembolso.';
+    }
+  } else if (clinicInitiated && appt.paymentMethod === 'credit' && appt.status === 'confirmed') {
     const returned = await returnCreditToPlan(appt, 'Crédito devolvido: cancelamento pela clínica');
     policy = returned
       ? 'Cancelamento pela clínica: crédito devolvido ao plano.'
@@ -2210,6 +3186,7 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
     refundAmount: refund, cancelPolicy: policy,
     refundExecutedAmount: roundMoney(appt.refundExecutedAmount || 0),
     refundStatus: refund > 0 ? (roundMoney(appt.refundExecutedAmount || 0) >= refund ? 'refunded' : 'pending') : 'none',
+    ...(corporatePatch ? { corporate: corporatePatch } : {}),
   });
   // Pagamento pendente da reserva também é cancelado: não sobra checkout nem
   // cobrança pendente depois que o horário foi liberado.
@@ -2250,6 +3227,17 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
     && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
     && Math.abs(new Date(a.slot).getTime() - slotDate.getTime()) < 50*60e3);
   if (ownOverlap) return res.status(409).json({ error: 'Este cliente já tem uma consulta neste horário. Escolha outro horário.' });
+  if (appt.corporate) {
+    const allAppts = await store.all('appointments');
+    const usage = corporateUsage(allAppts, appt.clientId, slotDate, appt.id);
+    if (usage.week >= 1) return res.status(409).json({ error: 'Limite do convênio: já há 1 consulta nesta semana. Escolha outra semana.' });
+    if (usage.month >= 4) return res.status(409).json({ error: 'Limite do convênio: já há 4 consultas neste mês. Escolha outro mês.' });
+    const company = await store.get('companies', appt.corporate.companyId).catch(() => null);
+    if (company && company.monthlyCap !== null && company.monthlyCap !== undefined
+      && companyMonthSubsidy(allAppts, company.id, slotDate, appt.id) + Number(appt.corporate.companyAmount || 0) > Number(company.monthlyCap)) {
+      return res.status(409).json({ error: 'O teto mensal de subsídio da empresa seria ultrapassado neste mês. Escolha outro mês ou fale com o RH.' });
+    }
+  }
   if (appt.paymentMethod === 'credit' && appt.userPlanId) {
     const plan = await store.get('user_plans', appt.userPlanId).catch(() => null);
     if (plan && new Date(plan.expiresAt) <= slotDate) return res.status(400).json({ error: `O crédito deste plano vale até ${fmtDateTimeBr(plan.expiresAt)}. Escolha um horário dentro da validade ou fale com a clínica.` });
@@ -7178,6 +8166,8 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
   }
 
   if (!dryRun) {
+    const companyJobs = await runCompanyBillingJobs(actor).catch(() => ({ reports: 0, invoices: 0 }));
+    summary.companyJobs = companyJobs;
     await audit(actor, 'reminders_run',
       `source=${source};queued=${summary.queued};duplicates=${summary.skippedDuplicates};noEmail=${summary.skippedNoEmail};errors=${summary.errors}`);
   }
@@ -7629,15 +8619,20 @@ function sanitizeForBackup(value) {
    salário/repasse de funcionário, link de sessão e arquivos. */
 const BACKUP_ALLOWLIST = {
   users: ['id','name','email','phone','cpf','birthDate','address','addressParts','role','roles','status','active','manual','manualOrigin','assignedPsychologistId','assignedPsychologistName','crp','bookable','availability','admissionDate','startDate','terminationDate','hasPassword','mustChangePassword','createdAt','updatedAt','lastLoginAt','archivedAt','linkedAt'],
-  appointments: ['id','clientId','clientName','clientEmail','clientPhone','manual','psychologistId','psychologistName','psychologistCrp','service','slot','status','psychologistDecision','price','paidAmount','remainingDue','paymentStatus','paymentMethod','paidAt','userPlanId','refundAmount','refundExecutedAmount','refundStatus','refundedAt','cancelledAt','cancelPolicy','rescheduleCount','createdBy','createdAt','updatedAt'],
+  appointments: ['id','clientId','clientName','clientEmail','clientPhone','manual','psychologistId','psychologistName','psychologistCrp','service','slot','status','psychologistDecision','price','paidAmount','remainingDue','paymentStatus','paymentMethod','paidAt','userPlanId','refundAmount','refundExecutedAmount','refundStatus','refundedAt','cancelledAt','cancelPolicy','rescheduleCount','bookingChannel','corporate','familyBenefit','createdBy','createdAt','updatedAt'],
   payments: ['id','userId','appointmentId','userPlanId','planId','type','amount','status','description','source','method','paymentMethod','manual','mpPaymentId','mpStatus','mpDateApproved','mpFeeAmount','mpNetAmount','refundedAmount','refundStatus','convertedFromPending','originalAmount','needsRefundReview','mpDuplicateIds','markedBy','markedAt','paidAt','createdAt','updatedAt'],
   user_plans: ['id','userId','planId','planName','status','creditsTotal','creditsRemaining','price','activatedAt','expiresAt','cancelledAt','cancelRefundAmount','createdAt','updatedAt'],
   credit_ledger: ['id','userId','userPlanId','paymentId','appointmentId','delta','reason','createdAt'],
-  finance_entries: ['id','type','description','category','amount','date','dueDate','status','settledAt','paymentMethod','method','appointmentId','clientId','userPlanId','source','receiptFilename','receiptMimeType','receiptSize','receiptUploadedAt','cancelledAt','createdBy','createdAt','updatedAt'],
+  finance_entries: ['id','type','description','category','amount','date','dueDate','status','settledAt','paymentMethod','method','appointmentId','clientId','userPlanId','source','companyId','companyInvoiceId','receiptFilename','receiptMimeType','receiptSize','receiptUploadedAt','cancelledAt','createdBy','createdAt','updatedAt'],
   marketing_ideas: ['id','title','format','theme','script','caption','status','priority','favorite','createdAt','updatedAt'],
   settings: ['id','acceptNewBookings','supportEmail','supportWhatsapp','sessionLinkWindow','bookingHoldMinutes','updatedAt','updatedBy'],
   schedule_change_requests: ['id','appointmentId','psychologistId','status','currentSlot','requestedSlot','proposedSlot','patientContactStatus','createdAt','updatedAt','decidedAt'],
   waitlist_entries: ['id','name','email','phone','service','preferredTimes','status','contactedAt','createdAt','updatedAt'],
+  companies: ['id','name','cnpj','hrName','hrEmail','hrPhone','model','monthlyCap','status','codeEnabled','loginEmail','loginUserId','createdAt','updatedAt'],
+  company_memberships: ['id','userId','companyId','status','consentAt','consentVersion','createdAt','updatedAt','deactivatedAt'],
+  company_family_links: ['id','sponsorUserId','companyId','familyUserId','name','email','status','createdAt','updatedAt','revokedAt'],
+  company_invoices: ['id','companyId','periodStart','periodEnd','issuedAt','dueDate','amount','totalSessions','rows','appointmentIds','financeEntryId','status','createdAt','updatedAt'],
+  company_reports: ['id','companyId','periodStart','periodEnd','rows','totalSessions','totalSubsidy','sentTo','status','createdAt','updatedAt'],
 };
 function backupRow(table, row) {
   const fields = BACKUP_ALLOWLIST[table] || ['id', 'createdAt'];
@@ -7970,7 +8965,7 @@ app.post('/api/admin/test-data/cleanup', requireAuth(['administrador_geral']), w
 const ALL_CLIENTS_CLEANUP_CONFIRMATION = 'APAGAR CLIENTES';
 async function buildAllClientsCleanupPreview() {
   const users = await store.all('users');
-  const clients = users.filter(u => hasRole(u, 'cliente') && !hasAnyRole(u, STAFF_ROLES));
+  const clients = users.filter(u => hasRole(u, 'cliente') && !hasAnyRole(u, [...STAFF_ROLES, ROLE_EMPRESA]));
   const preservedStaffClients = users.filter(u => hasRole(u, 'cliente') && hasAnyRole(u, STAFF_ROLES)).length;
   const clientIds = new Set(clients.map(u => u.id));
   const clientEmails = new Set(clients.map(u => String(u.email || '').toLowerCase()).filter(Boolean));
@@ -8005,10 +9000,13 @@ async function buildAllClientsCleanupPreview() {
     clientIds.has(w.userId) || clientIds.has(w.clientId)
     || clientEmails.has(String(w.email || '').toLowerCase())
     || clientPhones.has(String(w.phone || '').replace(/\D/g, '')));
+  const companyMemberships = (await store.all('company_memberships')).filter(m => clientIds.has(m.userId));
+  const companyFamilyLinks = (await store.all('company_family_links')).filter(l => clientIds.has(l.sponsorUserId) || clientIds.has(l.familyUserId));
   const sets = {
     clients, appointments, payments, userPlans, creditLedger, notifications,
     patientFiles, clinicalNotes, scheduleRequests, financeEntries,
     emailQueue, sessions, invites, passwordCodes, waitlist,
+    companyMemberships, companyFamilyLinks,
   };
   return {
     generatedAt: nowIso(),
@@ -8060,7 +9058,7 @@ app.post('/api/admin/clients-cleanup', requireAuth(['administrador_geral']), wra
     clinicalNotes: 'clinical_notes', scheduleRequests: 'schedule_change_requests',
     financeEntries: 'finance_entries', sessions: 'sessions', invites: 'invites',
     passwordCodes: 'password_change_codes', waitlist: 'waitlist_entries',
-    creditLedger: 'credit_ledger', payments: 'payments', userPlans: 'user_plans',
+    creditLedger: 'credit_ledger', payments: 'payments', userPlans: 'user_plans', companyMemberships: 'company_memberships', companyFamilyLinks: 'company_family_links',
     appointments: 'appointments', clients: 'users',
   };
   const deleted = {};

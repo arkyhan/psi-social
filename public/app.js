@@ -2,7 +2,7 @@
 const app = document.getElementById('app');
 const nav = document.getElementById('mainNav');
 let me = null, pub = null, panelMode = false, selectedSlot = null, selectedService = 'Terapia', selectedPsychologist = null;
-const ROLE_LABELS_UI = { administrador_geral:'Administrador geral', administrativo:'Administrativo', rh:'RH', recepcao:'Recepção', psicologo:'Psicóloga/o', cliente:'Cliente' };
+const ROLE_LABELS_UI = { administrador_geral:'Administrador geral', administrativo:'Administrativo', rh:'RH', recepcao:'Recepção', psicologo:'Psicóloga/o', empresa:'Empresa parceira', cliente:'Cliente' };
 const PAYMENT_METHODS_UI = [['dinheiro','Dinheiro'],['pix','Pix'],['cartao_debito','Cartão de débito'],['cartao_credito','Cartão de crédito'],['transferencia','Transferência'],['boleto','Boleto'],['cheque','Cheque'],['outro','Outro']];
 const paymentMethodOptionsHtml = (selected = '', includeEmpty = true) => `${includeEmpty ? '<option value="">Não informar</option>' : ''}${PAYMENT_METHODS_UI.map(([v,l]) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${l}</option>`).join('')}`;
 const addressPartsOf = (x = {}) => x.addressParts || {};
@@ -15,7 +15,7 @@ function addressFieldsHtml(x = {}) { const a = addressPartsOf(x); return `
   <label>UF<input name="addressState" maxlength="2" autocomplete="address-level1" value="${esc(a.state || '')}" placeholder="MG"></label>
   <label>CEP<input name="addressZipCode" inputmode="numeric" maxlength="9" autocomplete="postal-code" value="${esc(a.zipCode || '')}" placeholder="00000-000"></label>`; }
 const addressPayloadFromForm = (fd) => ({ street:String(fd.get('addressStreet')||'').trim(), number:String(fd.get('addressNumber')||'').trim(), complement:String(fd.get('addressComplement')||'').trim(), district:String(fd.get('addressDistrict')||'').trim(), city:String(fd.get('addressCity')||'').trim(), state:String(fd.get('addressState')||'').trim().toUpperCase(), zipCode:String(fd.get('addressZipCode')||'').trim() });
-const STATUS_LABELS = { active:'Ativo', pending:'Pendente', inactive:'Inativo', confirmed:'Confirmada', held:'Reservada', completed:'Realizada', no_show:'Falta', cancelled:'Cancelada', expired:'Expirada', paid:'Pago', sent:'Enviado', sent_test:'Enviado (teste)', error:'Erro no e-mail', not_sent:'Não enviado', refunded:'Reembolsado', refund_pending:'Reembolso pendente', refund:'Reembolso pendente', archived:'Arquivado', courtesy:'Cortesia', pay_later:'Pagar depois', unpaid:'Não pago', failed:'Recusado', exhausted:'Esgotado', review:'Em revisão', partially_paid:'Parcialmente pago', partially_refunded:'Reembolso parcial', refund_pending:'Reembolso pendente', voided:'Anulado' };
+const STATUS_LABELS = { active:'Ativo', pending:'Pendente', pending_invite:'Aguardando aceite', inactive:'Inativo', confirmed:'Confirmada', held:'Reservada', completed:'Realizada', no_show:'Falta', cancelled:'Cancelada', expired:'Expirada', paid:'Pago', sent:'Enviado', sent_test:'Enviado (teste)', error:'Erro no e-mail', not_sent:'Não enviado', refunded:'Reembolsado', refund_pending:'Reembolso pendente', refund:'Reembolso pendente', archived:'Arquivado', courtesy:'Cortesia', pay_later:'Pagar depois', unpaid:'Não pago', failed:'Recusado', exhausted:'Esgotado', review:'Em revisão', partially_paid:'Parcialmente pago', partially_refunded:'Reembolso parcial', refund_pending:'Reembolso pendente', voided:'Anulado' };
 const statusLabel = (v) => STATUS_LABELS[v] || v || '—';
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do navegador
 const CLINIC_WHATSAPP_DISPLAY = '+55 31 97531-8522';
@@ -482,7 +482,7 @@ document.addEventListener('click', (e) => {
   const cp = e.target.closest('[data-copy-value]');
   if (cp) { window.copyTextValue(cp.dataset.copyValue); }
 });
-const VIEW_TITLES = { home: 'PSI Social | Psicologia online', services: 'Atendimentos | PSI Social', plans: 'Agendar | PSI Social', terms: 'Termos e privacidade | PSI Social', login: 'Entrar | PSI Social', forgot: 'Esqueci minha senha | PSI Social', register: 'Criar conta | PSI Social', dashboard: 'Painel da equipe | PSI Social', clientArea: 'Minha área | PSI Social', clientProfile: 'Minha conta | PSI Social', profile: 'Minha conta | PSI Social', activate: 'Ativar conta | PSI Social', booking: 'Agendar consulta | PSI Social' };
+const VIEW_TITLES = { home: 'PSI Social | Psicologia online', services: 'Atendimentos | PSI Social', plans: 'Agendar | PSI Social', terms: 'Termos e privacidade | PSI Social', login: 'Entrar | PSI Social', forgot: 'Esqueci minha senha | PSI Social', register: 'Criar conta | PSI Social', dashboard: 'Painel da equipe | PSI Social', clientArea: 'Minha área | PSI Social', clientProfile: 'Minha conta | PSI Social', profile: 'Minha conta | PSI Social', activate: 'Ativar conta | PSI Social', booking: 'Agendar consulta | PSI Social', companies: 'Para empresas | PSI Social', companyArea: 'Painel da empresa | PSI Social', companyInvite: 'Convite da empresa | PSI Social' };
 function setViewTitle(view) { if (VIEW_TITLES[view]) document.title = VIEW_TITLES[view]; }
 /* Links diretos compartilháveis das páginas públicas (hash, sem recarregar):
    #inicio, #atendimentos, #agendar, #termos, #entrar, #criar-conta,
@@ -491,17 +491,17 @@ function setViewTitle(view) { if (VIEW_TITLES[view]) document.title = VIEW_TITLE
    #painel e #painel/<tela> (ex.: #painel/agenda, #painel/conta), sem
    header/footer públicos. "Minha área" no site público abre o painel em
    nova aba; cliente mantém a área normal, sem hash de painel. */
-const PUBLIC_HASHES = { home: '#inicio', services: '#atendimentos', plans: '#agendar', terms: '#termos', login: '#entrar', register: '#criar-conta', forgot: '#esqueci-senha', booking: '#agendar', clientArea: '#minha-area', clientProfile: '#minha-conta' };
+const PUBLIC_HASHES = { home: '#inicio', services: '#atendimentos', plans: '#agendar', terms: '#termos', login: '#entrar', register: '#criar-conta', forgot: '#esqueci-senha', booking: '#agendar', clientArea: '#minha-area', clientProfile: '#minha-conta', companies: '#para-empresas', companyArea: '#painel-empresa' };
 const HASH_VIEWS = { ...Object.fromEntries(Object.entries(PUBLIC_HASHES).map(([v, h]) => [h.slice(1), v])), contratacao: 'plans', planos: 'plans' };
 /* Agendar é a única porta: primeira etapa escolhe consulta avulsa ou
    plano de créditos. null = mostrar a escolha. */
 let bookingEntryMode = null;
 let bookingEntryRequested = false;
-const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes' };
+const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', companies: 'empresas', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes' };
 let currentView = 'home';
 let appReady = false;
 const STAFF_ROLES_UI = ['administrador_geral', 'administrativo', 'rh', 'recepcao', 'psicologo'];
-const ROLE_PRIORITY_UI = ['administrador_geral', 'administrativo', 'rh', 'recepcao', 'psicologo', 'cliente'];
+const ROLE_PRIORITY_UI = ['administrador_geral', 'administrativo', 'rh', 'recepcao', 'psicologo', 'empresa', 'cliente'];
 const userRolesUi = (u = me) => {
   const legacy = { admin:'administrador_geral', administrador:'administrador_geral', finance:'administrativo', financeiro:'administrativo', hr:'rh', rh:'rh', reception:'recepcao', 'recepção':'recepcao', psychologist:'psicologo', psicologa:'psicologo', 'psicóloga':'psicologo', client:'cliente' };
   const fromRoles = Array.isArray(u?.roles) ? u.roles : String(u?.roles || '').split(',');
@@ -514,6 +514,7 @@ const hasAnyRoleUi = (roles, u = me) => roles.some(r => hasRoleUi(r, u));
 const roleLabelUi = (u = me) => userRolesUi(u).map(r => ROLE_LABELS_UI[r] || r).join(' + ');
 const isStaff = () => Boolean(me && hasAnyRoleUi(STAFF_ROLES_UI));
 const isClientUi = () => Boolean(me && hasRoleUi('cliente'));
+const isCompanyUi = () => Boolean(me && hasRoleUi('empresa'));
 const isPureClientUi = () => isClientUi() && !isStaff();
 const isPsychologistOnlyUi = () => hasRoleUi('psicologo') && !hasAnyRoleUi(['administrador_geral', 'administrativo', 'rh', 'recepcao']);
 function panelRouteFromHash() {
@@ -667,7 +668,7 @@ window.addEventListener('hashchange', () => {
   }
   const v = viewFromHash();
   if (!v) return; // ignora #app (skip-link) e hashes desconhecidos
-  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isStaff() && !isClientUi() ? 'dashboard' : 'clientArea', { focusHeading: true, replaceHash: true });
+  if (me && ['login', 'register', 'forgot'].includes(v)) return navigateToView(isCompanyUi() ? 'companyArea' : isStaff() && !isClientUi() ? 'dashboard' : 'clientArea', { focusHeading: true, replaceHash: true });
   // Equipe pura em link público de contratação/agendamento (#contratacao,
   // #planos, #agendar): vai para o shell #painel substituindo a entrada
   // do histórico. Sem isso o dashboard renderizava fora do painel (com
@@ -681,7 +682,7 @@ function renderNav() {
   // Demais itens inline no desktop; no celular, atrás do hambúrguer
   // (sem rolagem horizontal escondendo o Entrar).
   const link = ([v, l]) => `<button type="button" class="nav-link" data-nav="${v}">${l}</button>`;
-  const links = [['home', 'Início'], ['services', 'Atendimentos'], ['terms', 'Termos']];
+  const links = [['home', 'Início'], ['services', 'Atendimentos'], ['companies', 'Para empresas'], ['terms', 'Termos']];
   let actions = '';
   if (isStaff()) {
     if (isClientUi()) {
@@ -689,6 +690,9 @@ function renderNav() {
       links.push(['clientArea', 'Área do cliente']);
     }
     actions += '<a class="nav-panel-link nav-cta-alt" href="#painel" target="_blank" rel="noopener noreferrer">Painel da equipe <span aria-hidden="true">↗</span></a>';
+    links.push(['logout', 'Sair']);
+  } else if (isCompanyUi()) {
+    actions = '<button type="button" class="nav-cta" data-nav="companyArea">Painel da empresa</button>';
     links.push(['logout', 'Sair']);
   } else if (me) {
     actions = '<button type="button" class="nav-cta" data-nav="booking">Agendar</button>'
@@ -788,8 +792,19 @@ window.setClientBookingMode = (mode) => {
   });
   const avulsa = document.getElementById('clientAvulsaSection');
   const planos = document.getElementById('clientPlanSection');
-  if (avulsa) avulsa.hidden = mode !== 'avulsa';
+  if (avulsa) avulsa.hidden = !['avulsa','corporate','family'].includes(mode);
   if (planos) planos.hidden = mode !== 'planos';
+  const head = document.getElementById('clientBookingSectionTitle');
+  if (head) head.textContent = mode === 'corporate' ? 'Convênio da empresa: escolha dia e horário' : mode === 'family' ? 'Familiar vinculado: escolha dia e horário' : 'Consulta avulsa: escolha dia e horário';
+  const note = document.getElementById('clientBookingChannelNote');
+  if (note && window.__clientCompanyOverview) {
+    const co = window.__clientCompanyOverview;
+    note.textContent = mode === 'corporate' && co.membership
+      ? `Valor do convênio: ${money(co.membership.price)}. Você paga ${money(co.membership.employeeAmount)}${co.membership.companyAmount ? ` e a empresa subsidia ${money(co.membership.companyAmount)}` : ''}. Limite: 1 por semana e 4 por mês. Uso atual: ${co.membership.usageWeek}/1 nesta semana e ${co.membership.usageMonth}/4 neste mês.`
+      : mode === 'family' && co.familyBenefit
+        ? `Consulta de familiar vinculado: ${money(co.familyBenefit.price)}, paga integralmente por você. Sem subsídio e sem relatório à empresa.`
+        : 'Você pode agendar consulta avulsa ou usar 1 crédito de plano, se tiver. Plano é opcional.';
+  }
 };
 document.addEventListener('click', (e) => {
   const btn = e.target.closest('#clientBookingChoice [data-booking-choice]');
@@ -824,7 +839,7 @@ function paginationHtml(meta, handler, kind, label = 'registros') {
 
 /* Escolha inicial do Agendar: consulta avulsa ou plano de créditos.
    Preços factuais, sem promoção/chamariz; Bruna/CRP identificados. */
-function bookingChoiceHtml(selected = null, credits = 0) {
+function bookingChoiceHtml(selected = null, credits = 0, company = null) {
   return `<div class="booking-choice-grid" role="group" aria-label="Como você quer agendar?">
     <button type="button" class="booking-choice ${selected === 'avulsa' ? 'selected' : ''}" aria-pressed="${selected === 'avulsa'}" data-booking-choice="avulsa">
       <strong>Consulta avulsa</strong>
@@ -836,6 +851,16 @@ function bookingChoiceHtml(selected = null, credits = 0) {
       <span>Para quem quer continuidade, sem mensalidade: compre créditos e use 1 por consulta, dentro da validade.${credits ? ` Você tem ${credits} crédito(s) disponível(is).` : ''}</span>
       <span class="booking-choice-cta">Ver planos →</span>
     </button>
+    ${company?.membership ? `<button type="button" class="booking-choice ${selected === 'corporate' ? 'selected' : ''}" aria-pressed="${selected === 'corporate'}" data-booking-choice="corporate">
+      <strong>Convênio da empresa</strong>
+      <span>${esc(company.membership.companyName)} · valor da sessão ${money(company.membership.price)} · você paga ${money(company.membership.employeeAmount)}${company.membership.companyAmount ? ` · empresa subsidia ${money(company.membership.companyAmount)}` : ''}. Limite de 1 por semana e 4 por mês.</span>
+      <span class="booking-choice-cta">Escolher dia e hora →</span>
+    </button>` : ''}
+    ${company?.familyBenefit ? `<button type="button" class="booking-choice ${selected === 'family' ? 'selected' : ''}" aria-pressed="${selected === 'family'}" data-booking-choice="family">
+      <strong>Familiar vinculado</strong>
+      <span>Consulta por ${money(company.familyBenefit.price)}, paga integralmente por você. Sem subsídio e sem relatório à empresa.</span>
+      <span class="booking-choice-cta">Escolher dia e hora →</span>
+    </button>` : ''}
   </div>
   <p class="muted small">Valores conferidos antes de qualquer pagamento.</p>`;
 }
@@ -973,11 +998,12 @@ const views = {
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
+    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. A sessão pelo convênio custa ${money(60)}; conforme o modelo contratado, o funcionário paga ${money(0)}, ${money(30)} ou ${money(60)} e a empresa subsidia o restante. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte do funcionário e não gera cobrança de subsídio. A empresa recebe relatório semanal e fatura quinzenal somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias; a consulta do familiar custa ${money(100)}, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
     <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.2')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.3')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
     </div>`;
   },
   booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return navigateToView('dashboard', { replaceHash: true }); return guestBooking(); },
@@ -988,11 +1014,11 @@ const views = {
   profile(showPasswordForm = false, clientContext = false) {
     if (!me) return views.login();
     const roleLabel = roleLabelUi();
-    const clientProfile = clientContext || isPureClientUi();
+    const clientProfile = clientContext || isPureClientUi() || isCompanyUi();
     app.innerHTML = (clientProfile ? `<div class="client-area client-profile">
     <div class="client-area-head"><p class="eyebrow">Minha conta</p><h1>Perfil e senha</h1>
     <p class="muted">Seus dados de acesso na PSI Social.</p>
-    <div class="row-actions"><button type="button" class="btn" data-nav="clientArea">← Voltar à minha área</button><button type="button" class="btn" data-nav="logout">Sair</button></div></div>`
+    <div class="row-actions"><button type="button" class="btn" data-nav="${isCompanyUi() ? 'companyArea' : 'clientArea'}">← Voltar à minha área</button><button type="button" class="btn" data-nav="logout">Sair</button></div></div>`
     : `<div class="ux-shell ux-profile">
     ${uxSideNav({ label: 'Minha conta', items: [
       ['dashboard', 'Painel da equipe', '⌂', { nav: 'dashboard' }],
@@ -1024,7 +1050,8 @@ const views = {
         <div class="form-actions"><button class="btn primary" type="submit">Validar código e alterar senha</button>
         ${me.mustChangePassword ? '' : `<button class="btn" type="button" onclick="viewsProfile(false, ${clientProfile})">Cancelar</button>`}</div>
       </form>` : `<p><button class="btn primary" type="button" onclick="viewsProfile(true, ${clientProfile})">Trocar senha</button></p>`}
-    </section>${clientProfile ? '</div>' : '</div></div>'}`;
+    </section><div id="clientCompanyProfile"></div>${clientProfile ? '</div>' : '</div></div>'}`;
+    if (isPureClientUi()) loadClientCompanyProfile();
     document.getElementById('requestPasswordCode')?.addEventListener('click', async (e) => {
       const form = document.getElementById('changePasswordForm');
       const errorEl = document.getElementById('changePasswordError');
@@ -1068,19 +1095,21 @@ const views = {
   async clientArea() {
     if (!me) return views.login();
     if (me.mustChangePassword) return views.profile();
+    if (isCompanyUi()) return navigateToView('companyArea', { replaceHash: true });
     if (!isClientUi()) return navigateToView('dashboard', { replaceHash: true });
     return clientDashboard();
   },
   async dashboard(panelTab = null) {
     if (!me) return views.login();
     if (me.mustChangePassword) return views.profile();
+    if (isCompanyUi()) return navigateToView('companyArea', { replaceHash: true });
     if (!isStaff()) return clientDashboard();
     if (isPsychologistOnlyUi()) {
       const tab = ['pacientes-manuais', 'manual', 'clientes', 'clients'].includes(panelTab) ? 'clients'
         : ['notificacoes', 'notifications'].includes(panelTab) ? 'notifications' : 'agenda';
       return psychologistDashboard(tab);
     }
-    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit' };
+    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', empresas: 'companies', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit' };
     return adminDashboard(slugToTab[panelTab] || panelTab || 'overview');
   },
 };
@@ -1513,7 +1542,7 @@ function authForm(isRegister) {
     try {
       const out = await api(isRegister ? '/api/auth/register' : '/api/auth/login', { method: 'POST', body: JSON.stringify(data) });
       if (out.pendingEmailConfirmation) { document.getElementById('authError').textContent = ''; toast(out.message); app.innerHTML = `<section class="auth-shell"><div class="card auth-card"><p class="eyebrow">PSI Social</p><h1>Confira seu e-mail</h1><p>${esc(out.message)}</p><p class="muted">Verifique também spam/lixo eletrônico.</p></div></section>`; return; }
-      me = out.user; renderNav(); toast(`Olá, ${me.name.split(' ')[0]}!`); navigateToView(me.mustChangePassword ? 'profile' : isStaff() ? 'dashboard' : 'clientArea');
+      me = out.user; renderNav(); toast(`Olá, ${me.name.split(' ')[0]}!`); navigateToView(me.mustChangePassword ? 'profile' : isCompanyUi() ? 'companyArea' : isStaff() ? 'dashboard' : 'clientArea');
       const pendingPlan = (() => { try { const v = sessionStorage.getItem('psi_pending_plan'); sessionStorage.removeItem('psi_pending_plan'); return v; } catch (_) { return null; } })();
       if (pendingPlan && !isStaff()) setTimeout(() => buyPlan(pendingPlan), 350);
     } catch (err) {
@@ -1761,7 +1790,7 @@ window.checkPayment = (id) => guarded('check'+id, async () => {
   try { const out = await api(`/api/payments/${id}/check`, { method: 'POST' }); toast(out.confirmed ? 'Pagamento confirmado!' : out.message); views.clientArea(); }
   catch (err) { toast(err.message); }
 });
-function openCancelModal({ id, service = '', slot = '', status = '', clientName = '', price = 0, paidAmount = 0, paymentMethod = '', createdAt = '' } = {}) {
+function openCancelModal({ id, service = '', slot = '', status = '', clientName = '', price = 0, paidAmount = 0, paymentMethod = '', createdAt = '', channel = '', employeeAmount = 0, companyAmount = 0 } = {}) {
   const hoursUntil = slot ? (new Date(slot) - Date.now()) / 3600e3 : 0;
   const daysSince = createdAt ? (Date.now() - new Date(createdAt)) / 864e5 : 99;
   let preview = '';
@@ -1771,7 +1800,16 @@ function openCancelModal({ id, service = '', slot = '', status = '', clientName 
   else if (paidAmount > 0 && hoursUntil > 72) preview = `Reembolso previsto: ${money(Math.max(0, paidAmount - Math.round(price * 0.20)))} (retenção de 20% do valor total).`;
   else if (paidAmount > 0 && hoursUntil >= 24) preview = `Reembolso previsto: ${money(Math.max(0, paidAmount - Math.round(price * 0.30)))} (retenção de 30% do valor total).`;
   else if (paidAmount > 0) preview = 'Com menos de 24h, não há reembolso do valor já pago.';
-  if (clientName) preview = 'Cancelamento pela clínica: reembolso integral/crédito devolvido ao paciente.';
+  if (channel === 'corporate') preview = clientName
+    ? 'Cancelamento pela clínica: reembolso integral da parte do funcionário e sem cobrança de subsídio à empresa.'
+    : hoursUntil >= 24
+      ? `Convênio: reembolso integral da sua parte${paidAmount ? ` (${money(paidAmount)})` : ''}, sem cobrança de subsídio e sem contar no limite.`
+      : `Convênio com menos de 24h: sem reembolso da sua parte, conta no limite${companyAmount ? ` e o subsídio de ${money(companyAmount)} é cobrado da empresa` : ''}.`;
+  else if (channel === 'family') preview = clientName
+    ? 'Cancelamento pela clínica: reembolso integral ao familiar.'
+    : hoursUntil >= 24 ? `Familiar vinculado: reembolso integral${paidAmount ? ` de ${money(paidAmount)}` : ''}. Sem relatório à empresa.`
+      : 'Familiar vinculado com menos de 24h: sem reembolso. Sem relatório à empresa.';
+  else if (clientName) preview = 'Cancelamento pela clínica: reembolso integral/crédito devolvido ao paciente.';
   document.getElementById('cancelModal')?.remove();
   const isHeld = status === 'held';
   const when = slot ? `${fmtDayLong(slot)} às ${fmtTime(slot)}` : '';
@@ -1840,7 +1878,7 @@ document.addEventListener('click', (e) => {
     status: btn.dataset.status || '',
     clientName: btn.dataset.clientName || '',
     price: Number(btn.dataset.price || 0), paidAmount: Number(btn.dataset.paid || 0),
-    paymentMethod: btn.dataset.method || '', createdAt: btn.dataset.created || '',
+    paymentMethod: btn.dataset.method || '', createdAt: btn.dataset.created || '', channel: btn.dataset.channel || '', employeeAmount: Number(btn.dataset.employeeAmount || 0), companyAmount: Number(btn.dataset.companyAmount || 0),
   });
 });
 /* ---------- Remarcação (cliente e admin/recepção) ----------
@@ -2193,6 +2231,7 @@ async function clientDashboard() {
   const credits = data.userPlans.filter(p => p.status === 'active' && new Date(p.expiresAt) > new Date()).reduce((sum, p) => sum + p.creditsRemaining, 0);
   const nextAppt = data.appointments.filter(a => ['confirmed','held'].includes(a.status) && new Date(a.slot) > new Date())
     .sort((a, b) => new Date(a.slot) - new Date(b.slot))[0];
+  window.__clientCompanyOverview = data.company || null;
   const pendingPay = data.payments.filter(p => p.status === 'pending' && p.type !== 'test_product');
 
   const upcomingCount = data.appointments.filter(a => ['confirmed', 'held'].includes(a.status) && new Date(a.slot) > new Date()).length;
@@ -2225,7 +2264,7 @@ async function clientDashboard() {
         <div class="ux-next-main">
           <div class="ux-next-when"><strong>${fmtTime(nextAppt.slot)}</strong><span>${fmtDayLong(nextAppt.slot)}</span></div>
           <div class="ux-next-info">
-            <p class="summary-main">${esc(nextAppt.service)} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
+            <p class="summary-main">${esc(nextAppt.service)} ${nextAppt.bookingChannel === 'corporate' ? '<span class="badge">Convênio da empresa</span>' : nextAppt.bookingChannel === 'family' ? '<span class="badge">Familiar vinculado</span>' : ''} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
             <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>
             ${nextAppt.sessionLink
               ? `<a class="btn primary btn-lg" href="${esc(nextAppt.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>`
@@ -2236,7 +2275,7 @@ async function clientDashboard() {
         </div>
         <div class="row-actions ux-next-actions">
           ${rescheduleBtnHtml(nextAppt)}
-          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}" data-price="${nextAppt.price||0}" data-paid="${nextAppt.paidAmount||0}" data-method="${esc(nextAppt.paymentMethod||'')}" data-created="${esc(nextAppt.createdAt||'')}">Cancelar consulta</button>
+          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}" data-price="${nextAppt.price||0}" data-paid="${nextAppt.paidAmount||0}" data-method="${esc(nextAppt.paymentMethod||'')}" data-created="${esc(nextAppt.createdAt||'')}" data-channel="${esc(nextAppt.bookingChannel||'')}" data-employee-amount="${nextAppt.corporate?.employeeAmount||0}" data-company-amount="${nextAppt.corporate?.companyAmount||0}">Cancelar consulta</button>
         </div>
         <p class="muted small">${canRescheduleAppt(nextAppt)
           ? 'Precisa mudar? Remarque online até 24 horas antes, sem perder o pagamento ou crédito.'
@@ -2257,20 +2296,20 @@ async function clientDashboard() {
 
   <div data-ux-panel="agendar" hidden>
     <div class="client-section-head"><h2>Agendar consulta</h2>
-    <p class="muted">Primeiro escolha: consulta avulsa ou plano de créditos. Plano não é obrigatório.</p></div>
-    <div id="clientBookingChoice">${bookingChoiceHtml(bookingEntryMode, credits)}</div>
+    <p class="muted">Primeiro escolha como quer agendar. Plano não é obrigatório${data.company?.membership ? '; convênio da empresa também está disponível' : ''}.</p></div>
+    <div id="clientBookingChoice">${bookingChoiceHtml(bookingEntryMode, credits, data.company)}</div>
     <div id="clientPlanSection" hidden>
       <section class="section-clean booking-plans"><h2>Planos de créditos <span class="muted small">(opcional)</span></h2>
       ${planCardsHtml()}</section>
     </div>
     <div id="clientAvulsaSection" hidden>
-    <div class="client-section-head"><h2>Consulta avulsa: escolha dia e horário</h2>
+    <div class="client-section-head"><h2 id="clientBookingSectionTitle">Consulta avulsa: escolha dia e horário</h2>
     <p class="muted">Atendimento em dias úteis, das 8h às 19h, horário de Brasília.</p></div>
     <section class="card booking-cta" id="booking">
       <div>
         <p class="eyebrow">Agendar consulta</p>
         <h2>Veja os horários livres</h2>
-        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Horários de Brasília (São Paulo).</p><p class="booking-choice-note">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
+        <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Horários de Brasília (São Paulo).</p><p class="booking-choice-note" id="clientBookingChannelNote">Você pode agendar <strong>consulta avulsa</strong> ou usar <strong>1 crédito</strong> de plano, se tiver. Plano é opcional.</p>
         <p class="schedule-label">Escolha o atendimento</p>
       <div class="service-chips" id="serviceChoices" role="group" aria-label="Atendimento">
         ${pub.services.map(x => `<button type="button" class="chip ${x === selectedService ? 'selected' : ''}" data-service-choice="${x}" aria-pressed="${x === selectedService}">${x}</button>`).join('')}
@@ -2341,9 +2380,9 @@ async function clientDashboard() {
     <section class="card ux-list-card">
       ${data.appointments.length ? `<div class="list-rows">${[...data.appointments].sort((a, b) => new Date(b.slot) - new Date(a.slot)).map(a => `
         <div class="list-row">
-          <div><strong>${esc(a.service)}</strong> ${badge(statusLabel(a.status), a.status)}
+          <div><strong>${esc(a.service)}</strong> ${a.bookingChannel === 'corporate' ? '<span class="badge">Convênio</span>' : a.bookingChannel === 'family' ? '<span class="badge">Familiar</span>' : ''} ${badge(statusLabel(a.status), a.status)}
           <span class="muted small">${fmtDayLong(a.slot)} · ${fmtTime(a.slot)}${a.remainingDue ? ` · restam ${money(a.remainingDue)}` : ''}${['confirmed','held'].includes(a.status) && new Date(a.slot) > new Date() && !canRescheduleAppt(a) ? ' · remarcação online encerrada (menos de 24h)' : ''}</span></div>
-          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}" data-price="${a.price||0}" data-paid="${a.paidAmount||0}" data-method="${esc(a.paymentMethod||'')}" data-created="${esc(a.createdAt||'')}">Cancelar</button></div>` : ''}
+          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}" data-price="${a.price||0}" data-paid="${a.paidAmount||0}" data-method="${esc(a.paymentMethod||'')}" data-created="${esc(a.createdAt||'')}" data-channel="${esc(a.bookingChannel||'')}" data-employee-amount="${a.corporate?.employeeAmount||0}" data-company-amount="${a.corporate?.companyAmount||0}">Cancelar</button></div>` : ''}
         </div>`).join('')}</div>`
       : '<div class="empty-state"><strong>Nenhuma consulta ainda</strong><p class="muted">Quando você agendar, a consulta aparece aqui.</p></div>'}
     </section>
@@ -2424,8 +2463,14 @@ async function clientDashboard() {
     $('sumPsych').textContent = psych ? `${psych.name} · ${psych.crp}` : '—';
     const occ = Number($('bookRecurrence')?.value || 1);
     $('sumWhen').textContent = selectedSlot ? `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''}` : 'Nenhum horário escolhido';
-    $('bookPay').disabled = !selectedSlot || occ > 1;
-    $('bookPay').textContent = occ > 1 ? 'Avulsa: uma por vez' : 'Agendar avulsa e pagar';
+    const channelMode = ['corporate','family'].includes(bookingEntryMode);
+    $('bookPay').disabled = !selectedSlot || (!channelMode && occ > 1);
+    const co = window.__clientCompanyOverview;
+    $('bookPay').textContent = bookingEntryMode === 'corporate'
+      ? (co?.membership?.employeeAmount > 0 ? `Agendar pelo convênio e pagar ${money(co.membership.employeeAmount)}` : 'Confirmar pelo convênio')
+      : bookingEntryMode === 'family' ? `Agendar familiar e pagar ${money(co?.familyBenefit?.price || 100)}`
+      : occ > 1 ? 'Avulsa: uma por vez' : 'Agendar avulsa e pagar';
+    const rec = $('bookRecurrence'); if (rec) rec.disabled = channelMode;
     const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) { bookCreditBtn.disabled = !selectedSlot || credits < occ; bookCreditBtn.textContent = occ > 1 ? `Usar ${occ} créditos (${credits} disponíveis)` : `Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})`; }
     const info = $('psychInfo');
     if (info && psych) info.innerHTML = `Com <strong>${esc(psych.name)}</strong>, psicóloga · ${esc(psych.crp)}.`;
@@ -2669,7 +2714,8 @@ async function clientDashboard() {
     $('bookPay').disabled = true; const bc = $('bookCredit'); if (bc) bc.disabled = true;
     try {
       const occ = Number($('bookRecurrence')?.value || 1);
-      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit, psychologistId: selectedPsychologist, ...(occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
+      const channel = ['corporate','family'].includes(bookingEntryMode) ? bookingEntryMode : null;
+      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit: channel ? false : useCredit, psychologistId: selectedPsychologist, ...(channel ? { bookingChannel: channel } : {}), ...(!channel && occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
       toast(out.message || 'Consulta confirmada com crédito!');
       if (out.payment) checkout(out.payment.id); else await views.clientArea();
     } catch (err) {
@@ -4584,6 +4630,7 @@ const ADMIN_TABS_META = {
   appointments: { label: 'Agendamentos', icon: '▦', group: 'Operação', desc: 'Consultas do dia e próximos horários.' },
   psychAgenda: { label: 'Minha agenda', icon: '◐', group: 'Psicóloga/o', desc: 'Somente suas consultas atribuídas, link, presença e anotações clínicas próprias.' },
   clients: { label: 'Clientes', icon: '☰', group: 'Operação', desc: 'Site e cadastro manual numa lista só.' },
+  companies: { label: 'Empresas', icon: '▤', group: 'Gestão', desc: 'Empresas parceiras, funcionários, relatórios e faturas do convênio.' },
   finance: { label: 'Financeiro', icon: '◈', group: 'Gestão', desc: 'A receber, a pagar e fluxo de caixa.' },
   team: { label: 'RH / Funcionários', icon: '◎', group: 'Gestão', desc: 'Funcionários, perfis e notificações do RH.' },
   marketing: { label: 'Marketing', icon: '✦', group: 'Gestão', desc: 'Ideias de conteúdo com checklist CRP/CFP (somente admin).' },
@@ -4625,7 +4672,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   const tabs = [['overview', 'Dashboard']];
   if (canReception) tabs.push(['appointments', 'Agendamentos'], ['clients', 'Clientes']);
   if (hasRoleUi('psicologo')) tabs.push(['psychAgenda', 'Minha agenda']);
-  if (canAdminFinance) tabs.push(['finance', 'Financeiro']);
+  if (canAdminFinance) tabs.push(['companies', 'Empresas'], ['finance', 'Financeiro']);
   if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'RH / Funcionários']);
   if (isAdmin) tabs.push(['marketing', 'Marketing'], ['settings', 'Configurações'], ['audit', 'Auditoria']);
   if (tab === 'psychAgenda' && hasRoleUi('psicologo')) return psychologistDashboard('agenda');
@@ -4639,6 +4686,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   if (tab === 'overview') body = adminOverview(data);
   else if (tab === 'appointments') body = adminAppointments(data);
   else if (tab === 'clients') body = adminClients(data);
+  else if (tab === 'companies') body = await adminCompanies();
   else if (tab === 'finance') body = adminFinance(data);
   else if (tab === 'team') body = await adminTeam(data);
   else if (tab === 'marketing') body = await adminMarketing();
@@ -4671,6 +4719,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
           ${canReception && ['overview', 'clients'].includes(tab) ? `<button class="btn primary" onclick="adminNewPatient()">+ Cadastrar cliente</button>` : ''}
           ${tab === 'team' && hasAnyRoleUi(['administrador_geral', 'rh']) ? `<button class="btn primary" onclick="adminNewStaff()">+ Novo funcionário</button>` : ''}
           ${tab === 'marketing' ? `<button class="btn primary" onclick="toggleMarketingForm(true)">+ Nova ideia</button>` : ''}
+          ${tab === 'companies' && isAdmin ? `<button class="btn primary" onclick="openCompanyForm()">+ Nova empresa</button>` : ''}
         </div>
       </div>
       <div id="adminBody">${body}</div>
@@ -6566,6 +6615,494 @@ window.makeInvite = async () => {
 window.marketingStatus = async (id, status) => { await api('/api/admin/marketing', { method: 'POST', body: JSON.stringify({ id, status }) }); toast('Status atualizado.'); };
 window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing', { method: 'POST', body: JSON.stringify({ id, favorite }) }); adminDashboard('marketing'); };
 
+
+/* ---------- Empresas parceiras (v85) ----------
+   Aba pública factual, painel leve da empresa, convite do funcionário,
+   perfil do cliente e aba Empresas do admin. Linguagem sem promoção:
+   valores aparecem como condição do convênio, com Bruna/CRP identificados. */
+const COMPANY_MODEL_OPTIONS = [
+  ['full_subsidy', 'Empresa subsidia integralmente — funcionário paga R$ 0'],
+  ['copay', 'Coparticipação — empresa R$ 30 e funcionário R$ 30'],
+  ['employee_pays', 'Funcionário paga R$ 60 pelo convênio — empresa R$ 0'],
+];
+function companyModal(html) {
+  document.getElementById('companyModal')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay company-modal-overlay';
+  overlay.id = 'companyModal';
+  overlay.innerHTML = `<div class="modal-card company-modal-card" role="dialog" aria-modal="true">${html}</div>`;
+  mountModal(overlay);
+  return overlay;
+}
+function closeCompanyModal() {
+  const overlay = document.getElementById('companyModal');
+  if (overlay) unmountModal(overlay);
+}
+window.closeCompanyModal = closeCompanyModal;
+
+views.companies = () => {
+  app.innerHTML = `
+  <section class="companies-public">
+    <div class="page-head">
+      <p class="eyebrow">Para empresas</p>
+      <h1>Psicologia online para a sua equipe, com sigilo absoluto.</h1>
+      <p class="lead">A PSI Social oferece convênio para empresas que querem apoiar a saúde mental dos funcionários sem acessar qualquer informação clínica.</p>
+      <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · sessões online de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
+      <div class="row-actions">
+        <a class="btn primary btn-lg" href="https://wa.me/5531975318522?text=${encodeURIComponent('Olá! Sou de uma empresa e quero informações sobre o convênio da PSI Social para funcionários.')}" target="_blank" rel="noopener noreferrer">Falar sobre parceria</a>
+        <button type="button" class="btn btn-lg" data-nav="login">Já sou empresa parceira</button>
+      </div>
+    </div>
+    <div class="grid company-public-grid">
+      <article class="card"><h2>Como funciona</h2>
+        <ol class="company-steps">
+          <li>A PSI Social cria o login da empresa e define o modelo de subsídio.</li>
+          <li>O RH cadastra os funcionários no painel leve da empresa.</li>
+          <li>Cada funcionário recebe convite individual por e-mail, cria a própria senha e aceita o consentimento.</li>
+          <li>O funcionário agenda online pelo convênio, com limite de 1 consulta por semana e 4 por mês.</li>
+        </ol></article>
+      <article class="card"><h2>Valor do convênio</h2>
+        <p class="price">${money(60)} <span class="muted small">por sessão</span></p>
+        <ul class="company-list">
+          <li>Empresa subsidia integralmente: funcionário paga ${money(0)}.</li>
+          <li>Coparticipação: empresa ${money(30)} e funcionário ${money(30)}.</li>
+          <li>Funcionário paga pelo convênio: ${money(60)}.</li>
+        </ul>
+        <p class="muted small">Teto mensal de subsídio pode ser definido em contrato. Familiares indicados pelo funcionário têm conta própria e consulta de ${money(100)}, sem subsídio e sem relatório à empresa.</p></article>
+      <article class="card"><h2>Relatório e fatura</h2>
+        <ul class="company-list">
+          <li>Relatório semanal ao RH somente com nome, quantidade de sessões e valor do subsídio.</li>
+          <li>Fatura do subsídio a cada 15 dias, com vencimento 15 dias após a emissão.</li>
+          <li>Falta e cancelamento com menos de 24h contam no limite e geram a cobrança prevista.</li>
+        </ul></article>
+      <article class="card company-privacy-card"><h2>Privacidade clínica</h2>
+        <p>A empresa <strong>nunca</strong> recebe conteúdo clínico, diagnóstico, tipo de atendimento, temas tratados ou data/horário detalhado das sessões.</p>
+        <p class="muted">O compartilhamento limitado de nome, quantidade e valor depende do consentimento expresso de cada funcionário no aceite do convite.</p></article>
+    </div>
+    <section class="card whatsapp-contact">
+      <div><h2>Quer conversar sobre a sua empresa?</h2>
+      <p class="muted">Fale com a PSI Social pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY} ou pelo e-mail <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a>. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p></div>
+      ${whatsappLinkHtml('btn whatsapp-btn', 'Falar no WhatsApp')}
+    </section>
+  </section>`;
+};
+
+async function companyPortal() {
+  if (!me) return views.login();
+  if (me.mustChangePassword) return views.profile();
+  if (!isCompanyUi()) return navigateToView(isClientUi() ? 'clientArea' : 'dashboard', { replaceHash: true });
+  app.innerHTML = '<section class="card"><h1>Painel da empresa</h1><p class="muted">Carregando…</p></section>';
+  let data;
+  try { data = await api('/api/company/overview'); }
+  catch (e) { app.innerHTML = `<section class="card"><h1>Painel da empresa</h1><p class="error" role="alert">${esc(e.message)}</p></section>`; return; }
+  const c = data.company;
+  const active = data.employees.filter(e => e.status === 'active').length;
+  const pending = data.employees.filter(e => e.status === 'pending_invite').length;
+  app.innerHTML = `
+  <div class="company-portal">
+    <div class="client-area-head">
+      <p class="eyebrow">Painel da empresa</p>
+      <h1>${esc(c.name)}</h1>
+      <p class="muted">${esc(c.modelLabel)} · sessão do convênio ${money(c.price)} · funcionário paga ${money(c.employeeAmount)} · subsídio ${money(c.companyAmount)}${c.monthlyCap !== null && c.monthlyCap !== undefined ? ` · teto mensal ${money(c.monthlyCap)}` : ''}</p>
+      <p class="muted small">${esc(data.privacyNote)}</p>
+      <div class="row-actions">
+        <button type="button" class="btn primary" onclick="openCompanyEmployeeForm()">+ Cadastrar funcionário</button>
+        <button type="button" class="btn" data-nav="clientProfile">Minha conta</button>
+        <button type="button" class="btn" data-nav="logout">Sair</button>
+      </div>
+    </div>
+    <div class="grid ux-quick-grid company-kpis">
+      <article class="card"><span class="muted small">Funcionários ativos</span><strong class="stat">${active}</strong><small class="muted">${pending} aguardando aceite</small></article>
+      <article class="card"><span class="muted small">Sessões nesta semana</span><strong class="stat">${data.usage.totalSessions}</strong><small class="muted">subsídio ${money(data.usage.totalSubsidy)}</small></article>
+      <article class="card"><span class="muted small">Subsídio do mês</span><strong class="stat">${money(c.monthSubsidy || 0)}</strong><small class="muted">${c.monthlyCap !== null && c.monthlyCap !== undefined ? `teto ${money(c.monthlyCap)}` : 'sem teto definido'}</small></article>
+      <article class="card"><span class="muted small">Faturas pendentes</span><strong class="stat">${c.pendingInvoices || 0}</strong><small class="muted">${money(c.pendingInvoiceAmount || 0)}</small></article>
+    </div>
+    <section class="card ux-list-card">
+      <div class="section-head"><h2>Funcionários cadastrados</h2><span class="muted small">${data.employees.length} registro(s)</span></div>
+      <label class="company-search">Buscar funcionário<input id="companyEmployeeSearch" type="search" placeholder="Nome, e-mail ou CPF mascarado" autocomplete="off"></label>
+      <div class="list-rows" id="companyEmployeeRows"></div>
+    </section>
+    <section class="card ux-list-card">
+      <div class="section-head"><h2>Utilização desta semana</h2>
+      <button type="button" class="btn" onclick="companySendReport()">Enviar relatório da semana anterior</button></div>
+      <p class="muted small">Somente nome, quantidade de sessões e valor do subsídio. Sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.</p>
+      ${data.usage.rows.length ? `<div class="table-wrap"><table class="responsive-table"><thead><tr><th>Funcionário</th><th>Sessões</th><th>Subsídio</th></tr></thead><tbody>
+        ${data.usage.rows.map(r => `<tr><td data-label="Funcionário"><strong>${esc(r.name)}</strong></td><td data-label="Sessões">${r.sessions}</td><td data-label="Subsídio">${money(r.subsidy)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">Nenhuma sessão faturável nesta semana até agora.</p>'}
+    </section>
+    <section class="card ux-list-card">
+      <h2>Relatórios enviados</h2>
+      ${data.reports.length ? `<div class="list-rows">${data.reports.map(r => `<div class="list-row"><div><strong>${fmtDateOnly(r.periodStart)} a ${fmtDateOnly(r.periodEnd)}</strong><span class="muted small">${r.totalSessions} sessão(ões) · subsídio ${money(r.totalSubsidy)} · enviado para ${esc(r.sentTo)}</span></div>${badge(statusLabel(r.status), r.status)}</div>`).join('')}</div>` : '<p class="muted">Nenhum relatório enviado ainda. O relatório semanal é automático.</p>'}
+    </section>
+    <section class="card ux-list-card">
+      <h2>Faturas do subsídio</h2>
+      <p class="muted small">Emitidas a cada 15 dias, com vencimento 15 dias após a emissão.</p>
+      ${data.invoices.length ? `<div class="list-rows">${data.invoices.map(i => `<div class="list-row"><div><strong>${money(i.amount)}</strong><span class="muted small">Período ${fmtDateOnly(i.periodStart)} a ${fmtDateOnly(i.periodEnd)} · vencimento ${fmtDateOnly(i.dueDate)} · ${i.totalSessions} sessão(ões)</span></div>${badge(i.status === 'paid' ? 'Paga' : i.status === 'cancelled' ? 'Cancelada' : 'Pendente', i.status)}</div>`).join('')}</div>` : '<p class="muted">Nenhuma fatura emitida ainda.</p>'}
+    </section>
+  </div>`;
+  const rowsEl = document.getElementById('companyEmployeeRows');
+  const renderRows = (q = '') => {
+    const term = q.trim().toLowerCase();
+    const rows = data.employees.filter(e => !term || `${e.name} ${e.email} ${e.cpfMasked}`.toLowerCase().includes(term)).slice(0, 100);
+    rowsEl.innerHTML = rows.length ? rows.map(e => `
+      <div class="list-row company-employee-row">
+        <div><strong>${esc(e.name)}</strong> ${badge(statusLabel(e.status), e.status)}
+        <span class="muted small">${esc(e.email)} · ${esc(fmtPhone(e.phone))} · CPF ${esc(e.cpfMasked)}</span>
+        <span class="muted small">Uso: ${e.usageWeek}/1 nesta semana · ${e.usageMonth}/4 neste mês${e.status === 'pending_invite' ? ` · convite até ${fmtDateOnly(e.inviteExpiresAt)}` : ''}</span></div>
+        <div class="row-actions">
+          ${e.status === 'pending_invite' ? `<button type="button" class="btn" onclick="companyResendInvite('${e.id}')">Reenviar convite</button>` : ''}
+          ${e.status === 'active' ? `<button type="button" class="btn danger-outline" onclick="companyEmployeeStatus('${e.id}','inactive')">Desligar do convênio</button>` : ''}
+          ${e.status === 'inactive' && e.consentAt ? `<button type="button" class="btn" onclick="companyEmployeeStatus('${e.id}','active')">Reativar</button>` : ''}
+        </div>
+      </div>`).join('') : '<div class="empty-state"><strong>Nenhum funcionário encontrado</strong><p class="muted">Cadastre o primeiro funcionário para enviar o convite individual.</p></div>';
+  };
+  renderRows();
+  document.getElementById('companyEmployeeSearch')?.addEventListener('input', (e) => renderRows(e.target.value));
+}
+views.companyArea = companyPortal;
+
+window.openCompanyEmployeeForm = () => {
+  const overlay = companyModal(`
+    <div class="action-modal-head"><p class="eyebrow">Empresa parceira</p><h2>Cadastrar funcionário</h2>
+    <p class="muted small">O funcionário recebe convite individual por e-mail, cria ou confirma a própria senha e aceita o consentimento. O benefício só ativa após o aceite.</p></div>
+    <form id="companyEmployeeForm" class="form-grid">
+      <label class="span-2">Nome completo<input name="name" required maxlength="160" autocomplete="name" placeholder="Nome e sobrenome"></label>
+      <label>CPF<input name="cpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
+      <label>Telefone / WhatsApp<input name="phone" required inputmode="tel" maxlength="20" placeholder="(31) 99999-9999"></label>
+      <label class="span-2">E-mail do funcionário<input name="email" type="email" required maxlength="160" autocomplete="email" placeholder="funcionario@empresa.com.br"></label>
+      <p class="muted small span-2">O CPF é usado para evitar duplicidade e aparece mascarado no painel. A empresa não recebe conteúdo clínico.</p>
+      <p class="error small span-2" id="companyEmployeeError" role="alert"></p>
+      <div class="modal-actions span-2"><button type="button" class="btn" onclick="closeCompanyModal()">Cancelar</button>
+      <button type="submit" class="btn primary">Cadastrar e enviar convite</button></div>
+    </form>`);
+  const form = overlay.querySelector('#companyEmployeeForm');
+  form.elements.cpf.addEventListener('input', (e) => { e.target.value = maskCpfClient(e.target.value); });
+  form.elements.phone.addEventListener('input', (e) => { e.target.value = maskPhoneClient(e.target.value); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type="submit"]');
+    const errorEl = form.querySelector('#companyEmployeeError');
+    btn.disabled = true; btn.textContent = 'Enviando convite…'; errorEl.textContent = '';
+    try {
+      const out = await api('/api/company/employees', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) });
+      closeCompanyModal(); toast(out.message); await companyPortal();
+    } catch (err) { errorEl.textContent = err.message; btn.disabled = false; btn.textContent = 'Cadastrar e enviar convite'; }
+  });
+};
+window.companyResendInvite = async (id) => {
+  if (!await confirmModal('Reenviar convite? O link anterior deixa de valer e um novo link de uso único é enviado ao funcionário.')) return;
+  try { const out = await api(`/api/company/employees/${id}/resend-invite`, { method: 'POST', body: JSON.stringify({}) }); toast(out.message); await companyPortal(); }
+  catch (e) { toast(e.message); }
+};
+window.companyEmployeeStatus = async (id, status) => {
+  const ok = await confirmModal(status === 'inactive'
+    ? 'Desligar este funcionário do convênio? Novos agendamentos pelo convênio e o benefício de familiares ficam inativos. Consultas já confirmadas continuam valendo.'
+    : 'Reativar este funcionário no convênio?', { danger: status === 'inactive', confirmLabel: status === 'inactive' ? 'Desligar' : 'Reativar' });
+  if (!ok) return;
+  try { const out = await api(`/api/company/employees/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }); toast(out.message); await companyPortal(); }
+  catch (e) { toast(e.message); }
+};
+window.companySendReport = async () => {
+  if (!await confirmModal('Enviar agora o relatório da semana anterior para o e-mail do RH? Ele contém somente nome, quantidade de sessões e valor do subsídio.')) return;
+  try { const out = await api('/api/company/report', { method: 'POST', body: JSON.stringify({ force: true }) }); toast(out.message); await companyPortal(); }
+  catch (e) { toast(e.message); }
+};
+
+async function companyInviteForm(token) {
+  app.innerHTML = '<section class="auth-shell"><div class="card auth-card"><h1>Convite da empresa</h1><p class="muted">Validando convite…</p></div></section>';
+  let invite;
+  try { invite = await api(`/api/company/invite?token=${encodeURIComponent(token)}`); }
+  catch (e) {
+    app.innerHTML = `<section class="auth-shell"><div class="card auth-card"><p class="eyebrow">PSI Social</p><h1>Convite não está ativo</h1>
+    <p class="error" role="alert">${esc(e.message)}</p><p class="muted">Peça ao RH para reenviar o convite individual.</p>
+    <button type="button" class="btn primary btn-block" data-nav="home">Voltar ao site</button></div></section>`;
+    return;
+  }
+  app.innerHTML = `<section class="auth-shell"><div class="card auth-card company-invite-card">
+    <p class="eyebrow">Convênio com empresa</p>
+    <h1>Ative seu benefício, ${esc(invite.name.split(' ')[0])}</h1>
+    <p><strong>${esc(invite.companyName)}</strong> cadastrou você no convênio com a PSI Social.</p>
+    <p class="muted">Sessão online de 50 minutos com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168. Valor do convênio: ${money(invite.price)}. Você paga ${money(invite.employeeAmount)}${invite.companyAmount ? ` e a empresa subsidia ${money(invite.companyAmount)}` : ''}. Limite de 1 consulta por semana e 4 por mês.</p>
+    <form id="companyInviteForm">
+      <label>E-mail<input value="${esc(invite.email)}" disabled></label>
+      ${invite.hasPassword
+        ? '<label>Sua senha atual da PSI Social<input name="password" type="password" required autocomplete="current-password" placeholder="Senha da sua conta"></label><p class="muted small">Você já tem conta: confirme a senha para vincular o benefício.</p>'
+        : `<label>Crie sua senha<input name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="Mínimo 10 caracteres, com letra e número"></label>
+           <label>Confirmar senha<input name="confirmPassword" type="password" required minlength="10" autocomplete="new-password"></label>`}
+      <label class="check"><input type="checkbox" name="consent" required><span>${esc(invite.consentText)}</span></label>
+      <label class="check"><input type="checkbox" name="termsAccepted" required><span>Li e aceito os <button type="button" class="link-btn" data-nav="terms">Termos e a política de privacidade</button>.</span></label>
+      <p class="error small" id="companyInviteError" role="alert"></p>
+      <button type="submit" class="btn primary btn-block" id="companyInviteSubmit">Aceitar e ativar benefício</button>
+      <p class="muted small">Link pessoal, de uso único, válido até ${fmtDateOnly(invite.expiresAt)}. Não compartilhe.</p>
+    </form></div></section>`;
+  document.getElementById('companyInviteForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const btn = document.getElementById('companyInviteSubmit');
+    const errorEl = document.getElementById('companyInviteError');
+    btn.disabled = true; btn.textContent = 'Ativando…'; errorEl.textContent = '';
+    const fd = new FormData(form);
+    try {
+      const out = await api('/api/company/invite/accept', { method: 'POST', body: JSON.stringify({
+        token, password: fd.get('password') || '', confirmPassword: fd.get('confirmPassword') || '',
+        consent: fd.has('consent'), termsAccepted: fd.has('termsAccepted'),
+      }) });
+      me = out.user; renderNav(); toast(out.message); navigateToView('clientArea');
+    } catch (err) { errorEl.textContent = err.message; btn.disabled = false; btn.textContent = 'Aceitar e ativar benefício'; }
+  });
+}
+views.companyInvite = companyInviteForm;
+
+async function loadClientCompanyProfile() {
+  const host = document.getElementById('clientCompanyProfile');
+  if (!host) return;
+  let data;
+  try { data = await api('/api/client/company'); }
+  catch (_) { return; }
+  window.__clientCompanyOverview = data;
+  const m = data.membership;
+  const fb = data.familyBenefit;
+  host.innerHTML = `
+  <section class="card account-card company-profile-card">
+    <p class="eyebrow">Convênio e familiares</p>
+    <h2>Empresa vinculada</h2>
+    ${m ? `
+      <p><strong>${esc(m.companyName)}</strong> · ${esc(m.modelLabel)}</p>
+      <p class="muted">Sessão pelo convênio: ${money(m.price)} · você paga ${money(m.employeeAmount)}${m.companyAmount ? ` · empresa subsidia ${money(m.companyAmount)}` : ''}.</p>
+      <p class="muted small">Uso do convênio: ${m.usageWeek}/1 nesta semana · ${m.usageMonth}/4 neste mês. Falta e cancelamento com menos de 24h contam no limite.</p>
+      <p class="muted small">A empresa recebe somente seu nome, quantidade de sessões e valor do subsídio. Conteúdo clínico nunca é compartilhado.</p>
+      <div class="row-actions">
+        <button type="button" class="btn primary" onclick="goCorporateBooking()">Agendar pelo convênio</button>
+        <button type="button" class="btn danger-outline" onclick="unlinkCompany()">Desvincular empresa</button>
+      </div>
+      <h3>Familiares vinculados (${data.familyLinks.filter(x => ['pending','active'].includes(x.status)).length}/${data.familyLimit})</h3>
+      <p class="muted small">Até 2 familiares com contas próprias. Consulta do familiar: ${money(data.familyPrice)}, sem subsídio e sem relatório à empresa. O benefício termina se você ou a empresa forem desativados.</p>
+      ${data.familyLinks.length ? `<div class="list-rows">${data.familyLinks.map(x => `
+        <div class="list-row"><div><strong>${esc(x.name)}</strong> ${badge(statusLabel(x.status), x.status)}
+        <span class="muted small">${esc(x.email)}${x.status === 'pending' ? ` · código válido até ${fmtDateOnly(x.expiresAt)}` : ''}</span></div>
+        ${['pending','active'].includes(x.status) ? `<button type="button" class="btn danger-outline" onclick="revokeFamilyLink('${x.id}')">Encerrar</button>` : ''}</div>`).join('')}</div>` : '<p class="muted small">Nenhum familiar vinculado ainda.</p>'}
+      ${data.familyLinks.filter(x => ['pending','active'].includes(x.status)).length < data.familyLimit ? `
+      <form id="addFamilyForm" class="form-grid">
+        <label>Nome completo do familiar<input name="name" required maxlength="160" placeholder="Nome e sobrenome"></label>
+        <label>E-mail do familiar<input name="email" type="email" required maxlength="160" placeholder="familiar@email.com"></label>
+        <p class="error small span-2" id="addFamilyError" role="alert"></p>
+        <div class="form-actions span-2"><button type="submit" class="btn">Gerar código para familiar</button></div>
+      </form>` : ''}
+    ` : fb ? `
+      <p><strong>Benefício de familiar ativo</strong> · vinculado por ${esc(fb.sponsorName)} (${esc(fb.companyName)}).</p>
+      <p class="muted">Sua consulta como familiar vinculado custa ${money(fb.price)}, paga integralmente por você. Sem subsídio e sem relatório à empresa.</p>
+      <div class="row-actions"><button type="button" class="btn primary" onclick="goFamilyBooking()">Agendar como familiar</button>
+      <button type="button" class="btn danger-outline" onclick="revokeFamilyLink('${fb.id}')">Encerrar benefício</button></div>
+    ` : `
+      <p class="muted">Nenhuma empresa vinculada. Se a sua empresa é parceira, o RH cadastra você e envia convite individual por e-mail. Se recebeu um código de familiar, aceite abaixo.</p>
+      <form id="acceptFamilyForm" class="form-grid">
+        <label class="span-2">Código de familiar<input name="code" required maxlength="12" autocomplete="one-time-code" placeholder="Código de 8 caracteres" style="text-transform:uppercase"></label>
+        <p class="error small span-2" id="acceptFamilyError" role="alert"></p>
+        <div class="form-actions span-2"><button type="submit" class="btn">Aceitar benefício de familiar</button></div>
+      </form>
+    `}
+  </section>`;
+  document.getElementById('addFamilyForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const errorEl = document.getElementById('addFamilyError');
+    try {
+      const out = await api('/api/client/company/family', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form).entries())) });
+      const overlay = companyModal(`<div class="action-modal-head"><p class="eyebrow">Familiar vinculado</p><h2>Código gerado</h2>
+        <p class="muted">${esc(out.message)}</p></div>
+        <p class="company-code-big" aria-label="Código do familiar">${esc(out.familyCode)}</p>
+        <p class="muted small">Compartilhe somente com o familiar. Ele entra na própria conta, abre Minha conta e aceita o código. O código aparece uma única vez.</p>
+        <div class="modal-actions"><button type="button" class="btn" data-copy-value="${esc(out.familyCode)}">Copiar código</button>
+        <button type="button" class="btn primary" onclick="closeCompanyModal()">Entendi</button></div>`);
+      overlay.querySelector('[data-copy-value]')?.addEventListener('click', () => window.copyTextValue(out.familyCode));
+      await loadClientCompanyProfile();
+    } catch (err) { errorEl.textContent = err.message; }
+  });
+  document.getElementById('acceptFamilyForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('acceptFamilyError');
+    try {
+      const out = await api('/api/client/company/family/accept', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target).entries())) });
+      toast(out.message); await loadClientCompanyProfile();
+    } catch (err) { errorEl.textContent = err.message; }
+  });
+}
+window.goCorporateBooking = () => { bookingEntryMode = 'corporate'; bookingEntryRequested = true; navigateToView('clientArea'); };
+window.goFamilyBooking = () => { bookingEntryMode = 'family'; bookingEntryRequested = true; navigateToView('clientArea'); };
+window.unlinkCompany = async () => {
+  if (!await confirmModal('Desvincular da empresa? Novos agendamentos pelo convênio e o benefício dos familiares ficam inativos. Consultas já confirmadas continuam valendo.', { danger: true, confirmLabel: 'Desvincular' })) return;
+  try { const out = await api('/api/client/company/unlink', { method: 'POST', body: JSON.stringify({}) }); toast(out.message); await loadClientCompanyProfile(); }
+  catch (e) { toast(e.message); }
+};
+window.revokeFamilyLink = async (id) => {
+  if (!await confirmModal('Encerrar este vínculo de familiar? Novos agendamentos pelo benefício ficam inativos; consultas confirmadas continuam valendo.', { danger: true, confirmLabel: 'Encerrar' })) return;
+  try { const out = await api(`/api/client/company/family/${id}/revoke`, { method: 'POST', body: JSON.stringify({}) }); toast(out.message); await loadClientCompanyProfile(); }
+  catch (e) { toast(e.message); }
+};
+
+async function adminCompanies() {
+  let data;
+  try { data = await api('/api/admin/companies'); }
+  catch (e) { return emptyState('Não foi possível carregar empresas', e.message); }
+  const canManage = data.canManage;
+  return `
+  <section class="ux-section" aria-label="Empresas parceiras">
+    <div class="grid ux-quick-grid company-kpis">
+      <article class="card"><span class="muted small">Empresas ativas</span><strong class="stat">${data.companies.filter(c => c.status === 'active').length}</strong></article>
+      <article class="card"><span class="muted small">Funcionários ativos</span><strong class="stat">${data.companies.reduce((s,c)=>s+(c.activeEmployees||0),0)}</strong></article>
+      <article class="card"><span class="muted small">Subsídio do mês</span><strong class="stat">${money(data.companies.reduce((s,c)=>s+(c.monthSubsidy||0),0))}</strong></article>
+      <article class="card"><span class="muted small">Faturas pendentes</span><strong class="stat">${data.companies.reduce((s,c)=>s+(c.pendingInvoices||0),0)}</strong><small class="muted">${money(data.companies.reduce((s,c)=>s+(c.pendingInvoiceAmount||0),0))}</small></article>
+    </div>
+    <section class="card ux-list-card">
+      <div class="section-head"><h2>Empresas conveniadas</h2>
+      <div class="row-actions">${canManage ? '<button type="button" class="btn primary" onclick="openCompanyForm()">+ Nova empresa</button>' : ''}
+      <button type="button" class="btn" onclick="adminRunCompanyJobs()">Processar relatórios/faturas</button></div></div>
+      <p class="muted small">Empresa tem login próprio e cadastra funcionários. Relatório semanal e fatura quinzenal são automáticos. Conteúdo clínico nunca é compartilhado.</p>
+      <label class="company-search">Buscar empresa<input id="adminCompanySearch" type="search" placeholder="Nome, CNPJ ou RH" autocomplete="off" oninput="filterAdminCompanies(this.value)"></label>
+      <div class="list-rows" id="adminCompanyRows">
+      ${data.companies.length ? data.companies.map(c => `
+        <div class="list-row company-admin-row" data-company-search="${esc(`${c.name} ${c.cnpj} ${c.hrName} ${c.hrEmail}`.toLowerCase())}">
+          <div><strong>${esc(c.name)}</strong> ${badge(statusLabel(c.status), c.status)}
+          <span class="muted small">${esc(c.cnpj || 'CNPJ não informado')} · RH: ${esc(c.hrName || '—')} · ${esc(c.hrEmail)}</span>
+          <span class="muted small">${esc(c.modelLabel)} · ${c.activeEmployees} funcionário(s) ativo(s) · subsídio do mês ${money(c.monthSubsidy || 0)}${c.monthlyCap !== null && c.monthlyCap !== undefined ? ` / teto ${money(c.monthlyCap)}` : ''} · ${c.pendingInvoices} fatura(s) pendente(s)</span></div>
+          <div class="row-actions"><button type="button" class="btn" onclick="openCompanyDetail('${c.id}')">Detalhes</button></div>
+        </div>`).join('') : '<div class="empty-state"><strong>Nenhuma empresa ainda</strong><p class="muted">Cadastre a primeira empresa parceira para criar o login e definir o modelo de subsídio.</p></div>'}
+      </div>
+    </section>
+  </section>`;
+}
+window.filterAdminCompanies = (q) => {
+  const term = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('[data-company-search]').forEach(row => {
+    row.hidden = Boolean(term) && !row.dataset.companySearch.includes(term);
+  });
+};
+window.adminRunCompanyJobs = async () => {
+  if (!await confirmModal('Processar agora relatórios semanais e faturas quinzenais vencidas? O processo é idempotente e não duplica envios do mesmo período.')) return;
+  try { const out = await api('/api/admin/companies/run-jobs', { method: 'POST', body: JSON.stringify({}) }); toast(out.message); adminDashboard('companies'); }
+  catch (e) { toast(e.message); }
+};
+function companyFormHtml(company = null) {
+  const c = company || {};
+  return `<div class="action-modal-head"><p class="eyebrow">Empresas parceiras</p>
+    <h2>${company ? 'Editar empresa' : 'Nova empresa'}</h2>
+    <p class="muted small">Sessão do convênio: ${money(60)}. A empresa recebe login próprio para cadastrar funcionários e acompanhar nome, quantidade e valor. Sem conteúdo clínico.</p></div>
+  <form id="companyForm" class="form-grid">
+    <label class="span-2">Nome da empresa<input name="name" required maxlength="160" value="${esc(c.name || '')}" placeholder="Razão social ou nome fantasia"></label>
+    <label>CNPJ<input name="cnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="00.000.000/0001-00"></label>
+    <label>Nome do RH<input name="hrName" maxlength="120" value="${esc(c.hrName || '')}" placeholder="Responsável no RH"></label>
+    <label>E-mail do RH (relatórios/faturas)<input name="hrEmail" type="email" required maxlength="160" value="${esc(c.hrEmail || '')}" placeholder="rh@empresa.com.br"></label>
+    <label>Telefone do RH<input name="hrPhone" inputmode="tel" maxlength="20" value="${esc(c.hrPhone || '')}" placeholder="(31) 99999-9999"></label>
+    <label class="span-2">Modelo de subsídio<select name="model">${COMPANY_MODEL_OPTIONS.map(([v,l]) => `<option value="${v}" ${c.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label>Teto mensal de subsídio (R$)<input name="monthlyCap" type="number" min="0" step="0.01" value="${c.monthlyCap ?? ''}" placeholder="Vazio = sem teto"></label>
+    ${company ? `<p class="muted small">Login da empresa: <strong>${esc(c.loginEmail || '—')}</strong>. Para trocar a senha, use “Redefinir senha” nos detalhes.</p>`
+      : `<label>E-mail de login da empresa<input name="loginEmail" type="email" required maxlength="160" placeholder="rh@empresa.com.br"></label>
+         <label class="span-2">Senha temporária da empresa<input name="temporaryPassword" type="password" required minlength="10" autocomplete="new-password" placeholder="Mínimo 10 caracteres, com letra e número"></label>
+         <p class="muted small span-2">Informe a senha temporária ao RH por canal seguro. No primeiro acesso, o sistema exige a troca.</p>`}
+    <label class="check span-2"><input type="checkbox" name="codeEnabled" ${c.codeEnabled ? 'checked' : ''}><span>Permitir código genérico de vínculo (opcional, desligado por padrão). O fluxo principal é cadastro pelo RH com convite individual.</span></label>
+    <p class="error small span-2" id="companyFormError" role="alert"></p>
+    <div class="modal-actions span-2"><button type="button" class="btn" onclick="closeCompanyModal()">Cancelar</button>
+    <button type="submit" class="btn primary">${company ? 'Salvar alterações' : 'Cadastrar empresa'}</button></div>
+  </form>`;
+}
+window.openCompanyForm = (company = null) => {
+  const overlay = companyModal(companyFormHtml(company));
+  const form = overlay.querySelector('#companyForm');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const payload = Object.fromEntries(fd.entries());
+    payload.codeEnabled = fd.has('codeEnabled');
+    if (payload.monthlyCap === '') payload.monthlyCap = null;
+    const btn = form.querySelector('[type="submit"]');
+    const errorEl = form.querySelector('#companyFormError');
+    btn.disabled = true; errorEl.textContent = '';
+    try {
+      const out = company
+        ? await api(`/api/admin/companies/${company.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+        : await api('/api/admin/companies', { method: 'POST', body: JSON.stringify(payload) });
+      closeCompanyModal(); toast(out.message);
+      if (!company && out.companyCode) {
+        companyModal(`<div class="action-modal-head"><p class="eyebrow">Empresa cadastrada</p><h2>Código genérico ativado</h2>
+          <p class="muted">Entregue somente ao RH. O código aparece uma única vez.</p></div>
+          <p class="company-code-big">${esc(out.companyCode)}</p>
+          <div class="modal-actions"><button type="button" class="btn primary" onclick="closeCompanyModal()">Entendi</button></div>`);
+      }
+      adminDashboard('companies');
+    } catch (err) { errorEl.textContent = err.message; btn.disabled = false; }
+  });
+};
+window.openCompanyDetail = async (id) => {
+  const overlay = companyModal('<div class="action-modal-head"><h2>Empresa</h2><p class="muted">Carregando…</p></div>');
+  let data;
+  try { data = await api(`/api/admin/companies/${id}`); }
+  catch (e) { overlay.querySelector('.company-modal-card').innerHTML = `<h2>Empresa</h2><p class="error" role="alert">${esc(e.message)}</p><div class="modal-actions"><button type="button" class="btn" onclick="closeCompanyModal()">Fechar</button></div>`; return; }
+  const c = data.company;
+  const canManage = hasRoleUi('administrador_geral');
+  overlay.querySelector('.company-modal-card').innerHTML = `
+    <div class="action-modal-head"><p class="eyebrow">Empresa parceira</p><h2>${esc(c.name)}</h2>
+    <p class="muted small">${esc(c.cnpj || 'CNPJ não informado')} · RH ${esc(c.hrName || '—')} · ${esc(c.hrEmail)}${c.hrPhone ? ` · ${esc(fmtPhone(c.hrPhone))}` : ''}</p>
+    <p class="muted small">${esc(c.modelLabel)} · funcionário paga ${money(c.employeeAmount)} · subsídio ${money(c.companyAmount)} · login ${esc(c.loginEmail || '—')} · código genérico ${c.codeEnabled ? `ativado (${esc(c.codeHint)})` : 'desligado'}</p></div>
+    <div class="row-actions company-detail-actions">
+      ${canManage ? `<button type="button" class="btn" id="companyEditBtn">Editar</button>
+      <button type="button" class="btn" id="companyResetPasswordBtn">Redefinir senha</button>
+      ${c.codeEnabled ? '<button type="button" class="btn" id="companyRotateCodeBtn">Rotacionar código</button>' : ''}
+      <button type="button" class="btn ${c.status === 'active' ? 'danger-outline' : ''}" id="companyStatusBtn">${c.status === 'active' ? 'Desativar empresa' : 'Reativar empresa'}</button>` : ''}
+      <button type="button" class="btn" id="companyReportBtn">Enviar relatório semanal</button>
+      <button type="button" class="btn" id="companyInvoiceBtn">Gerar fatura do período</button>
+    </div>
+    <h3>Funcionários (${data.members.length})</h3>
+    ${data.members.length ? `<div class="list-rows company-detail-list">${data.members.map(m => `
+      <div class="list-row"><div><strong>${esc(m.name)}</strong> ${badge(statusLabel(m.status), m.status)}
+      <span class="muted small">${esc(m.email)} · uso ${m.usageWeek}/1 semana · ${m.usageMonth}/4 mês</span></div>
+      ${canManage && m.status === 'active' ? `<button type="button" class="btn danger-outline" data-member-status="${m.id}" data-next-status="inactive">Desativar</button>` : ''}
+      ${canManage && m.status === 'inactive' ? `<button type="button" class="btn" data-member-status="${m.id}" data-next-status="active">Reativar</button>` : ''}
+      </div>`).join('')}</div>` : '<p class="muted small">Nenhum funcionário cadastrado ainda. A empresa cadastra pelo painel dela.</p>'}
+    <h3>Faturas</h3>
+    ${data.invoices.length ? `<div class="list-rows company-detail-list">${data.invoices.map(i => `<div class="list-row"><div><strong>${money(i.amount)}</strong><span class="muted small">${fmtDateOnly(i.periodStart)} a ${fmtDateOnly(i.periodEnd)} · vencimento ${fmtDateOnly(i.dueDate)}</span></div>${badge(i.status === 'paid' ? 'Paga' : i.status === 'cancelled' ? 'Cancelada' : 'Pendente', i.status)}</div>`).join('')}</div>` : '<p class="muted small">Nenhuma fatura emitida.</p>'}
+    <h3>Relatórios</h3>
+    ${data.reports.length ? `<div class="list-rows company-detail-list">${data.reports.map(r => `<div class="list-row"><div><strong>${fmtDateOnly(r.periodStart)} a ${fmtDateOnly(r.periodEnd)}</strong><span class="muted small">${r.totalSessions} sessão(ões) · ${money(r.totalSubsidy)} · ${esc(r.sentTo)}</span></div>${badge(statusLabel(r.status), r.status)}</div>`).join('')}</div>` : '<p class="muted small">Nenhum relatório enviado.</p>'}
+    <p class="error small" id="companyDetailError" role="alert"></p>
+    <div class="modal-actions"><button type="button" class="btn primary" onclick="closeCompanyModal()">Fechar</button></div>`;
+  const errorEl = overlay.querySelector('#companyDetailError');
+  const run = async (fn) => { try { await fn(); } catch (e) { errorEl.textContent = e.message; } };
+  overlay.querySelector('#companyEditBtn')?.addEventListener('click', () => window.openCompanyForm(c));
+  overlay.querySelector('#companyStatusBtn')?.addEventListener('click', () => run(async () => {
+    const next = c.status === 'active' ? 'inactive' : 'active';
+    if (!await confirmModal(next === 'inactive' ? 'Desativar esta empresa? Login, novos agendamentos pelo convênio e benefício de familiares ficam inativos. Consultas confirmadas continuam valendo.' : 'Reativar esta empresa?', { danger: next === 'inactive' })) return;
+    const out = await api(`/api/admin/companies/${c.id}/status`, { method: 'POST', body: JSON.stringify({ status: next }) });
+    toast(out.message); closeCompanyModal(); adminDashboard('companies');
+  }));
+  overlay.querySelector('#companyRotateCodeBtn')?.addEventListener('click', () => run(async () => {
+    if (!await confirmModal('Rotacionar o código genérico? O código antigo deixa de valer; vínculos existentes continuam.')) return;
+    const out = await api(`/api/admin/companies/${c.id}/rotate-code`, { method: 'POST', body: JSON.stringify({}) });
+    companyModal(`<div class="action-modal-head"><p class="eyebrow">Código rotacionado</p><h2>Novo código</h2><p class="muted">${esc(out.message)}</p></div>
+      <p class="company-code-big">${esc(out.companyCode)}</p>
+      <div class="modal-actions"><button type="button" class="btn primary" onclick="closeCompanyModal()">Entendi</button></div>`);
+  }));
+  overlay.querySelector('#companyResetPasswordBtn')?.addEventListener('click', () => run(async () => {
+    const password = await promptModal({ title: 'Redefinir senha da empresa', label: 'Nova senha temporária (mínimo 10 caracteres, com letra e número). Informe ao RH por canal seguro.', inputType: 'password', required: true, confirmLabel: 'Redefinir' });
+    if (!password) return;
+    const out = await api(`/api/admin/companies/${c.id}/reset-login-password`, { method: 'POST', body: JSON.stringify({ temporaryPassword: password }) });
+    toast(out.message);
+  }));
+  overlay.querySelector('#companyReportBtn')?.addEventListener('click', () => run(async () => {
+    const out = await api(`/api/admin/companies/${c.id}/report`, { method: 'POST', body: JSON.stringify({ force: true }) });
+    toast(out.message); window.openCompanyDetail(c.id);
+  }));
+  overlay.querySelector('#companyInvoiceBtn')?.addEventListener('click', () => run(async () => {
+    const out = await api(`/api/admin/companies/${c.id}/invoice`, { method: 'POST', body: JSON.stringify({}) });
+    toast(out.message); window.openCompanyDetail(c.id);
+  }));
+  overlay.querySelectorAll('[data-member-status]').forEach(btn => btn.addEventListener('click', () => run(async () => {
+    const next = btn.dataset.nextStatus;
+    if (!await confirmModal(next === 'inactive' ? 'Desativar este funcionário no convênio?' : 'Reativar este funcionário no convênio?', { danger: next === 'inactive' })) return;
+    const out = await api(`/api/admin/companies/${c.id}/members/${btn.dataset.memberStatus}/status`, { method: 'POST', body: JSON.stringify({ status: next }) });
+    toast(out.message); window.openCompanyDetail(c.id);
+  })));
+};
+
+
 (async () => {
   try {
     pub = await api('/api/public');
@@ -6593,15 +7130,17 @@ window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing'
     }
   }
   const activationToken = new URLSearchParams(location.search).get('ativar');
-  if (activationToken) history.replaceState(null, '', location.pathname + location.hash); // token fora da URL/histórico
+  const companyInviteToken = new URLSearchParams(location.search).get('empresaConvite');
+  if (activationToken || companyInviteToken) history.replaceState(null, '', location.pathname + location.hash); // token fora da URL/histórico
   const initialView = viewFromHash();
   const panel = panelRouteFromHash();
-  if (activationToken) activateForm(activationToken);
+  if (companyInviteToken) companyInviteForm(companyInviteToken);
+  else if (activationToken) activateForm(activationToken);
   else if (panel && !me) { setPanelMode(true); currentView = 'login'; setViewTitle('login'); views.login(); }
   else if (panel && !isStaff()) navigateToView(isClientUi() ? 'clientArea' : 'dashboard');
   else if (panel && me.mustChangePassword) navigateToView('profile', { updateHash: false });
   else if (panel) navigateToView(panel.view, { updateHash: false, panelTab: panel.tab });
   else if (me && me.mustChangePassword) navigateToView('profile');
-  else if (me && initialView && ['login', 'register', 'forgot'].includes(initialView)) navigateToView(isStaff() ? 'dashboard' : 'clientArea');
+  else if (me && initialView && ['login', 'register', 'forgot'].includes(initialView)) navigateToView(isCompanyUi() ? 'companyArea' : isStaff() ? 'dashboard' : 'clientArea');
   else navigateToView(initialView || 'home', { updateHash: false });
 })();
