@@ -150,17 +150,17 @@ const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de
 const TEST_PRODUCT_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.env.TEST_PRODUCT_ENABLED ?? 'false').trim().toLowerCase());
 // Ferramenta temporária de validação do boleto direto: desligada por padrão.
 // Só o administrador geral aciona, com BOLETO_TEST_ENABLED=true na hospedagem,
-// valor fixo de R$ 1 e confirmação digitada. Dados do pagador são usados só
+// valor fixo de R$ 5 e confirmação digitada. Dados do pagador são usados só
 // na chamada ao Mercado Pago e nunca gravados em banco, auditoria ou logs.
 const BOLETO_TEST_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.env.BOLETO_TEST_ENABLED ?? 'false').trim().toLowerCase());
-const BOLETO_TEST_AMOUNT = 1;
+const BOLETO_TEST_AMOUNT = 5;
 const BOLETO_TEST_CONFIRMATION = 'GERAR BOLETO TESTE';
-// Alternativa sem navegador (v92): somente o SHA-256 do token temporário
+// Alternativa sem navegador (v93): somente o SHA-256 do token temporário
 // fica no código; o token puro fica fora do Git. Expira em 31/12/2026 e
 // o marcador persistente abaixo impede segunda emissão bem-sucedida.
 const BOLETO_TEST_ONCE_TOKEN_SHA256 = 'c53de40f5b45662b32990a79231009db774edc9f9e2a2743b128bd0f491e047b';
 const BOLETO_TEST_ONCE_EXPIRES_AT = Date.parse('2027-01-01T02:59:59.000Z');
-const BOLETO_TEST_ONCE_MARKER_ID = 'boleto-test-once-v92';
+const BOLETO_TEST_ONCE_MARKER_ID = 'boleto-test-once-v93';
 const isTestPayment = (payment) => Boolean(payment && payment.type === TEST_PRODUCT.type);
 const publicTestPayment = (payment) => payment ? { id: payment.id, type: TEST_PRODUCT.type, amount: 1, status: payment.status, createdAt: payment.createdAt, paidAt: payment.paidAt || null, source: payment.source || null } : null;
 const PLANS = [
@@ -3896,7 +3896,7 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
   }
   if (!body.external_reference) return false;
   if (String(body.external_reference).startsWith('boleto_test:')) {
-    // Boleto de teste R$ 1: sem consulta/plano/financeiro para baixar.
+    // Boleto de teste R$ 5: sem consulta/plano/financeiro para baixar.
     await audit(null, 'boleto_test_mp_status', `${body.id}:${body.status || ''}:amount=${roundMoney(body.transaction_amount)}`);
     return true;
   }
@@ -8099,7 +8099,7 @@ app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(asy
   });
 }));
 
-/* Boleto real de teste (R$ 1, vencimento em 7 dias): ferramenta temporária
+/* Boleto real de teste (R$ 5, vencimento em 7 dias): ferramenta temporária
    do administrador geral, desligada por padrão (BOLETO_TEST_ENABLED).
    Nome/CPF/endereço do pagador e e-mail de destino existem só nesta
    requisição e na chamada ao Mercado Pago; não são salvos em banco,
@@ -8182,7 +8182,7 @@ async function issueBoletoTest(body, actor, externalReference) {
     } };
   }
   const email = await sendTemplateEmail(recipientEmail,
-    '[TESTE] Boleto Mercado Pago de R$ 1,00 — PSI Social',
+    `[TESTE] Boleto Mercado Pago de ${fmtBRL(BOLETO_TEST_AMOUNT)} — PSI Social`,
     'Boleto de teste da PSI Social', [
       'Este é o boleto real de teste solicitado, emitido pelo Mercado Pago.',
       `Valor: ${fmtBRL(BOLETO_TEST_AMOUNT)}. Vencimento: ${fmtDayKeyBr(dueDate)} (7 dias).`,
@@ -8219,7 +8219,7 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
     return res.status(400).json({ error: 'Identificador da tentativa inválido. Recarregue a página e tente novamente.' });
   }
   const result = await issueBoletoTest(body, req.user,
-    `boleto_test:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`);
+    `boleto_test:v93-amount-${BOLETO_TEST_AMOUNT}:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`);
   return res.status(result.status).json(result.payload);
 }));
 
@@ -8259,7 +8259,7 @@ app.post('/api/internal/boleto-test-once',
     if (marker) await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, claim);
     else await store.insert('settings', { id: BOLETO_TEST_ONCE_MARKER_ID, ...claim, createdAt: nowIso() });
     const result = await issueBoletoTest(req.body || {}, null,
-      `boleto_test:${BOLETO_TEST_ONCE_TOKEN_SHA256.slice(0, 32)}`);
+      `boleto_test:v93-amount-${BOLETO_TEST_AMOUNT}:${BOLETO_TEST_ONCE_TOKEN_SHA256.slice(0, 32)}`);
     await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, {
       status: result.status < 300 ? 'done' : 'failed',
       mpPaymentId: result.payload.mpPaymentId || null,
