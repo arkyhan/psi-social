@@ -41,7 +41,7 @@ footer{max-width:1120px;margin:2rem auto;padding:1.2rem;color:var(--muted);borde
 .slot-grid button.selected{background:var(--teal);color:#fff;border-color:var(--teal)}
 :focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
 @media(max-width:760px){.hero{grid-template-columns:1fr;padding:1.2rem 0}.topbar{align-items:flex-start;flex-direction:column}nav{justify-content:flex-start}main{padding:1rem}th,td{padding:.55rem}}
-@media(prefers-color-scheme:dark){:root{--ink:#e8f0f7;--muted:#a9bccd;--bg:#0e1b29;--card:#152a3e;--line:#29465f}.topbar{background:rgba(14,27,41,.96)}nav button,.btn,.tabs button,.slot-grid button,input,select,textarea,table{background:#152a3e;color:var(--ink)}}
+
 
 /* Painel administrativo repaginado */
 main{max-width:1240px}
@@ -100,12 +100,7 @@ legend{font-weight:750;padding:0 .35rem}
   .table-wrap{border:0;overflow:visible;background:transparent}
 }
 @media(max-width:430px){.kpi-grid{grid-template-columns:1fr}.responsive-table td{grid-template-columns:104px 1fr}nav button,.btn{padding:.5rem .75rem}}
-@media(prefers-color-scheme:dark){
-  .admin-tabs{background:rgba(14,27,41,.94)}
-  .empty-state{background:rgba(21,42,62,.65)}
-  .invite-result{background:#12352f}
-  .badge{background:#213d55;color:var(--ink)}
-}
+
 
 /* Cadastro manual de equipe + exclusão definitiva */
 .access-box{background:rgba(230,244,241,.45)}
@@ -115,7 +110,7 @@ legend{font-weight:750;padding:0 .35rem}
 .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .danger-box{border:2px solid var(--danger);background:#fff5f4}
 @media(max-width:760px){.password-row{flex-direction:column}.password-row .btn{width:100%}}
-@media(prefers-color-scheme:dark){.access-box{background:rgba(21,42,62,.65)}.danger-box{background:#3a1d1d}}
+
 
 /* ============================================================
    PSI Social — sistema visual profissional (site + admin)
@@ -422,41 +417,7 @@ tbody tr:last-child td{border-bottom:0}
 }
 
 /* Modo escuro */
-@media(prefers-color-scheme:dark){
-  :root{
-    --ink:#e9f2f8; --ink-2:#c8d9e6; --muted:#a7bdcd; --faint:#7f98aa;
-    --bg:#0b1826; --surface:#13283d; --surface-2:#102338; --card:#13283d;
-    --line:#29465f; --line-strong:#385a75; --danger-bg:#351d22; --ok-bg:#12352c; --warn-bg:#3a2f14; --info-bg:#24264a;
-    --shadow:0 1px 2px rgba(0,0,0,.24),0 12px 32px rgba(0,0,0,.24);
-    --shadow-lg:0 2px 4px rgba(0,0,0,.28),0 26px 58px rgba(0,0,0,.36);
-  }
-  body{background:radial-gradient(900px 420px at 8% -8%,rgba(13,122,111,.20),transparent 60%),radial-gradient(820px 420px at 96% -10%,rgba(122,104,184,.22),transparent 60%),var(--bg)}
-  .topbar{background:rgba(11,24,38,.92);border-bottom-color:rgba(56,90,117,.9)}
-  nav button{color:var(--ink-2)} nav button:hover{background:#17344d;color:#fff;border-color:#2d526e}
-  .btn{background:#17344d;color:var(--ink);border-color:var(--line-strong)}
-  .btn.danger-outline{background:#2a1d24}
-  .hero{background:linear-gradient(135deg,rgba(19,40,61,.97),rgba(16,55,58,.94) 55%,rgba(36,38,74,.96))}
-  input,select,textarea{background:#0f2438;color:var(--ink)}
-  fieldset,.toolbar{background:var(--surface-2)}
-  .admin-tabs{background:rgba(15,36,56,.94)}
-  .tabs button{color:var(--ink-2)} .tabs button:hover{background:#17344d;color:#fff}
-  th{background:#0f2438;color:var(--ink-2)}
-  tbody tr:hover{background:#17344d}
-  .badge{background:#213d55;border-color:#31536e;color:var(--ink)}
-  .badge.active,.badge.confirmed,.badge.paid,.badge.completed,.badge.sent,.badge.sent_test{background:#123f31;color:#8ce8bd;border-color:#1f6650}
-  .badge.pending,.badge.held{background:#443711;color:#ffd97a;border-color:#75601e}
-  .badge.inactive,.badge.cancelled,.badge.no_show,.badge.expired,.badge.error{background:#472128;color:#ffb4ab;border-color:#7a3540}
-  .empty-state{background:rgba(19,40,61,.72)}
-  .access-box{background:linear-gradient(180deg,#102b35,#102338);border-color:#24584f}
-  .access-option{background:#13283d}
-  .access-option:has(input:checked){background:#123f38}
-  .access-summary,.activation-person{background:linear-gradient(135deg,#123f38,#24264a);border-color:#24584f;color:var(--ink-2)}
-  .invite-result{background:linear-gradient(135deg,#12352f,#24264a);border-color:#2b7a6a}
-  .alert-card.warning{background:linear-gradient(180deg,#2d2817,#13283d)}
-  .alert-card.danger{background:linear-gradient(180deg,#351d22,#13283d)}
-  .alert-card.info{background:linear-gradient(180deg,#24264a,#13283d)}
-  .slot-grid button{background:#17344d;color:var(--ink)}
-}
+
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
@@ -666,20 +627,7 @@ th,td{padding:.9rem 1rem}
 }
 
 /* Escuro */
-@media(prefers-color-scheme:dark){
-  :root{--bg:#0b1826;--line:#29465f;--line-strong:#385a75}
-  body{background:var(--bg)}
-  .topbar{background:rgba(11,24,38,.96);box-shadow:none}
-  .hero-clean{background:linear-gradient(135deg,#13283d,#10302f 62%,#22244a)}
-  .hero-next{background:rgba(19,40,61,.85)}
-  .hero-next .next-slot strong{background:#123f38;color:#8ce8bd}
-  .who-band{background:linear-gradient(135deg,#12302e,#22244a);border-color:#24584f}
-  .booking-cta{background:linear-gradient(135deg,#13283d,#10302f);border-color:#24584f}
-  .pending-band{background:#2d2817;border-color:#75601e}
-  .chip,.date-chip,.time-chip{background:#17344d;color:var(--ink)}
-  .date-chip.selected{background:#123f38}
-  .faq details,.faq-item,.fold{background:var(--surface)}
-}
+
 
 /* Modal próprio de confirmação (cancelar consulta/reserva) */
 body.modal-open{overflow:hidden}
@@ -697,7 +645,7 @@ body.modal-open{overflow:hidden}
 .modal-details p{margin:0;text-transform:none}
 .modal-actions{display:flex;gap:.6rem;justify-content:flex-end;flex-wrap:wrap;margin-top:.4rem}
 @media(max-width:520px){.modal-actions,.modal-actions .btn{width:100%}}
-@media(prefers-color-scheme:dark){.modal-card{background:#152a3e}}
+
 
 /* ============================================================
    v7 — responsivo mobile sem corte lateral (2026-12-21)
@@ -882,11 +830,7 @@ footer{padding-bottom:calc(1.2rem + env(safe-area-inset-bottom))}
   .calendar-day{border-radius:10px;font-size:.98rem}
   .schedule-calendar{max-width:100%}
 }
-@media(prefers-color-scheme:dark){
-  .calendar-day{background:#17344d;color:var(--ink)}
-  .calendar-day.selected{background:linear-gradient(135deg,var(--teal),var(--petrol));color:#fff}
-  .calendar-controls select{background:#17344d;color:var(--ink)}
-}
+
 
 /* ===== v12: remarcação (modal calendário|horários) + ferramentas admin ===== */
 .reschedule-overlay{align-items:start;overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -945,10 +889,7 @@ footer{padding-bottom:calc(1.2rem + env(safe-area-inset-bottom))}
   .backup-actions,.backup-actions .btn,.admin-tool-card .form-actions .btn{width:100%}
   .tool-counts{grid-template-columns:minmax(0,1fr)}
 }
-@media(prefers-color-scheme:dark){
-  .tool-result{background:rgba(13,122,111,.14)}
-  .tool-counts li{background:#17344d}
-}
+
 
 /* ===== v13: pacientes manuais (admin + psicóloga) ===== */
 .manual-patients{min-width:0;max-width:100%}
@@ -997,10 +938,7 @@ footer{padding-bottom:calc(1.2rem + env(safe-area-inset-bottom))}
   .manual-appt-side .badge{justify-self:start}
   .manual-patients .section-head .btn{width:100%}
 }
-@media(prefers-color-scheme:dark){
-  .badge.courtesy{background:#252a52;border-color:#3d4480;color:#c7d2fe}
-  .manual-appt,.manual-link-box{border-color:#29465f}
-}
+
 .manual-card-badges{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}
 
 /* ============================================================
@@ -1208,22 +1146,7 @@ button.ux-quick:hover{transform:translateY(-1px);border-color:#9fc6d8}
   .psych-row-time strong{font-size:1rem}
   .ux-nav-item{min-width:62px;padding:.45rem .4rem}
 }
-@media(prefers-color-scheme:dark){
-  .ux-side{background:rgba(21,42,62,.97)}
-  .ux-nav-item{color:var(--ink)}
-  .ux-nav-item:hover{background:#1d3a52}
-  .ux-next{background:linear-gradient(135deg,#14332f,#17344d);border-color:#24544d}
-  .psych-row{background:#17344d}
-  .psych-row-free{background:transparent}
-  .psych-row-time{background:#12352f;color:#8fe3cf}
-  .psych-row-free .psych-row-time{background:#213d55;color:var(--muted)}
-  .psych-cal-count{background:#12352f;color:#8fe3cf}
-  .qa-result{background:#17344d}
-  .qa-result:hover{background:#1d3a52}
-  .ux-quick-icon{background:#12352f;color:#8fe3cf}
-  .ux-subnav a{background:#152a3e;color:var(--ink)}
-  .ux-page-btn{background:#152a3e;color:var(--ink)}
-}
+
 
 /* ============================================================
    v16 — correção tarja preta acima do menu inferior (celular)
@@ -1258,9 +1181,7 @@ body{min-height:100dvh}
   }
   body:has(.ux-shell) #toast{bottom:calc(var(--ux-bottom-nav-space) + .75rem)}
 }
-@media(max-width:860px) and (prefers-color-scheme:dark){
-  .ux-side{background:#13283d;border-top-color:#29465f;box-shadow:0 -6px 18px rgba(0,0,0,.22)}
-}
+
 
 /* ============================================================
    v17 — Identidade profissional de clínica + Financeiro
@@ -1535,54 +1456,8 @@ tbody tr:hover{background:#faf7ef}
 }
 
 /* Modo escuro coerente */
-@media(prefers-color-scheme:dark){
-  :root{
-    --ink:#edf2ee;--ink-2:#c8d4cf;--muted:#9fb0aa;--faint:#7f938c;
-    --teal:#5da894;--teal-dark:#8fc9b8;--petrol:#b9d2d8;--lilac:#9fb0aa;
-    --bg:#101b1e;--surface:#182629;--surface-2:#1e3033;--card:#182629;
-    --line:#2d4347;--line-strong:#405a5e;
-    --danger:#e39a8d;--danger-bg:#35211e;--ok:#8fc9a8;--ok-bg:#1d3329;
-    --warn:#e0bd78;--warn-bg:#352c1a;--info-bg:#1e3033;
-    --shadow:0 1px 2px rgba(0,0,0,.25);--shadow-lg:0 14px 36px rgba(0,0,0,.35);
-    --focus:#7fc4d4;
-  }
-  html,body{background:var(--bg);color:var(--ink)}
-  h1,h2{color:#f2eee3} h3{color:var(--ink)}
-  .topbar{background:#142124;border-bottom-color:var(--line-strong)}
-  .brand{color:#f2eee3}.brand-mark{background:#e8e0cf;color:#0d3442}
-  nav button{color:var(--ink-2)} nav button:hover{background:#24383b;color:#fff}
-  .btn,nav button,.tabs button,.ux-subnav a,.ux-page-btn,.qa-result{background:var(--surface);color:var(--ink);border-color:var(--line-strong)}
-  .btn:hover,.tabs button:hover,.ux-subnav a:hover,.ux-page-btn:hover:not(:disabled){background:#24383b}
-  .btn.primary{background:#1d6b5c;border-color:#1d6b5c;color:#fff}
-  .btn.primary:hover{background:#17594c;border-color:#17594c}
-  .hero,.hero-clean{background:#0d2b36;border-color:#0d2b36}
-  .hero-card,.hero-next{background:#fffdf8;color:#16282e}
-  .card,.hero-card,.trust-band,.who-band,.faq details,.faq-item,.fold,.admin-tabs,.finance-tabs{background:var(--surface)}
-  .tag{background:#1d3329;color:#a9d8bf;border-color:#2d5540}
-  .badge{background:#24383b;color:var(--ink-2)}
-  input,select,textarea{background:#121f22;color:var(--ink);border-color:var(--line-strong)}
-  fieldset,.empty-state,.activation-person,.access-summary,.invite-result,.access-box{background:var(--surface-2)}
-  .ux-side{background:#0d2b36;border-color:#0d2b36}
-  .admin-hero{background:#0d2b36}.admin-hero h1{color:#fff}
-  .tabs button.active,.ux-page-btn.active,.calendar-day.selected,.slot-grid button.selected,.time-chip.selected,.chip.selected{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .ux-next{background:var(--surface);border-color:var(--line-strong);border-left-color:var(--teal)}
-  .ux-next-when{background:#0d2b36}
-  .ux-quick-icon,.psych-row-time,.psych-cal-count{background:#1d3329;color:#a9d8bf}
-  .psych-row{background:#1e3033}.psych-row-free{background:transparent}
-  .psych-row-free .psych-row-time{background:#24383b;color:var(--muted)}
-  .table-wrap,table{background:var(--surface)} th{background:#24383b;color:var(--ink-2)}
-  tbody tr:hover{background:#1e3033}
-  .finance-tabs button{color:var(--ink-2)} .finance-tabs button:hover{background:#24383b;color:#fff}
-  .finance-tabs button.active{background:#e8e0cf;color:#0d3442}
-  .finance-health{background:#1d3329;color:#a9d8bf;border-color:#2d5540}
-  .finance-health-track,.finance-category-track{background:#2d4347}
-  .finance-category-track span{background:#b9d2d8}
-  .finance-dl .dre-result{border-top-color:#b9d2d8}.finance-dl .dre-result dd{color:#f2eee3}
-  .finance-alert{color:#e8cf9a}
-}
-@media(max-width:860px) and (prefers-color-scheme:dark){
-  .ux-side{background:#0d2b36;border-top-color:#0d2b36;box-shadow:0 -4px 16px rgba(0,0,0,.3)}
-}
+
+
 
 /* v18: formulários só após botão + pacientes/clientes em lista compacta */
 .form-panel{border-color:var(--accent,#0f766e)}
@@ -1631,212 +1506,8 @@ tbody tr:hover{background:#faf7ef}
    o tema do dispositivo com paleta profissional própria.
    ============================================================ */
 :root{color-scheme:light;--border:var(--line);--accent:var(--teal)}
-@media(prefers-color-scheme:dark){
-  :root{
-    color-scheme:dark;
-    --ink:#f0f3ee;--ink-2:#d3ddd8;--muted:#b3c1ba;--faint:#9db0a6;
-    --teal:#74bda7;--teal-dark:#a3d6c5;--petrol:#c7dde2;--lilac:#b6c4bf;
-    --bg:#0e1719;--surface:#172326;--surface-2:#1d2d30;--card:#172326;
-    --line:#31484c;--line-strong:#4a686e;--border:#31484c;--accent:#74bda7;
-    --danger:#f2a99b;--danger-bg:#3a2320;--ok:#9fd8b4;--ok-bg:#1e3529;
-    --warn:#e8c987;--warn-bg:#38301c;--info-bg:#1d2d30;
-    --shadow:0 1px 2px rgba(0,0,0,.35);--shadow-lg:0 16px 40px rgba(0,0,0,.45);
-    --focus:#8fd0de;
-  }
-  html,body{background:var(--bg);color:var(--ink)}
-  ::selection{background:#2c554b;color:#fff}
-  h1,h2{color:#f4f0e4}h3,h4,strong{color:inherit}
-  a{color:#a8d8c8}a:hover{color:#c9ecdf}
-  footer{color:var(--muted);border-top-color:var(--line-strong)}
-  .muted,.small,footer p{color:var(--muted)}
-  .lead{color:var(--ink-2)}.eyebrow{color:var(--teal)}
-  .link-btn{color:var(--teal-dark)}.link-btn:hover{color:#c9ecdf}
 
-  /* Topo / marca / navegação pública */
-  .topbar{background:#121f22;border-bottom:1px solid var(--line-strong);box-shadow:none}
-  .brand{color:#f4f0e4}.brand small{color:var(--muted)}
-  .brand-mark{background:#e8e0cf;color:#0d3442}
-  nav button{background:transparent;color:var(--ink-2);border-color:transparent}
-  nav button:hover{background:#24383b;color:#fff;border-color:var(--line)}
 
-  /* Botões */
-  .btn{background:var(--surface-2);color:var(--ink);border-color:var(--line-strong);box-shadow:none}
-  .btn:hover{background:#263a3e;border-color:#5d7d83;color:#fff}
-  .btn.primary{background:#176b5b;border-color:#176b5b;color:#fff}
-  .btn.primary:hover{background:#1d7d6a;border-color:#1d7d6a;color:#fff}
-  .btn.danger{background:#a83a2c;border-color:#a83a2c;color:#fff}
-  .btn.danger:hover{background:#bc4636;border-color:#bc4636;color:#fff}
-  .btn.danger-outline{background:transparent;border-color:#8a554c;color:var(--danger)}
-  .btn.danger-outline:hover{background:var(--danger-bg);color:#ffc4b8}
-  .btn:disabled,button:disabled{opacity:.55;cursor:not-allowed}
-  :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-
-  /* Superfícies: home, cliente, psicóloga, admin */
-  .card,.hero-card,.service-card,.plan-card,.step-card,.summary-card,.appt-card,
-  .kpi,.alert-card,.toolbar,.ux-toolbar,.admin-tabs,.finance-tabs,.table-wrap,
-  .trust-band,.who-band,.booking-cta,.booking-panel,.pending-band,.auth-card,
-  .account-card,.admin-tool-card,.manual-card,.manual-form-card,.refund-card,
-  .test-product-card,.ux-list-card,.ux-quick,.patient-row,.psych-row,
-  .modal-card,.reschedule-card,.quick-add-card,.faq details,.faq-item,.fold{
-    background:var(--surface);color:var(--ink);border-color:var(--line);box-shadow:var(--shadow);
-  }
-  .trust-band li{background:var(--surface);border-color:var(--line);color:var(--ink)}
-  .trust-band span,.faq details p,.faq-item p,.fold summary small{color:var(--muted)}
-  .empty-state,.access-box,.access-summary,.activation-person,.invite-result,
-  fieldset,.manual-appt,.manual-link-box,.tool-counts li,.tool-result{
-    background:var(--surface-2);color:var(--ink);border-color:var(--line);
-  }
-  .danger-box{background:var(--danger-bg);color:var(--ink);border-color:#8a554c}
-  .pending-band{background:var(--warn-bg);border-color:#6d5a2e}
-  .access-summary strong,.activation-person strong,.empty-state strong{color:var(--ink)}
-  .access-option{background:var(--surface);color:var(--ink);border-color:var(--line)}
-  .access-option:hover{border-color:var(--line-strong);background:var(--surface-2)}
-  .access-option:has(input:checked){background:#1e3529;border-color:var(--teal);box-shadow:0 0 0 2px rgba(116,189,167,.25)}
-  .access-option small{color:var(--muted)}
-  .alert-card.warning,.alert-card.danger,.alert-card.info{background:var(--surface)}
-  .alert-card span,.kpi small,.ux-quick small{color:var(--muted)}
-  .kpi .muted{color:var(--muted)}
-  .list-row,.note-item{border-bottom-color:var(--line);color:var(--ink)}
-  .price-box span,.price-box small,.who-line,.hero-who{color:var(--muted)}
-  .who-line strong,.hero-who strong{color:var(--ink)}
-
-  /* Hero: cartão interno escuro (antes creme com texto claro) */
-  .hero,.hero-clean{background:#0d2b36;border-color:#1d4450;color:#eef3f0}
-  .hero h1,.hero-clean h1{color:#fffdf8}
-  .hero .lead,.hero-clean .lead,.hero .hero-who,.hero-clean .hero-who{color:#cfded9}
-  .hero .eyebrow,.hero-clean .eyebrow{color:#a9cdbd}
-  .hero-card,.hero-next{background:#172f38;color:var(--ink);border:1px solid #2b4c55}
-  .hero-next .next-slot strong{background:#1e4536;color:#a9e3c3}
-  .hero .btn:not(.primary),.hero-clean .btn:not(.primary){background:transparent;border-color:#7d9aa0;color:#fff}
-  .hero .btn:not(.primary):hover,.hero-clean .btn:not(.primary):hover{background:rgba(255,255,255,.12);color:#fff}
-  .hero .btn.primary,.hero-clean .btn.primary{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .hero .btn.primary:hover,.hero-clean .btn.primary:hover{background:#fffdf8;color:#0d3442}
-  .step-num{background:#176b5b;color:#fff}
-
-  /* Etiquetas e status */
-  .tag{background:#1e3529;color:#a9e3c3;border-color:#2f5a44}
-  .badge{background:#263a3e;border-color:var(--line-strong);color:var(--ink-2)}
-  .badge.active,.badge.confirmed,.badge.paid,.badge.completed,.badge.sent,.badge.sent_test{background:var(--ok-bg);border-color:#2f5a44;color:var(--ok)}
-  .badge.pending,.badge.held{background:var(--warn-bg);border-color:#6d5a2e;color:var(--warn)}
-  .badge.inactive,.badge.cancelled,.badge.no_show,.badge.expired,.badge.error{background:var(--danger-bg);border-color:#7a443b;color:var(--danger)}
-  .badge.courtesy{background:#2a2f52;border-color:#4a5288;color:#ccd4ff}
-  .ok{color:var(--ok)}.error{color:var(--danger)}
-
-  /* Formulários */
-  label,legend,.check{color:var(--ink-2)}
-  input,select,textarea{background:#101c1f;color:var(--ink);border-color:var(--line-strong);color-scheme:dark}
-  input:hover,select:hover,textarea:hover{border-color:#5d7d83}
-  input:focus,select:focus,textarea:focus{border-color:var(--teal);box-shadow:0 0 0 3px rgba(116,189,167,.22)}
-  input::placeholder,textarea::placeholder{color:#93a69d;opacity:1}
-  input:disabled,select:disabled,textarea:disabled{background:#1a2629;color:var(--muted)}
-  .check input,.access-option input{accent-color:#2e9c82}
-  .form-panel{border-color:var(--teal)}
-
-  /* Abas, subnavegação, paginação */
-  .tabs button,.ux-subnav a,.ux-page-btn,.qa-result{background:var(--surface-2);color:var(--ink);border-color:var(--line-strong)}
-  .tabs button:hover,.ux-subnav a:hover,.ux-page-btn:hover:not(:disabled),.qa-result:hover{background:#263a3e;color:#fff;border-color:#5d7d83}
-  .tabs button.active,.ux-page-btn.active{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .ux-page-gap,.ux-page-info{color:var(--muted)}
-
-  /* Menu lateral / inferior das áreas logadas */
-  .ux-side{background:#0d2b36;border-color:#1d4450;color:#eef3f0}
-  .ux-side-user{border-bottom-color:rgba(255,255,255,.18)}
-  .ux-avatar{background:#e8e0cf;color:#0d3442}
-  .ux-side-user-text strong{color:#fff}.ux-side-user-text small{color:#b9c8c5}
-  .ux-nav-group{color:#9db8b1}
-  .ux-nav-item{color:#dce7e3;background:transparent}
-  .ux-nav-item:hover{background:rgba(255,255,255,.10);color:#fff}
-  .ux-nav-item.active{background:#e8e0cf;color:#0d3442}
-  .ux-nav-icon{background:rgba(255,255,255,.12);color:inherit}
-  .ux-nav-item.active .ux-nav-icon{background:rgba(13,52,66,.12)}
-  .ux-nav-badge{background:#e4d2a8;color:#5f430d}
-  .ux-nav-item.active .ux-nav-badge{background:#0d3442;color:#fff}
-  .ux-side-foot{border-top-color:rgba(255,255,255,.18);color:#b9c8c5}
-  .ux-side-foot strong{color:#fff}
-  .admin-hero{background:#0d2b36;color:#eef3f0}
-  .admin-hero h1{color:#fff}.admin-hero .eyebrow{color:#a9cdbd}
-  .admin-hero .btn:not(.primary){background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.45);color:#fff}
-  .admin-hero .btn:not(.primary):hover{background:rgba(255,255,255,.20);color:#fff}
-  .admin-hero .btn.primary{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .ux-next{background:var(--surface);border-color:var(--line-strong);border-left-color:var(--teal)}
-  .ux-next-when{background:#0d2b36;color:#fff}
-  .ux-quick-icon{background:#1e3529;color:#a9e3c3}
-
-  /* Tabelas e listas */
-  table{background:var(--surface);color:var(--ink)}
-  th{background:#22363a;color:var(--ink-2)}
-  td{border-bottom-color:var(--line);color:var(--ink)}
-  tbody tr:hover{background:#1d2d30}
-  .responsive-table tr{background:var(--surface);border-color:var(--line)}
-  .responsive-table td::before{color:var(--muted)}
-  .patient-row-details{border-top-color:var(--line)}
-  .patient-detail-grid dt{color:var(--muted)}
-  .patient-detail-grid dd{color:var(--ink)}
-
-  /* Calendário, horários e agenda da psicóloga */
-  .calendar-controls select{background:#101c1f;color:var(--ink);border-color:var(--line-strong)}
-  .calendar-weekdays span,.schedule-label,.time-label{color:var(--muted)}
-  .calendar-day,.chip,.date-chip,.time-chip,.slot-grid button,.service-chips button{
-    background:var(--surface-2);color:var(--ink);border-color:var(--line-strong);
-  }
-  .calendar-day:hover:not(:disabled),.chip:hover,.date-chip:hover,.time-chip:hover,.slot-grid button:hover{
-    border-color:var(--teal);color:#fff;background:#263a3e;
-  }
-  .date-chip span{color:var(--muted)}
-  .calendar-day.today{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
-  .calendar-day.has-slots::after{background:var(--teal)}
-  .calendar-day.selected,.chip.selected,.time-chip.selected,.slot-grid button.selected{
-    background:#e8e0cf;border-color:#e8e0cf;color:#0d3442;
-  }
-  .calendar-day.selected::after{background:#0d3442}
-  .date-chip.selected{background:#1e3529;border-color:var(--teal);color:var(--ink);box-shadow:0 0 0 3px rgba(116,189,167,.22)}
-  .date-chip.selected span{color:#a9e3c3}
-  .calendar-day:disabled{background:transparent;color:var(--faint);opacity:.6}
-  .psych-cal-head,.psych-group-title{color:var(--ink-2)}
-  .psych-cal-day{background:var(--surface-2);color:var(--ink);border-color:var(--line)}
-  .psych-cal-count{background:#1e3529;color:#a9e3c3}
-  .calendar-day.selected .psych-cal-count{background:rgba(13,52,66,.16);color:#0d3442}
-  .psych-cal-free{color:var(--teal)}
-  .psych-row-time{background:#1e3529;color:#a9e3c3}
-  .psych-row-time small{color:var(--muted)}
-  .psych-row-free{background:transparent;border-color:var(--line-strong)}
-  .psych-row-free .psych-row-time{background:#263a3e;color:var(--muted)}
-  .psych-pause{color:var(--muted)}
-
-  /* Modais e aviso */
-  .modal-overlay,.reschedule-overlay{background:rgba(4,12,14,.72)}
-  .modal-card,.reschedule-card,.quick-add-card{background:var(--surface);color:var(--ink);border:1px solid var(--line-strong)}
-  .modal-card h2,.reschedule-card h2,.quick-add-card h2{color:#f4f0e4}
-  #toast{background:#e8e0cf;color:#0d3442;box-shadow:var(--shadow-lg)}
-  .skip-link{background:#e8e0cf;color:#0d3442}
-
-  /* Financeiro */
-  .finance-tabs{background:var(--surface);border-color:var(--line)}
-  .finance-tabs button{background:transparent;color:var(--ink-2)}
-  .finance-tabs button:hover{background:#263a3e;color:#fff}
-  .finance-tabs button.active{background:#e8e0cf;color:#0d3442}
-  .finance-tab-count{background:#e4d2a8;color:#5f430d}
-  .finance-details summary{color:#a8d8c8}
-  .finance-health{background:#1e3529;color:#a9e3c3;border-color:#2f5a44}
-  .finance-health-track,.finance-category-track{background:#2d4347}
-  .finance-health-track span{background:#4da88d}
-  .finance-category-track span{background:#9fc3cb}
-  .finance-category small,.finance-chart-month small,.finance-legend,.finance-dl dt{color:var(--muted)}
-  .finance-bars{border-bottom-color:var(--line-strong)}
-  .finance-bar.in,.legend-in{background:#4da88d}
-  .finance-bar.out,.legend-out{background:#d0aa6a}
-  .finance-dl>div{border-bottom-color:var(--line)}
-  .finance-dl dd{color:var(--ink)}
-  .finance-dl .dre-result{border-top-color:#9fc3cb}
-  .finance-dl .dre-result dd{color:#f4f0e4}
-  .finance-alert{background:var(--warn-bg);border-color:#6d5a2e;color:#eed9a4}
-  .refund-total strong{color:var(--danger)}
-}
-@media(max-width:860px) and (prefers-color-scheme:dark){
-  .ux-side{background:#0d2b36;border-top:1px solid #1d4450;box-shadow:0 -6px 20px rgba(0,0,0,.4)}
-  .ux-nav-item{color:#dce7e3}
-  .ux-nav-item.active{background:#e8e0cf;color:#0d3442}
-}
 
 /* WhatsApp da clínica (v25): contato público/cliente, sem cobrir menu inferior */
 .whatsapp-btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;background:#128c4a;border-color:#128c4a;color:#fff;text-decoration:none;font-weight:700}
@@ -1856,10 +1527,7 @@ tbody tr:hover{background:#faf7ef}
   body:has(.ux-shell) .whatsapp-float{bottom:calc(var(--ux-bottom-nav-space,6.9rem) + .75rem)}
   .booking-cta-actions .btn{flex:1 1 100%}
 }
-@media(prefers-color-scheme:dark){
-  .whatsapp-btn,.whatsapp-float{background:#1fa855;border-color:#1fa855;color:#fff}
-  .whatsapp-btn:hover,.whatsapp-float:hover{background:#178a46;border-color:#178a46;color:#fff}
-}
+
 
 /* Painel da equipe separado (v26): shell próprio em #painel, sem site público */
 body.panel-mode .topbar,body.panel-mode>footer,body.panel-mode #whatsappFloat{display:none!important}
@@ -1889,16 +1557,12 @@ body.panel-mode main{max-width:1460px;padding-top:1.1rem}
   .panel-btn{padding:.45rem .65rem;font-size:.92rem}
   body.panel-mode main{padding:.9rem .75rem var(--ux-bottom-nav-space,7.5rem)}
 }
-@media(prefers-color-scheme:dark){
-  .panel-bar{background:#0d2b36;border-bottom-color:#1d4450}
-  .nav-panel-link{color:var(--ink-2)}
-  .nav-panel-link:hover{background:#24383b;color:#fff}
-}
+
 
 /* v27: WhatsApp à esquerda; código de troca de senha */
 .password-code-box{border:1px solid var(--line,#d8e2df);border-radius:10px;padding:1rem;margin:1rem 0;background:var(--surface-2,#f7f5ef)}
 .password-code-box input{letter-spacing:.35em;font-size:1.25rem;font-weight:800;text-align:center}
-@media(prefers-color-scheme:dark){.password-code-box{background:#172326;border-color:#2b3f42}}
+
 
 /* ============================================================
    v28 — WhatsApp flutuante compacto + tablet (800–1024px)
@@ -2003,16 +1667,7 @@ body.panel-mode>footer{display:none!important} /* painel não tem botão nem rod
 }
 
 /* Tema escuro: círculo legível sobre fundo escuro e cards escuros */
-@media(prefers-color-scheme:dark){
-  .whatsapp-float{
-    background:#128c4a;color:#fff;border-color:rgba(255,255,255,.45);
-    box-shadow:0 6px 20px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.35);
-  }
-  .whatsapp-float:hover{background:#159a52;color:#fff}
-  .topbar nav button{color:var(--ink-2)}
-  .topbar .nav-panel-link{color:var(--ink-2)}
-  .topbar .nav-panel-link:hover{background:#24383b;color:#fff}
-}
+
 
 
 /* ============================================================
@@ -2121,23 +1776,7 @@ body.panel-mode .psych-row{border-radius:12px;background:#fbfcfb}
   .notification-item .row-actions{width:100%}
   .notification-item .btn{flex:1 1 auto}
 }
-@media(prefers-color-scheme:dark){
-  body.panel-mode{
-    background:
-      radial-gradient(760px 360px at 92% -8%,rgba(122,104,184,.16),transparent 62%),
-      linear-gradient(180deg,#0d1d2b 0,#0b1826 48%,#0b1826 100%);
-  }
-  body.panel-mode .ux-side{background:linear-gradient(180deg,#0a2a36,#0d3442 58%,#08222d)}
-  body.panel-mode .ux-page-head{background:rgba(19,40,61,.92);border-color:#29465f}
-  body.panel-mode .card{background:rgba(19,40,61,.96);border-color:#29465f}
-  body.panel-mode .table-wrap,body.panel-mode table{background:#13283d}
-  body.panel-mode th{background:#1b3650;color:#d7e6f2}
-  body.panel-mode tbody tr:hover{background:#183149}
-  body.panel-mode .toolbar,body.panel-mode .form-panel{background:#13283d}
-  body.panel-mode .psych-row{background:#102338;border-color:#29465f}
-  .notification-item{background:#102338;border-color:#29465f}
-  .notification-item.is-unread{background:#24264a;border-color:#3d4480}
-}
+
 
 
 /* Notificações popup + seleção financeira (mesma paleta PSI Social) */
@@ -2219,11 +1858,7 @@ body.panel-mode .psych-row{border-radius:12px;background:#fbfcfb}
   .responsive-table td{grid-template-columns:minmax(0,1fr);gap:.15rem}
   .responsive-table td::before{font-size:.76rem;letter-spacing:.05em;text-transform:uppercase}
 }
-@media(prefers-color-scheme:dark){
-  .staff-card,.responsive-table tr{background:var(--surface);border-color:var(--line);color:var(--ink)}
-  .staff-avatar{background:#1d2d30;color:#f0e7d2;border:1px solid var(--line)}
-  .staff-details{border-top-color:var(--line)}
-}
+
 
 /* ============================================================
    v34 — Clientes unificados + notificações + layout do painel
@@ -2321,14 +1956,7 @@ body.panel-mode .manual-schedule-card{width:min(760px,calc(100vw - 1rem));max-wi
   body.panel-mode .panel-btn{padding:.5rem .6rem}
   body.panel-mode .ux-nav-item{min-width:68px}
 }
-@media(prefers-color-scheme:dark){
-  .badge.origin-site{background:#17352f;color:#a9d8c6;border-color:#2b554a}
-  .badge.origin-manual{background:#3a2f18;color:#ecd29a;border-color:#665226}
-  body.panel-mode .check-grid label.check{background:#102338;border-color:#29465f}
-  @media(max-width:1180px){
-    body.panel-mode .ux-side{background:rgba(10,42,54,.98);border-top:1px solid #1d4450}
-  }
-}
+
 
 
 /* v35: área do cliente dentro do site público (sem sidebar/painel) */
@@ -2364,11 +1992,7 @@ body.panel-mode .manual-schedule-card{width:min(760px,calc(100vw - 1rem));max-wi
   .client-area .ux-next-main,.client-area .booking-footer{grid-template-columns:minmax(0,1fr)}
   .client-area .btn{white-space:normal}
 }
-@media(prefers-color-scheme:dark){
-  .client-area-head,.client-tab{background:var(--surface);border-color:var(--line);color:var(--ink)}
-  .client-tab.active{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .client-tab.active .client-tab-badge{background:#0d3442;color:#fff}
-}
+
 
 /* v36: transição de pagamento na estética do site */
 .payment-transition{max-width:560px;width:min(100%,560px)}
@@ -2385,7 +2009,7 @@ body.panel-mode .manual-schedule-card{width:min(760px,calc(100vw - 1rem));max-wi
 .payment-actions{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1rem}
 .payment-actions .btn{flex:1 1 180px;min-height:48px;display:inline-flex;align-items:center;justify-content:center;text-align:center}
 @media(max-width:640px){.payment-summary p{flex-direction:column;gap:.15rem}.payment-summary p strong{text-align:left}.payment-actions .btn{flex-basis:100%}}
-@media(prefers-color-scheme:dark){.payment-summary,.payment-methods-note{background:var(--surface);border-color:var(--line-strong,var(--line));color:var(--ink)}.payment-hold{background:#3a2f14;color:#f3d98b}}
+
 
 /* ============================================================
    v37 — causa raiz do overflow horizontal (tablet/cliente/painel)
@@ -2540,16 +2164,7 @@ body.panel-mode .ux-shell{display:grid;grid-template-columns:272px minmax(0,1fr)
   .time-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 /* Tema escuro: superfícies do cliente/topo legíveis, sem faixa clara */
-@media(prefers-color-scheme:dark){
-  html,body{background:var(--bg);color:var(--ink)}
-  .topbar{background:#121f22;border-bottom-color:var(--line-strong)}
-  .client-area-head,.client-tab,.card,.booking-panel,.booking-cta{
-    background:var(--surface);border-color:var(--line);color:var(--ink)}
-  .client-tab.active{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .modal-card,.reschedule-card,.quick-add-card,.manual-schedule-card{
-    background:var(--surface);color:var(--ink);border-color:var(--line-strong)}
-  #toast{background:#e8e0cf;color:#0d3442}
-}
+
 
 /* ============================================================
    v38 — ações em popup/drawer sobre a lista
@@ -2612,13 +2227,7 @@ body.panel-mode .ux-shell{display:grid;grid-template-columns:272px minmax(0,1fr)
   #notificationPopup{top:auto;right:.5rem;left:.5rem;bottom:.5rem;width:auto;max-width:none}
   .notification-popup-card{max-height:82dvh;border-radius:18px}
 }
-@media(prefers-color-scheme:dark){
-  .modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay{background:rgba(0,0,0,.72)}
-  .action-modal-card{background:var(--surface);color:var(--ink);border-color:var(--line-strong,var(--line))}
-  .action-modal-card section.card.in-action-modal{background:transparent}
-  .modal-close-x{background:var(--surface);color:var(--ink);border-color:var(--line-strong,var(--line))}
-  .notification-popup-card{background:var(--surface);color:var(--ink);border-color:var(--line-strong,var(--line))}
-}
+
 .modal-overlay{z-index:1200}
 #toast{z-index:1300}
 
@@ -2703,10 +2312,7 @@ main:has(.ux-shell){max-width:none;width:100%;padding:0}
   .patient-row-actions{margin-left:0}
   .patient-row-actions .btn{min-width:120px}
 }
-@media(prefers-color-scheme:dark){
-  .simple-row{background:var(--surface)}
-  .panel-hamburger{background:var(--surface);color:var(--ink);border-color:var(--line-strong,var(--line))}
-}
+
 @media(max-width:1024px){
   .ux-side{inset:0 auto 0 0;right:auto;top:0;bottom:0;max-height:none;overflow-y:auto;
     padding:1.1rem .9rem;border-radius:0;background:#0f172a;backdrop-filter:none}
@@ -2721,12 +2327,7 @@ main:has(.ux-shell){max-width:none;width:100%;padding:0}
   body:has(.ux-shell) #toast{bottom:1rem}
   .ux-kpi-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
 }
-@media(prefers-color-scheme:dark){
-  .ux-side{background:#0f172a}
-  .ux-nav-item{color:#cbd5e1}
-  .ux-nav-item:hover{background:#1e293b;color:#fff}
-  .ux-nav-item.active{background:#4f46e5;color:#fff}
-}
+
 
 /* ============================================================
    v40 — largura do conteúdo do painel ao lado da sidebar
@@ -2818,9 +2419,7 @@ label.check{min-height:44px;align-items:center}
 .patient-row-name strong,.patient-row-name span{white-space:normal;overflow-wrap:anywhere}
 :root{--muted:#5b6b71}
 input::placeholder,textarea::placeholder{color:#6b7a7f;opacity:1}
-@media(prefers-color-scheme:dark){
-  input::placeholder,textarea::placeholder{color:#9db4b8}
-}
+
 
 /* ============================================================
    v42 — agendamento compacto (manual/recepção, cliente, remarcar)
@@ -2923,13 +2522,7 @@ body.panel-mode .modal-card.schedule-modal-card{width:min(920px,calc(100vw - 1re
   .time-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .schedule-modal-card .booking-panel-head h2{font-size:1.15rem}
 }
-@media(prefers-color-scheme:dark){
-  .schedule-modal-footer,.client-area .booking-footer{background:var(--surface);border-color:var(--line-strong,var(--line))}
-  .schedule-fields label,.quick-add-body label{color:var(--ink)}
-  .calendar-day{background:#17344d;color:var(--ink)}
-  .calendar-day:disabled{background:transparent}
-  .time-chip{background:#17344d;color:var(--ink)}
-}
+
 
 /* ============================================================
    v43 — design do sistema padronizado, limpo e prático
@@ -3036,23 +2629,7 @@ tbody tr:hover{background:rgba(15,118,110,.045)}
   .ux-main{padding:1rem .8rem 2.5rem}
   .panel-bar{padding:.5rem .7rem}
 }
-@media(prefers-color-scheme:dark){
-  :root{--shadow-lg:0 16px 44px rgba(0,0,0,.45)}
-  .btn,nav button,.tabs button{background:var(--surface);color:var(--ink);
-    border-color:var(--line-strong,var(--line))}
-  .btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
-  .card,.booking-panel,.booking-cta,.client-area-head,.simple-row,
-  .patient-row,.staff-card,.notification-item,.empty-state,
-  .modal-card,.action-modal-card,.notification-popup-card{
-    background:var(--surface);border-color:var(--line);color:var(--ink)}
-  input,select,textarea{background:var(--surface);color:var(--ink);
-    border-color:var(--line-strong,var(--line))}
-  tbody tr:hover{background:rgba(255,255,255,.04)}
-  .client-tab.active,.chip.selected{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .calendar-day.selected,.time-chip.selected{background:#e8e0cf;border-color:#e8e0cf;color:#0d3442}
-  .notification-count{border-color:#0d2b36}
-  :focus-visible{outline-color:rgba(94,234,212,.55)}
-}
+
 
 /* v44 — cadastro de funcionário passo a passo */
 .staff-wizard{display:grid;gap:1rem;max-width:none}
@@ -3082,10 +2659,7 @@ tbody tr:hover{background:rgba(15,118,110,.045)}
   .wizard-actions-main{flex:1 1 100%;margin-left:0}
   .wizard-actions-main .btn{flex:1 1 0}
 }
-@media(prefers-color-scheme:dark){
-  .wizard-progress li{border-color:var(--line)}
-  .wizard-progress li.active{border-color:var(--teal)}
-}
+
 
 /* v45 — pré-pagamento compacto: resumo curto e ações sempre visíveis */
 .modal-overlay.payment-transition-overlay{
@@ -3131,11 +2705,7 @@ tbody tr:hover{background:rgba(15,118,110,.045)}
   .payment-transition .payment-actions .payment-back{flex-basis:84px}
   .payment-transition .payment-actions .btn{font-size:.95rem}
 }
-@media(prefers-color-scheme:dark){
-  .modal-card.payment-transition{background:var(--surface);color:var(--ink)}
-  .payment-transition .payment-actions{background:var(--surface);border-top-color:var(--line-strong,var(--line))}
-  .payment-transition .payment-summary{background:var(--surface-muted,var(--surface))}
-}
+
 
 /* v47 — mobile-first final + entrada avulsa/plano + agendar sem cadastro.
    Auditado para 360x740, 390x844 e tablet 768: sem overflow lateral,
@@ -3254,14 +2824,7 @@ label{min-width:0;overflow-wrap:anywhere}
   .guest-register-actions .btn:first-child{flex-basis:82px}
   .payment-transition .payment-actions .payment-back{flex-basis:82px}
 }
-@media(prefers-color-scheme:dark){
-  .guest-choice,.guest-day,.guest-time,.guest-booking-footer,.guest-register-actions{background:var(--surface);color:var(--ink);border-color:var(--line)}
-  .guest-choice span,.guest-booking-summary span,.guest-register-choice span{color:var(--muted)}
-  .guest-choice.selected,.guest-time.selected,.guest-day.selected{background:var(--teal);color:#fff;border-color:var(--teal)}
-  .booking-choice-note,.payment-preview-note,.guest-register-choice{background:var(--surface-muted,var(--surface));border-color:var(--line)}
-  .guest-steps li{border-color:var(--line)}
-  .guest-steps li span{background:var(--surface);border-color:var(--line)}
-}
+
 body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inset-bottom))}
 
 /* v49 — foto real da psicóloga: hero profissional, mobile-first */
@@ -3331,9 +2894,7 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
     margin:0 -.95rem;padding:.7rem .95rem calc(.7rem + env(safe-area-inset-bottom))}
   .action-modal-card .guest-register-actions .btn:first-child{flex-basis:84px}
 }
-@media(prefers-color-scheme:dark){
-  .action-modal-card .modal-actions.guest-register-actions{background:var(--surface);border-top-color:var(--line-strong,var(--line))}
-}
+
 
 /* v51 — cadastro rápido compacto (mobile primeiro).
    Tudo cabe sem rolagem em 360x740/390x844: resumo de 2 linhas,
@@ -3409,11 +2970,7 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .payment-transition-body{gap:.4rem;padding-top:.7rem}
   .payment-transition h2{font-size:1.08rem}
 }
-@media(prefers-color-scheme:dark){
-  .action-modal-card .modal-actions.guest-register-actions,
-  .payment-transition .payment-actions{background:var(--surface);border-top-color:var(--line-strong,var(--line))}
-  .guest-register-scroll .guest-label-hint{color:var(--muted)}
-}
+
 
 /* ============================================================
    v52 — Menu topo redesenhado + Agendar único (avulsa x plano)
@@ -3472,16 +3029,7 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .booking-choice-grid{grid-template-columns:minmax(0,1fr);gap:.7rem}
   .booking-choice{min-height:0;padding:1rem}
 }
-@media(prefers-color-scheme:dark){
-  .topbar .nav-link{color:var(--ink-2,var(--ink))}
-  .topbar .nav-link:hover{background:rgba(255,255,255,.07)}
-  .topbar .nav-link[aria-current="page"]{color:#fff}
-  .topbar .nav-enter{color:#fff}
-  .topbar .nav-enter:hover{background:rgba(45,212,191,.12)}
-  .nav-links{background:var(--surface)}
-  .booking-choice{background:var(--surface);color:var(--ink);border-color:var(--line)}
-  .booking-choice .booking-choice-cta{color:#2dd4bf}
-}
+
 /* v53 — grade do dia: data -> Ver horários do dia -> livre/ocupado/indisponível */
 .day-times-bar{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-top:.9rem;padding:.8rem .9rem;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .day-times-selected{margin:0;font-size:.98rem}
@@ -3513,17 +3061,7 @@ body:has(.guest-booking) .whatsapp-float{bottom:calc(6.9rem + env(safe-area-inse
   .day-times-bar{flex-direction:column;align-items:stretch;text-align:center}
   .day-times-bar .btn{width:100%}
 }
-@media(prefers-color-scheme:dark){
-  .day-times-bar{background:var(--surface)}
-  .day-slot{background:var(--surface);color:var(--ink)}
-  .day-slot.livre{border-color:#2dd4bf;background:rgba(45,212,191,.1)}
-  .day-slot.livre span{color:#2dd4bf}
-  .day-slot.livre.selected{background:#0f766e;color:#fff}
-  .day-slot.livre.selected span{color:#fff}
-  .day-slot.ocupado{background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.4)}
-  .day-slot.ocupado span{color:#f87171}
-  .dot.livre{background:#2dd4bf}.dot.ocupado{background:#f87171}
-}
+
 
 /* v54 — topo mobile 1 linha + grade do dia sem sobreposição */
 .guest-times,#timeGroups{display:block;width:100%;max-width:100%}
@@ -3688,15 +3226,7 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
   .schedule-modal-footer,.schedule-modal-card>.reschedule-footer{padding-inline:.85rem}
   .modal-card .modal-actions .btn,.modal-card .row-actions .btn{flex-basis:120px}
 }
-@media(prefers-color-scheme:dark){
-  .schedule-modal-footer,.schedule-modal-card>.reschedule-footer,
-  .modal-card.action-modal-card>.in-action-modal .modal-actions,
-  .modal-card.action-modal-card>.in-action-modal .row-actions,
-  .modal-card.action-modal-card>.in-action-modal .form-actions,
-  .modal-card.action-modal-card>.in-action-modal .wizard-actions{
-    background:var(--surface);border-top-color:var(--line-strong,var(--line))}
-  .schedule-modal-card .booking-panel-head{border-bottom-color:var(--line-strong,var(--line))}
-}
+
 /* v55: tela de resultado do agendamento manual rola inteira */
 .manual-schedule-card:has(>.eyebrow){overflow-y:auto;padding:1rem}
 .manual-schedule-card:has(>.eyebrow)>*{flex:none}
@@ -3728,10 +3258,7 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
   .rs-row{gap:.55rem}
   .rs-pick{padding:.45rem .7rem}
 }
-@media(prefers-color-scheme:dark){
-  .rs-list,.rs-row{border-color:var(--line-strong,var(--line))}
-  .rs-footer{border-top-color:var(--line-strong,var(--line))}
-}
+
 
 /* v56b: seletor de paciente fechado, igual ao seletor de mês:
    botão "Selecione o paciente" abre dropdown com busca/resultados. */
@@ -3755,9 +3282,7 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
 .rs-row-check{flex:0 0 1.2rem;text-align:center;font-weight:800;color:var(--accent,#0f766e)}
 .rs-footer .btn:first-child{flex:1 1 auto}
 .rs-footer .btn:last-child{flex:0 0 128px}
-@media(prefers-color-scheme:dark){
-  .rs-select,.rs-dropdown{background:var(--surface);border-color:var(--line-strong,var(--line))}
-}
+
 
 /* v57: Agendamentos abre só hoje; período em chips compactos. */
 .agenda-toolbar{align-items:center}
@@ -3814,10 +3339,7 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
    ============================================================ */
 .topbar{background:#fffdf8;backdrop-filter:none;-webkit-backdrop-filter:none}
 .panel-bar{background:#0d3442;backdrop-filter:none;-webkit-backdrop-filter:none}
-@media(prefers-color-scheme:dark){
-  .topbar{background:var(--surface,#172326)}
-  .panel-bar{background:#0d2b36}
-}
+
 @media(max-width:1024px){
   /* Topo do painel: 1 linha compacta sempre */
   body.panel-mode .panel-bar,.panel-bar{
@@ -3907,10 +3429,7 @@ section.card,.guest-step-card,.booking-panel{scroll-margin-top:84px}
  .settings-grid{grid-template-columns:minmax(0,1fr)}
  .who-band{grid-template-columns:minmax(0,1fr)}
 }
-@media(prefers-color-scheme:dark){
- .marketing-card{background:#13283d;color:#eef4f2}
- .marketing-card h3{color:#fff}
-}
+
 .grid.settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr))!important}
 .settings-section .card p,.settings-section .card label{overflow-wrap:break-word;word-break:normal}
 .wizard-actions{display:flex!important;flex-direction:row!important;gap:.6rem;align-items:center}
@@ -3939,7 +3458,7 @@ fieldset legend{padding-inline:.35rem}
 #rCalMonth{min-width:8.5rem}
 footer a,.site-footer a{min-height:44px;display:inline-flex;align-items:center}
 .eyebrow{color:#0b5f56}
-@media(prefers-color-scheme:dark){.eyebrow{color:#7fd8c6}}
+
 @media(max-width:768px){
   .kpi-grid,.finance-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .kpi,.kpi-card{min-height:auto}
@@ -4033,17 +3552,7 @@ footer a,.site-footer a{min-height:44px;display:inline-flex;align-items:center}
   .fin-strip{grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
   .fin-strip-item{padding:.65rem}.fin-strip-item strong{font-size:1.02rem}.fin-strip-item span{font-size:.68rem}
 }
-@media(prefers-color-scheme:dark){
-  .fin-balance-value{color:#f2eee3}
-  .fin-balance-month dd.pos,.fin-strip-item.pos strong,.fin-chart-net.pos,.fin-due-amount.in{color:#5fd3a5}
-  .fin-balance-value.neg,.fin-balance-month dd.neg,.fin-strip-item.neg strong,.fin-chart-net.neg,.fin-due-amount.out{color:#ff9d94}
-  .fin-alert{color:#e8cf9a}
-  .fin-bar.in{background:#2ea87c}.fin-bar.out{background:#d0aa6a}
-  .fin-due.in .fin-due-sign{background:#17352a;color:#5fd3a5}
-  .fin-due.out .fin-due-sign{background:#3a2f18;color:#e3c07a}
-  .fin-due.overdue .fin-due-sign{background:#40201d;color:#ff9d94}
-  .fin-duo-go{color:#7fd8c6}
-}
+
 @media(max-width:900px){.finance-tabs{flex-wrap:wrap!important;overflow:visible!important}.finance-tabs>*{flex:1 1 auto}}
 @media(max-width:640px){
   .finance-tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem}
@@ -4081,12 +3590,7 @@ label.check input[type="checkbox"]{width:24px;height:24px;flex:0 0 auto}
 .calendar-controls select#calYear,.calendar-controls select[id$="Year"]{flex:0 0 92px}
 /* WhatsApp flutuante acima do rodapé de agendamento do cliente */
 body:has(.client-area .booking-panel:not([hidden])) .whatsapp-float{bottom:calc(9.5rem + env(safe-area-inset-bottom))}
-@media(prefers-color-scheme:dark){
-  /* Serviço selecionado legível: texto escuro sobre verde-menta */
-  .guest-choice.selected,.guest-time.selected,.guest-day.selected{background:#9fd8c3;border-color:#9fd8c3;color:#0d3442}
-  .guest-choice.selected span{color:#17455a}
-  .guest-day:disabled{opacity:.3}
-}
+
 /* v66b: flutuante não cobre formulário/rodapé de agendamento */
 body:has(.auth-shell) .whatsapp-float,
 body:has(.client-area .booking-panel:not([hidden])) .whatsapp-float,
@@ -4108,12 +3612,7 @@ body:has(.guest-booking-footer) .whatsapp-float{display:none!important}
 }
 
 /* v67 — QA noite rodada 2 (painel equipe): dark legível, abas, drawer, densidade */
-@media(prefers-color-scheme:dark){
-  :root{--muted:#b3c1ba}
-  .btn.primary,.calendar-day.selected,.time-chip.selected{background:#176b5b;border-color:#176b5b;color:#fff}
-  .btn.primary:hover{background:#1d7d68;border-color:#1d7d68}
-  .wizard-progress li.active span,.wizard-progress li.done span{background:#176b5b;border-color:#176b5b;color:#fff}
-}
+
 .brand-mark{min-width:44px;min-height:44px}
 .quick-add-body fieldset{position:static}
 .quick-add-body legend{float:none;width:auto}
@@ -4206,12 +3705,7 @@ body.panel-mode .ux-main .ux-page-head .row-actions{margin-top:0}
 /* Eyebrow "Próximos horários" dentro do cartão claro do hero: a regra
    .hero .eyebrow (clara, p/ fundo petrol) vazava para o cartão creme. */
 .hero .hero-next .eyebrow,.hero-clean .hero-next .eyebrow{color:#0b5f56}
-@media(prefers-color-scheme:dark){
-  .hero .hero-next .eyebrow,.hero-clean .hero-next .eyebrow{color:#a9cdbd}
-  /* CTA do topo: texto escuro sobre o verde-claro do tema escuro */
-  .topbar .nav-cta{color:#0d2b36}
-  .topbar .nav-cta-alt{color:#0d2b36!important}
-}
+
 /* Título focado programaticamente após navegação (sem caixa de foco) */
 h1[tabindex="-1"]:focus{outline:none}
 /* Links inline do cartão de termos: alvo de toque >= 40px */
@@ -4262,10 +3756,7 @@ body.modal-open{
   .action-modal-card,.action-modal-card.action-modal-wide{
     max-height:calc(var(--vvh,100dvh) - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 }
-@media(prefers-color-scheme:dark){
-  .modal-overlay,.modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay,.reschedule-overlay{background:rgba(0,0,0,.84)}
-  .modal-card,.action-modal-card,.notification-popup-card{background:var(--surface,#172326)}
-}
+
 
 /* v77 — sem CPF no paciente + repetir a cada 15 dias */
 .booking-recurrence{display:grid;gap:.3rem;margin-top:.5rem}
@@ -4274,3 +3765,109 @@ body.modal-open{
   .manual-schedule-card .schedule-modal-body{display:block;overflow-y:auto}
   .manual-schedule-card .manual-step{position:static}
 }
+
+
+/* ============================================================
+   v78 — sempre claro (pedido Willian 24/12): mesmo com o
+   aparelho no tema escuro, site e painel permanecem claros
+   para transmitir leveza. Sem prefers-color-scheme: dark.
+   ============================================================ */
+:root{color-scheme:only light}
+html{background:#f7f4ec}
+body{background:linear-gradient(180deg,#fbfaf6 0,#f3f6f3 46%,#eef4f7 100%);color:var(--ink)}
+input,select,textarea{color-scheme:only light;background:#fff;color:var(--ink)}
+.topbar{background:rgba(255,253,248,.97)}
+/* Hero claro */
+.hero,.hero-clean{
+  background:linear-gradient(135deg,#fffdf8 0,#eef6f1 58%,#e8f0f3 100%);
+  color:var(--ink);border:1px solid #d9e5dc}
+.hero h1,.hero-clean h1{color:var(--petrol,#0d3442)}
+.hero .lead,.hero-clean .lead,.hero .hero-who,.hero-clean .hero-who{color:#40586a}
+.hero .eyebrow,.hero-clean .eyebrow{color:#0b5f56}
+.hero .btn:not(.primary),.hero-clean .btn:not(.primary){background:#fff;border-color:#c9d8d2;color:var(--petrol,#0d3442)}
+.hero .btn:not(.primary):hover,.hero-clean .btn:not(.primary):hover{background:#eef6f1;color:#0b5f56}
+.hero .btn.primary,.hero-clean .btn.primary{background:#0d7a6f;border-color:#0d7a6f;color:#fff}
+.hero .btn.primary:hover,.hero-clean .btn.primary:hover{background:#0a5f57;border-color:#0a5f57;color:#fff}
+.admin-hero{background:linear-gradient(135deg,#eef6f1,#e8f0f3);color:var(--petrol,#0d3442);border:1px solid #d9e5dc}
+.admin-hero h1{color:var(--petrol,#0d3442)}
+.admin-hero p{color:#40586a}
+.admin-hero .eyebrow{color:#0b5f56}
+/* Painel claro: barra, sidebar e navegação inferior */
+.panel-bar{background:rgba(255,253,248,.98);color:var(--ink);border-bottom:1px solid var(--line)}
+.panel-brand,.panel-brand:hover{color:var(--petrol,#0d3442)}
+.panel-brand small{color:#5b7186}
+.panel-brand .brand-mark{background:#0d7a6f;color:#fff}
+.panel-user strong{color:var(--ink)}
+.panel-user small{color:#5b7186}
+.panel-btn{border-color:#c9d8d2;background:#fff;color:var(--petrol,#0d3442)}
+.panel-btn:hover{background:#eef6f1;color:#0b5f56}
+body.panel-mode{
+  background:radial-gradient(760px 360px at 92% -8%,rgba(13,122,111,.10),transparent 62%),
+    linear-gradient(180deg,#fbfaf6 0,#f3f6f3 46%,#eef4f7 100%)}
+body.panel-mode .ux-side,.ux-side{
+  background:linear-gradient(180deg,#fffdf8 0,#f2f6f2 100%);
+  border:1px solid #d9e5dc;color:var(--ink);
+  box-shadow:0 18px 42px rgba(19,47,69,.10)}
+body.panel-mode .ux-side-user,.ux-side-user{border-bottom-color:#d9e5dc}
+body.panel-mode .ux-side-user-text strong,.ux-side-user-text strong{color:var(--ink)}
+body.panel-mode .ux-side-user-text small,.ux-side-user-text small{color:#5b7186}
+body.panel-mode .ux-nav-group,.ux-nav-group{color:#6b7f8c}
+body.panel-mode .ux-nav-item,.ux-nav-item{color:#335468;border-color:transparent}
+body.panel-mode .ux-nav-item:hover,.ux-nav-item:hover{background:#eef6f1;border-color:#d9e5dc;color:#0b5f56}
+body.panel-mode .ux-nav-item.active,.ux-nav-item.active{
+  background:linear-gradient(135deg,#dcefe7,#eef6f1);color:#0b5f56;
+  border-color:#bcd8cc;box-shadow:none}
+body.panel-mode .ux-side-foot,.ux-side-foot{border-top-color:#d9e5dc;color:#5b7186}
+body.panel-mode .ux-side-foot strong,.ux-side-foot strong{color:var(--ink)}
+body.panel-mode .ux-page-head{background:rgba(255,253,248,.94);border-color:#d9e5dc}
+body.panel-mode .card{background:rgba(255,255,255,.97);border-color:#d8e3ea}
+.modal-card,.action-modal-card,.notification-popup-card{background:#fffdf8}
+@media(max-width:860px){
+  body.panel-mode .ux-side{background:rgba(255,253,248,.98);border-top:1px solid #d9e5dc;
+    box-shadow:0 -10px 28px rgba(19,47,69,.14)}
+  body.panel-mode .ux-nav-item{color:#335468}
+  body.panel-mode .ux-nav-item.active{background:#dcefe7;color:#0b5f56}
+}
+
+/* v78 — sem fantasma ao rolar no desktop (vídeo Willian 24/12):
+   backdrop translúcido/blur e gradientes grandes faziam hero e
+   seções duplicarem durante o scroll. Fundos opacos e sólidos,
+   sem backdrop-filter em nenhuma tela e sem hover-lift. */
+html{scroll-behavior:auto}
+*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+body,body.panel-mode{background:#f6f7f2}
+.topbar{background:#fffdf8;box-shadow:none}
+.panel-bar{background:#fffdf8;box-shadow:none}
+.admin-tabs,.tabs,.client-tabs,.finance-tabs{background:#fffdf8}
+.hero,.hero-clean{background:#f2f7f2;box-shadow:0 8px 24px rgba(19,47,69,.07);isolation:isolate}
+.hero::before,.hero::after,.hero-clean::before,.hero-clean::after,
+.admin-hero::before,.admin-hero::after{display:none!important;content:none!important}
+.card,.hero-card,.booking-panel,.booking-cta,.who-band,.ux-page-head{
+  background:#fff;box-shadow:0 4px 16px rgba(19,47,69,.06)}
+.btn:hover,button.kpi:hover,.alert-card:hover,button.ux-quick:hover,
+.calendar-day:hover,.time-chip:hover,.slot-grid button:hover,
+.access-option:hover{transform:none!important}
+.btn.primary:hover{filter:none}
+main,section{isolation:auto}
+
+/* v78 — hero desktop compacto (Willian 24/12): menos espaço vazio,
+   foto contida e próximas seções aparecendo na primeira tela. */
+@media(min-width:1025px){
+  main{padding-top:.85rem}
+  .hero,.hero-clean{
+    grid-template-columns:minmax(0,1.3fr) minmax(300px,360px);
+    gap:2rem;align-items:center;
+    padding:2rem 2.25rem;margin:.35rem 0 1.25rem;border-radius:18px}
+  .hero h1,.hero-clean h1{font-size:clamp(2.35rem,3.4vw,3rem);line-height:1.06;max-width:13ch;margin:.35rem 0 .7rem}
+  .hero .lead,.hero-clean .lead{font-size:1.05rem;line-height:1.5;max-width:52ch;margin:0}
+  .hero-actions{margin-top:1.15rem}
+  .hero-photo-card{max-width:360px;justify-self:end;width:100%}
+  .hero-photo img{aspect-ratio:4/3;object-position:center 16%}
+  .hero-photo figcaption{padding:1.5rem 1rem .7rem}
+  .hero-photo-card>.eyebrow{margin:.75rem 1rem .2rem}
+  .hero-photo-card>.next-slot{margin-inline:1rem;padding:.38rem 0;font-size:.94rem}
+  .hero-photo-card>p.muted{margin:.45rem 1rem .8rem;font-size:.82rem;line-height:1.4}
+  .section-clean,section{margin:1.25rem 0}
+}
+.ux-side::before{color:#0d3442;border-bottom-color:#d9e5dc}
+.ux-side{color:var(--ink)}

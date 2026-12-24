@@ -2,7 +2,15 @@
 
 Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168**.
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
-sessões de 50 minutos, dias úteis das 8h às 18h, pausa das 12h às 14h.
+sessões de 50 minutos, dias úteis das 8h às 19h (último início às 18h, até 18h50), pausa das 12h às 14h.
+
+## v78 — sempre claro + agenda até 19h
+
+- Site público e painel sempre claros, mesmo com o aparelho no tema escuro (`color-scheme: only light`, sem `prefers-color-scheme: dark`), para transmitir leveza. Hero, barra e sidebar do painel em tons claros.
+- Grade ganha início às **18h** (sessão de 50 min até 18h50); atendimento dias úteis 8h–19h, pausa 12h–14h preservada. Quem estava na grade completa antiga ganha o 18h automaticamente; disponibilidade personalizada é preservada.
+- Quinzenal a cada 15 dias da v77 confirmado e mantido.
+- Hero desktop compacto: menos altura/padding/fonte/foto, CTA visível e próximas seções na primeira tela.
+- Sem fantasma ao rolar no desktop: fundos opacos/sólidos, sem `backdrop-filter` em nenhuma tela, hero sem pseudo-elemento radial e sem hover-lift.
 
 ## v77 — sem CPF no paciente + quinzenal
 
@@ -503,7 +511,7 @@ existente envia e-mail ao paciente manual com e-mail.
   e `GET /api/availability/month?month=AAAA-MM` (login necessário).
 - Janela de agendamento: de hoje até o fim do mês ~12 meses à frente
   (ex.: em dez/2026, qualquer dia útil de dez/2027), sempre em
-  America/Sao_Paulo, dias úteis 8h–18h (pausa 12h–14h), sem fins de semana
+  America/Sao_Paulo, dias úteis 8h–19h, último início 18h (pausa 12h–14h), sem fins de semana
   nem feriados (25/12 e 01/01), com antecedência mínima de 1 hora.
   Fechamentos pontuais decididos pela clínica: **24/12/2026 e 31/12/2026
   inteiros, sem atendimento** (`CLINIC_CLOSED_DATES` no `server.js`,

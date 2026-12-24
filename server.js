@@ -119,7 +119,8 @@ function parseFinanceAmount(raw) {
 
 const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87168' };
 const SERVICES = ['Terapia', 'Ansiedade', 'Depressão', 'Infantil'];
-const HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // 50 min, pausa 12h-14h
+const HOURS = [8, 9, 10, 11, 14, 15, 16, 17, 18]; // 50 min, pausa 12h-14h; último início 18h, termina 18h50
+const LEGACY_HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // grade até v77
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do servidor
 const BOOKING_HORIZON_MONTHS = 12; // agendamento aberto até ~12 meses à frente (fim daquele mês)
 const BOOKING_MIN_LEAD_MS = 60 * 60e3; // antecedência mínima de 1 hora para novos agendamentos
@@ -553,7 +554,10 @@ function normalizeCrp(v) {
 }
 function sanitizeAvailability(input) {
   const days = Array.isArray(input?.days) ? [...new Set(input.days.map(Number).filter(d => Number.isInteger(d) && d >= 1 && d <= 5))] : [1,2,3,4,5];
-  const hours = Array.isArray(input?.hours) ? [...new Set(input.hours.map(Number).filter(h => HOURS.includes(h)))] : [...HOURS];
+  let hours = Array.isArray(input?.hours) ? [...new Set(input.hours.map(Number).filter(h => HOURS.includes(h)))] : [...HOURS];
+  // v78: quem estava na grade completa antiga (até 17h) ganha o início das
+  // 18h (sessão até 18h50). Disponibilidade personalizada é preservada.
+  if (hours.length === LEGACY_HOURS.length && LEGACY_HOURS.every(h => hours.includes(h))) hours = [...HOURS];
   return { days: days.sort(), hours: hours.sort((a,b)=>a-b) };
 }
 function sanitizeSpecialties(input) {
@@ -1398,7 +1402,7 @@ app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('publi
   const nextSlots = [...new Set(slotSets.flatMap(([, v]) => v))].sort().slice(0, 60);
   res.json({
     psychologist: PSYCHOLOGIST, psychologists: publicPsychologists, services: SERVICES, plans: PLANS,
-    prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 18h (pausa das 12h às 14h)',
+    prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 19h (pausa das 12h às 14h; último início às 18h)',
     nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 97531-8522', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(), testProductEnabled: TEST_PRODUCT_ENABLED,
   });
 }));
