@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
 const { createStore } = require('./lib/store');
-const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe } = require('./lib/mailer');
+const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe, ADMIN_EMAIL_TEST_RECIPIENTS, isAllowedAdminEmailTestRecipient } = require('./lib/mailer');
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
@@ -8123,22 +8123,32 @@ app.post('/api/admin/email/retry', requireAuth(['administrador_geral']), wrap(as
 }));
 app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const cfg = await resolveMailConfig(store);
-  const to = 'administrativo@psisocialonline.com.br'; // teste sempre na clínica, nunca no pessoal
-  if (!isEmail(to)) return res.status(400).json({ error: 'E-mail de teste inválido.' });
+  // Allowlist estreita: clínica ou e-mail pessoal do Willian (só neste teste
+  // manual, para conferir o template). Avisos internos reais não mudam.
+  const to = String(req.body?.to || 'administrativo@psisocialonline.com.br').trim().toLowerCase();
+  if (!isEmail(to) || !isAllowedAdminEmailTestRecipient(to)) {
+    return res.status(400).json({ error: `Destinatário de teste permitido: ${ADMIN_EMAIL_TEST_RECIPIENTS.join(' ou ')}.` });
+  }
+  // O teste precisa provar o remetente profissional da Hostinger; não
+  // disparar pelo Gmail reserva como se fosse o e-mail oficial.
+  if (!cfg.configured || cfg.host !== 'smtp.hostinger.com' || cfg.from !== 'administrativo@psisocialonline.com.br') {
+    return res.status(400).json({ error: 'Configure o SMTP da Hostinger (smtp.hostinger.com) com remetente administrativo@psisocialonline.com.br antes de enviar o teste.' });
+  }
   const record = await sendTemplateEmail(to, 'Teste de e-mail — PSI Social', 'E-mail automático funcionando', [
     `Olá, ${req.user.name.split(' ')[0]}.`,
-    'Este é um teste do envio automático da PSI Social.',
-    cfg.configured ? 'A configuração SMTP respondeu ao envio.' : 'E-mail ainda não configurado: este registro ficou pendente na fila.',
-  ], 'admin_email_test', req.user.id);
-  await audit(req.user, 'email_test_requested', record ? record.status : 'error'); // sem senha/token
+    'Este é um teste do envio automático da PSI Social, com o template profissional e a assinatura administrativa.',
+    'Remetente: administrativo@psisocialonline.com.br (Hostinger).',
+    'Se este e-mail chegou formatado, confirmações de consulta, pagamentos e agendamentos usarão este mesmo padrão.',
+  ], 'admin_email_test', req.user.id, { ctaLabel: 'Acessar a PSI Social' });
+  await audit(req.user, 'email_test_requested', `${to};${record ? record.status : 'error'}`); // sem senha/token
   res.json({
     email: await publicMailStatusAsync(store),
-    record: record ? { id: record.id, to: record.to, status: record.status, error: record.error, createdAt: record.createdAt, sentAt: record.sentAt } : null,
+    record: record ? { id: record.id, to: record.to, from: record.from || cfg.from, status: record.status, error: record.error, createdAt: record.createdAt, sentAt: record.sentAt } : null,
     message: record && ['sent', 'sent_test'].includes(record.status)
-      ? 'E-mail de teste enviado.'
+      ? `E-mail de teste enviado para ${to}.`
       : (record && record.status === 'error'
         ? `Não foi possível enviar o teste: ${record.error}`
-        : 'E-mail de teste registrado na fila. Salve a senha SMTP em Configurações → E-mail automático.'),
+        : 'E-mail de teste registrado na fila. Confira a configuração SMTP da Hostinger.'),
   });
 }));
 

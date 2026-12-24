@@ -5715,12 +5715,16 @@ async function adminSettings(data) {
           : 'Ainda sem senha: o sistema funciona e os e-mails ficam pendentes na fila até você salvar a senha SMTP.'}</p>
         <div class="form-actions span-2">
           <button class="btn primary" type="submit">Salvar configuração</button>
-          <button class="btn" type="button" onclick="saveEmailConfig(true)">Salvar e enviar teste para a clínica</button>
+          <button class="btn" type="button" onclick="saveEmailConfig(true)">Salvar e enviar teste</button>
           <button class="btn" type="button" onclick="toggleEmailForm(false)">Cancelar</button>
         </div>
       </form>` : ''}
       <div class="form-actions">
-        <button class="btn" onclick="sendEmailTest()">Enviar e-mail de teste para a clínica</button>
+        <label>Destinatário do teste<select id="emailTestRecipient">
+          <option value="administrativo@psisocialonline.com.br">Clínica — administrativo@psisocialonline.com.br</option>
+          <option value="willianaugusto1301@gmail.com" selected>Willian — willianaugusto1301@gmail.com</option>
+        </select></label>
+        <button class="btn" onclick="sendEmailTest()">Enviar e-mail de teste formatado</button>
         <button class="btn" onclick="retryPendingEmails()">Reenviar pendentes</button>
         ${mail.storedPasswordConfigured ? '<button class="btn danger" onclick="removeEmailPassword()">Remover senha salva</button>' : ''}
         <button class="btn" onclick="adminTab('settings')">Atualizar fila</button>
@@ -5853,9 +5857,10 @@ window.retryPendingEmails = async () => {
 window.sendEmailTest = async (refresh = true) => {
   const el = document.getElementById('emailTestResult');
   try {
-    const out = await api('/api/admin/email/test', { method: 'POST', body: JSON.stringify({}) });
+    const to = document.getElementById('emailTestRecipient')?.value || 'willianaugusto1301@gmail.com';
+    const out = await api('/api/admin/email/test', { method: 'POST', body: JSON.stringify({ to }) });
     toast(out.message);
-    if (el) el.textContent = `${out.message} Status: ${statusLabel(out.record?.status || 'pendente')}.`;
+    if (el) el.textContent = `${out.message} Remetente: ${out.record?.from || 'administrativo@psisocialonline.com.br'}. Status: ${statusLabel(out.record?.status || 'pendente')}.`;
     if (refresh) setTimeout(() => adminDashboard('settings'), 900);
   } catch (e) { toast(e.message); if (el) el.textContent = e.message; }
 };
