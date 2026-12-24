@@ -2124,18 +2124,64 @@ function companyInvoiceEmailLines(invoice) {
   lines.push('Após a confirmação do pagamento, a baixa é automática.');
   return lines;
 }
+
+function mpBoletoDetails(resp) {
+  const td = resp?.transaction_details || {};
+  const poi = resp?.point_of_interaction?.transaction_data || {};
+  const barcode = resp?.barcode?.content || td?.barcode?.content || poi?.barcode?.content
+    || resp?.barcode_content || td?.barcode_content || poi?.barcode_content || '';
+  const boletoUrl = td?.external_resource_url || poi?.ticket_url || resp?.external_resource_url
+    || resp?.ticket_url || td?.ticket_url || '';
+  return { barcode: String(barcode || ''), boletoUrl: String(boletoUrl || '') };
+}
+function mpSafePaymentDiagnostic(status, resp) {
+  const clean = (v) => cleanText(v || '', 80).replace(/[^A-Za-z0-9_.:-]/g, '_');
+  const d = mpBoletoDetails(resp);
+  return {
+    httpStatus: status, mpPaymentId: resp?.id ? String(resp.id) : null,
+    status: clean(resp?.status), statusDetail: clean(resp?.status_detail),
+    paymentMethodId: clean(resp?.payment_method_id), paymentTypeId: clean(resp?.payment_type_id),
+    hasBarcode: Boolean(d.barcode), hasBoletoUrl: Boolean(d.boletoUrl),
+    hasTransactionDetails: Boolean(resp?.transaction_details),
+    hasPointOfInteraction: Boolean(resp?.point_of_interaction),
+  };
+}
+async function recoverMpBoletoPayment(status, resp) {
+  let details = mpBoletoDetails(resp);
+  if (status >= 200 && status < 300 && resp?.id && !details.barcode && !details.boletoUrl) {
+    // A criação pode responder 201 antes de preencher barcode/URL.
+    // GET pelo mesmo ID recupera o mesmo pagamento, sem nova emissão.
+    for (let attempt = 0; attempt < 3 && !details.barcode && !details.boletoUrl; attempt++) {
+      if (attempt) await new Promise(r => setTimeout(r, 1200 * attempt));
+      const got = await mpFetch(`/v1/payments/${encodeURIComponent(resp.id)}`);
+      if (got.status >= 200 && got.status < 300 && got.body?.id) {
+        resp = got.body; status = got.status; details = mpBoletoDetails(resp);
+      }
+    }
+  }
+  return { status, resp, ...details, diagnostic: mpSafePaymentDiagnostic(status, resp) };
+}
 async function downloadBoletoPdf(url) {
   if (!url || !(/^(https:\/\/|http:\/\/127\.0\.0\.1)/i.test(url))) return null;
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
-    const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
+    const res = await fetch(url, { signal: controller.signal, redirect: 'follow',
+      headers: { Accept: 'application/pdf,text/html;q=0.8,*/*;q=0.5' } });
     clearTimeout(timeout);
     if (!res.ok) return null;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 2 * 1024 * 1024) return null;
-    if (buf.subarray(0, 4).toString('latin1') !== '%PDF') return null;
-    return buf.toString('base64');
+    if (buf.subarray(0, 4).toString('latin1') === '%PDF') return buf.toString('base64');
+    // A URL oficial às vezes abre a página do ticket; procurar nela o PDF.
+    const html = buf.toString('utf8');
+    const links = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m => m[1].replace(/&amp;/g, '&'));
+    const pdfLink = links.find(x => /\.pdf(?:\?|$)|ticket[^"']*(?:pdf|download)/i.test(x));
+    if (pdfLink) {
+      const abs = new URL(pdfLink, res.url || url).toString();
+      if (abs !== url) return downloadBoletoPdf(abs);
+    }
+    return null;
   } catch (_) { return null; }
 }
 async function issueCompanyInvoiceBoleto(company, invoice, now = new Date()) {
@@ -2178,15 +2224,17 @@ async function issueCompanyInvoiceBoleto(company, invoice, now = new Date()) {
       },
     },
   };
-  const { status, body: resp } = await mpFetch('/v1/payments', {
+  let { status, body: resp } = await mpFetch('/v1/payments', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': `company-invoice-${invoice.id}` },
     body: JSON.stringify(body),
   });
-  const barcode = resp?.barcode?.content || resp?.transaction_details?.barcode?.content || '';
-  const boletoUrl = resp?.transaction_details?.external_resource_url || '';
+  const recovered = await recoverMpBoletoPayment(status, resp);
+  resp = recovered.resp; status = recovered.status;
+  const barcode = recovered.barcode; const boletoUrl = recovered.boletoUrl;
   if (status < 200 || status >= 300 || !resp?.id || (!barcode && !boletoUrl)) {
     const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto.');
+    info.diagnostic = recovered.diagnostic;
     await logMpError(null, 'company_invoice_boleto_error', invoice.id, info).catch(() => null);
     const withError = await fail(`Boleto recusado pelo Mercado Pago: ${info.message || resp?.message || `HTTP ${status}`}`);
     return issueCompanyInvoicePixFallback(company, withError, now);
@@ -8136,7 +8184,7 @@ async function issueBoletoTest(body, actor, externalReference) {
   const dueDate = addDaysToKey(clinicDayKey(new Date()), 7);
   const due = clinicWallTimeToUtc(...dueDate.split('-').map(Number), 23, 59);
   const nameParts = payerName.split(/\s+/);
-  const { status, body: resp } = await mpFetch('/v1/payments', {
+  let { status, body: resp } = await mpFetch('/v1/payments', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': externalReference },
     body: JSON.stringify({
@@ -8160,17 +8208,24 @@ async function issueBoletoTest(body, actor, externalReference) {
       },
     }),
   });
-  const barcode = resp?.barcode?.content || resp?.transaction_details?.barcode?.content || '';
-  const boletoUrl = resp?.transaction_details?.external_resource_url || '';
+  const recovered = await recoverMpBoletoPayment(status, resp);
+  resp = recovered.resp; status = recovered.status;
+  const barcode = recovered.barcode; const boletoUrl = recovered.boletoUrl;
   if (status < 200 || status >= 300 || !resp?.id || (!barcode && !boletoUrl)) {
-    // Erro sanitizado sem ecoar dados do pagador: só código diagnóstico.
+    // Diagnóstico seguro: status/status_detail e presença dos campos,
+    // sem dados do pagador, barcode ou URL completa.
     const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto de teste.');
-    await logMpError(actor, 'boleto_test_error', externalReference,
-      { ...info, message: 'Mercado Pago recusou a emissão do boleto de teste.', cause: [] }).catch(() => null);
-    await audit(actor, 'boleto_test_failed', `code=${info.diagnosticCode}`);
+    const diagnostic = recovered.diagnostic;
+    const diagnosticCode = status >= 200 && status < 300
+      ? `MP_${status}_BOLETO_SEM_BARCODE_URL_${diagnostic.statusDetail || diagnostic.status || 'SEM_STATUS'}`
+      : info.diagnosticCode;
+    await audit(actor, 'boleto_test_failed', JSON.stringify({ diagnosticCode, ...diagnostic }).slice(0, 500));
     return { status: 502, payload: {
-      error: 'O Mercado Pago recusou a emissão do boleto de teste. Confira os dados do pagador e tente novamente.',
-      diagnosticCode: info.diagnosticCode,
+      error: status >= 200 && status < 300
+        ? 'O Mercado Pago criou o pagamento, mas ainda não retornou o boleto. Repita a mesma chamada para recuperar o mesmo pagamento sem duplicar.'
+        : 'O Mercado Pago recusou a emissão do boleto de teste. Confira os dados do pagador e tente novamente.',
+      diagnosticCode, mpPaymentId: diagnostic.mpPaymentId,
+      mpStatus: diagnostic.status || null, mpStatusDetail: diagnostic.statusDetail || null,
     } };
   }
   const boletoPdfBase64 = await downloadBoletoPdf(boletoUrl);
