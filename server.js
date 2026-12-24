@@ -1,4 +1,6 @@
 'use strict';
+// Hostinger compartilhada: limitar pool libuv antes de qualquer I/O/crypto.
+process.env.UV_THREADPOOL_SIZE = process.env.UV_THREADPOOL_SIZE || '2';
 const express = require('express');
 const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -1382,15 +1384,6 @@ async function purgeExpiredAuthArtifacts(nowMs = Date.now()) {
   }
   return counts;
 }
-let authPurgeTimer = null;
-function startAuthPurgeScheduler() {
-  if (authPurgeTimer) return;
-  authPurgeTimer = setInterval(() => {
-    purgeExpiredAuthArtifacts().catch(err => console.error('auth_purge_scheduler', err && err.message ? err.message : err));
-  }, 24 * 3600e3);
-  if (authPurgeTimer.unref) authPurgeTimer.unref();
-}
-
 /* ---------- Rotas públicas ---------- */
 app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('sitemap') }), wrap(async (req, res) => {
   // SPA por hash: só a home é URL indexável (#termos etc. não indexam).
@@ -8720,35 +8713,45 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
   }
   return { ...summary, config: reminderConfig() };
 }
-let reminderTimer = null;
-let reminderInitialTimer = null;
-function startReminderScheduler() {
-  if (!REMINDERS_ENABLED) {
-    console.log('Lembretes automáticos desligados (REMINDERS_ENABLED=false); endpoint manual continua disponível.');
-    return;
-  }
-  if (reminderTimer) return;
-  const tick = () => {
-    if (reminderActiveOrQueued > 0) return; // varredura anterior ainda rodando
-    runReminders({ source: 'scheduler' }).catch(err => console.error('reminders_scheduler', err && err.message ? err.message : err));
-  };
-  reminderInitialTimer = setTimeout(tick, REMINDERS_INITIAL_DELAY_SECONDS * 1000);
-  reminderTimer = setInterval(tick, REMINDERS_INTERVAL_MINUTES * 60e3);
-  if (reminderInitialTimer.unref) reminderInitialTimer.unref();
-  if (reminderTimer.unref) reminderTimer.unref();
-  console.log(`Lembretes automáticos ativos a cada ${REMINDERS_INTERVAL_MINUTES} min (primeira varredura em ${REMINDERS_INITIAL_DELAY_SECONDS}s).`);
+/* Scheduler único: um timer só, tarefas sequenciais e lock de instância.
+   Evita vários intervals acordando o processo e, se a Hostinger subir mais
+   de uma instância, só a dona do lock MySQL executa as varreduras. */
+let schedulerTimer = null;
+let schedulerRunning = false;
+let schedulerLockHeld = false;
+let schedulerNextReminderAt = Date.now() + REMINDERS_INITIAL_DELAY_SECONDS * 1000;
+let schedulerNextAuthPurgeAt = Date.now() + 24 * 3600e3;
+async function schedulerTick() {
+  if (schedulerRunning || shuttingDown) return;
+  schedulerRunning = true;
+  try {
+    if (!schedulerLockHeld) {
+      schedulerLockHeld = store.acquireSchedulerLock ? await store.acquireSchedulerLock('psi-social-scheduler') : true;
+      if (!schedulerLockHeld) return;
+    }
+    await expireHoldsFromScheduler();
+    const now = Date.now();
+    if (REMINDERS_ENABLED && now >= schedulerNextReminderAt && reminderActiveOrQueued === 0) {
+      schedulerNextReminderAt = now + REMINDERS_INTERVAL_MINUTES * 60e3;
+      await runReminders({ source: 'scheduler' });
+    }
+    if (now >= schedulerNextAuthPurgeAt) {
+      schedulerNextAuthPurgeAt = now + 24 * 3600e3;
+      await purgeExpiredAuthArtifacts();
+    }
+  } catch (err) {
+    console.error('scheduler', err && err.message ? err.message : err);
+  } finally { schedulerRunning = false; }
 }
-/* Expiração de operações não pagas (10 min): varredura própria a cada
-   minuto, independente dos lembretes, para agenda/financeiro nunca
-   mostrarem operação vencida mesmo sem ninguém abrir o site. */
-let paymentExpiryTimer = null;
-function startPaymentExpiryScheduler() {
-  if (paymentExpiryTimer) return;
-  const tick = () => expireHoldsFromScheduler().catch(err => console.error('payment_expiry_scheduler', err && err.message ? err.message : err));
-  const initial = setTimeout(tick, 15e3);
-  paymentExpiryTimer = setInterval(tick, 60e3);
+function startSchedulers() {
+  if (schedulerTimer) return;
+  const initial = setTimeout(schedulerTick, 15e3);
   if (initial.unref) initial.unref();
-  if (paymentExpiryTimer.unref) paymentExpiryTimer.unref();
+  schedulerTimer = setInterval(schedulerTick, 60e3);
+  if (schedulerTimer.unref) schedulerTimer.unref();
+  console.log(REMINDERS_ENABLED
+    ? `Scheduler único ativo (expiração 1 min; lembretes ${REMINDERS_INTERVAL_MINUTES} min).`
+    : 'Scheduler único ativo (lembretes desligados).');
 }
 app.post('/api/admin/reminders/run', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const dryRun = Boolean((req.body || {}).dryRun);
@@ -9770,13 +9773,31 @@ app.use((err, req, res, next) => { // último recurso: JSON limpo, sem stack par
   res.status(500).json({ error: 'Erro interno. Tente novamente.' });
 });
 
+let httpServer = null;
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Encerrando (${signal})...`);
+  if (schedulerTimer) clearInterval(schedulerTimer);
+  const force = setTimeout(() => process.exit(0), 10000);
+  if (force.unref) force.unref();
+  try {
+    if (httpServer) await new Promise(resolve => httpServer.close(resolve));
+    if (store.releaseSchedulerLock) await store.releaseSchedulerLock();
+    if (store.close) await store.close();
+  } catch (err) { console.error('shutdown', err && err.message ? err.message : err); }
+  clearTimeout(force);
+  process.exit(0);
+}
+process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+
 store.init()
   .then(seed)
   .then(() => purgeExpiredAuthArtifacts().catch(err => console.error('auth_purge_boot', err && err.message ? err.message : err)))
-  .then(() => app.listen(PORT, () => {
+  .then(() => { httpServer = app.listen(PORT, () => {
     console.log(`PSI Social rodando na porta ${PORT} (store: ${store.kind})`);
-    startReminderScheduler();
-    startPaymentExpiryScheduler();
-    startAuthPurgeScheduler();
-  }))
+    startSchedulers();
+  }); })
   .catch(err => { console.error('Falha ao iniciar:', err); process.exit(1); });
