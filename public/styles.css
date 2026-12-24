@@ -4267,3 +4267,113 @@ body:not(.panel-mode) footer.site-footer{
 .company-kpis .stat{line-height:1.1}
 .company-admin-row .badge,.company-employee-row .badge{width:fit-content;justify-self:start}
 @media (max-width:480px){.topbar .brand{font-size:.95rem;gap:.35rem}.topbar .brand-mark{width:36px;height:36px}.topbar .nav-cta,.topbar .nav-enter{padding:.55rem .7rem;font-size:.92rem}}
+
+/* ============================================================
+   v88 — tablet sem corte (vídeo Willian 24/12)
+   Em retrato o hero empilha; a legenda sai de cima da foto e
+   o rosto fica inteiro, com margem. Todas as grades públicas
+   usam minmax(0,1fr) entre 600–1100px, sem overflow lateral.
+   ============================================================ */
+html,body{max-width:100%;overflow-x:clip}
+@media(min-width:600px) and (max-width:1100px){
+  body:not(.panel-mode) .topbar,
+  body:not(.panel-mode) main,
+  body:not(.panel-mode) footer.site-footer{
+    width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+  body:not(.panel-mode) main{
+    margin-inline:auto;padding-inline:clamp(1rem,3vw,1.75rem)}
+  body:not(.panel-mode) .topbar{
+    gap:.65rem;padding-inline:clamp(.85rem,2.5vw,1.4rem)}
+  body:not(.panel-mode) .brand{min-width:0;flex:0 1 auto}
+  body:not(.panel-mode) .topbar nav{
+    min-width:0;max-width:100%;flex:1 1 auto;flex-wrap:nowrap;
+    justify-content:flex-end;gap:.12rem;overflow:visible}
+  body:not(.panel-mode) .topbar nav button,
+  body:not(.panel-mode) .topbar .nav-panel-link{
+    min-width:0;padding-inline:clamp(.42rem,1.1vw,.72rem);
+    white-space:nowrap}
+  body:not(.panel-mode) main>*,
+  body:not(.panel-mode) section,
+  body:not(.panel-mode) .card,
+  body:not(.panel-mode) .hero,
+  body:not(.panel-mode) .hero-clean{
+    min-width:0;max-width:100%;box-sizing:border-box}
+  body:not(.panel-mode) .grid,
+  body:not(.panel-mode) .entry-choice-grid,
+  body:not(.panel-mode) .service-grid,
+  body:not(.panel-mode) .plan-grid,
+  body:not(.panel-mode) .booking-choice-grid,
+  body:not(.panel-mode) .company-public-grid,
+  body:not(.panel-mode) .guest-service-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;max-width:100%}
+  body:not(.panel-mode) .steps-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;max-width:100%}
+  body:not(.panel-mode) .trust-band{
+    grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;max-width:100%}
+  body:not(.panel-mode) .grid>*,
+  body:not(.panel-mode) .entry-choice-grid>*,
+  body:not(.panel-mode) .service-grid>*,
+  body:not(.panel-mode) .plan-grid>*,
+  body:not(.panel-mode) .booking-choice-grid>*,
+  body:not(.panel-mode) .company-public-grid>*,
+  body:not(.panel-mode) .guest-service-grid>*,
+  body:not(.panel-mode) .steps-grid>*,
+  body:not(.panel-mode) .trust-band>*{
+    min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:break-word}
+  body:not(.panel-mode) .hero-copy,
+  body:not(.panel-mode) .hero-photo-card{min-width:0;max-width:100%}
+  body:not(.panel-mode) .hero-photo{overflow:hidden}
+  body:not(.panel-mode) .hero-photo img{
+    width:100%;max-width:100%;object-fit:cover;object-position:50% 7%}
+  /* Legenda abaixo da imagem no tablet: nunca cobre boca/queixo. */
+  body:not(.panel-mode) .hero-photo figcaption{
+    position:static;padding:.72rem .95rem;background:var(--petrol-deep)}
+  body:not(.panel-mode) .who-band{
+    flex-wrap:wrap;min-width:0;max-width:100%;box-sizing:border-box}
+  body:not(.panel-mode) .who-photo{flex:0 1 190px;min-width:0}
+  body:not(.panel-mode) .who-photo img{
+    width:100%;height:240px;max-width:100%;object-fit:cover;object-position:50% 7%}
+  body:not(.panel-mode) .who-copy{flex:1 1 280px;min-width:0}
+  body:not(.panel-mode) .site-footer .footer-inner{
+    width:100%;max-width:1120px;box-sizing:border-box;
+    padding-inline:clamp(1rem,3vw,1.75rem)}
+  body:not(.panel-mode) .site-footer .footer-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:1.8rem}
+  body:not(.panel-mode) .table-wrap{max-width:100%;overflow-x:auto}
+  body:not(.panel-mode) img{max-width:100%}
+}
+/* Tablet em retrato: uma coluna, foto larga e rosto com respiro. */
+@media(min-width:600px) and (max-width:900px){
+  body:not(.panel-mode) .hero,
+  body:not(.panel-mode) .hero-clean{
+    grid-template-columns:minmax(0,1fr);gap:1.25rem;
+    padding:clamp(1.2rem,3.5vw,1.7rem)}
+  body:not(.panel-mode) .hero h1{max-width:16ch}
+  body:not(.panel-mode) .hero-photo-card{
+    width:min(100%,560px);max-width:560px;justify-self:center;margin-inline:auto}
+  body:not(.panel-mode) .hero-photo img{height:clamp(310px,46vw,380px)}
+}
+/* Tablet em paisagem: duas colunas fluidas, sem largura fixa estourando. */
+@media(min-width:901px) and (max-width:1100px){
+  body:not(.panel-mode) .hero,
+  body:not(.panel-mode) .hero-clean{
+    grid-template-columns:minmax(0,1fr) minmax(280px,330px);
+    gap:clamp(1.2rem,2.5vw,1.8rem);padding:1.45rem}
+  body:not(.panel-mode) .hero-photo-card{
+    width:100%;max-width:330px;justify-self:end}
+  body:not(.panel-mode) .hero-photo img{height:285px}
+}
+@media(min-width:600px) and (max-width:1180px){
+  body:not(.panel-mode) .hero-photo img{object-position:50% 0}
+  body:not(.panel-mode) .who-photo img{object-position:50% 0}
+}
+@media(min-width:1101px) and (max-width:1180px){
+  body:not(.panel-mode) .hero,
+  body:not(.panel-mode) .hero-clean{
+    grid-template-columns:minmax(0,1fr) minmax(290px,330px);
+    gap:1.6rem;min-width:0;max-width:100%;box-sizing:border-box}
+  body:not(.panel-mode) .hero-photo-card{width:100%;max-width:330px;justify-self:end}
+  body:not(.panel-mode) .hero-photo img{height:285px;object-fit:cover}
+  body:not(.panel-mode) .hero-photo figcaption{
+    position:static;padding:.72rem .95rem;background:var(--petrol-deep)}
+}
