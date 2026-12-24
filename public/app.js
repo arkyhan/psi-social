@@ -850,7 +850,7 @@ const views = {
     const next = (pub.nextSlots || []).slice(0, 3);
     app.innerHTML = `
     <div class="hero hero-clean">
-      <div>
+      <div class="hero-copy">
         <p class="eyebrow">Clínica de psicologia online</p>
         <h1>Cuidado psicológico, com calma e sigilo.</h1>
         <p class="lead">Sessões online de 50 minutos, em dias úteis. Você escolhe o atendimento, a data e o horário — sem sair de casa.</p>
@@ -858,6 +858,11 @@ const views = {
           <button class="btn primary btn-lg" data-nav="booking">Quero agendar agora</button>
           <button class="btn btn-lg" data-nav="services">Ver atendimentos</button>
         </div>
+        <ul class="hero-facts" aria-label="Informações do atendimento">
+          <li><strong>50 minutos</strong><span>por sessão, por vídeo</span></li>
+          <li><strong>Sigilo profissional</strong><span>conforme a ética da psicologia</span></li>
+          <li><strong>Horário marcado</strong><span>confirmação após o pagamento</span></li>
+        </ul>
       </div>
       <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
         <figure class="hero-photo">
@@ -894,7 +899,7 @@ const views = {
       <li><strong>Profissional identificada</strong><span>Bruna Rafaela Vieira Rocha · CRP 04/87168</span></li>
       <li><strong>Pagamento online</strong><span>via Mercado Pago, com confirmação automática</span></li>
     </ul>
-    <section class="section-clean">
+    <section class="section-clean home-services">
       <div class="section-head"><div><p class="eyebrow">Atendimentos</p><h2>Como podemos ajudar</h2></div>
       <button class="btn" data-nav="services">Detalhes</button></div>
       <div class="grid service-grid">
@@ -902,7 +907,7 @@ const views = {
       </div>
     </section>
 
-    <section class="section-clean">
+    <section class="section-clean home-steps">
       <p class="eyebrow">Como funciona</p><h2>Em três passos</h2>
       <ol class="steps-grid">
         <li class="card step-card"><span class="step-num">1</span><h3>Escolha</h3><p class="muted">Atendimento, data e horário que cabem na sua rotina.</p></li>
@@ -923,7 +928,7 @@ const views = {
       <button class="btn primary" data-nav="booking">Quero agendar agora</button>
     </section>
 
-    <section class="section-clean">
+    <section class="section-clean home-faq">
       <p class="eyebrow">Dúvidas frequentes</p><h2>Antes de agendar</h2>
       <div class="faq">
         <details><summary>A sessão é mesmo online?</summary><p>Sim. Todas as sessões acontecem por vídeo, com duração de 50 minutos. O link é enviado entre 24h e 2h antes do horário.</p></details>
