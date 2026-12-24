@@ -4266,3 +4266,11 @@ body.modal-open{
   .modal-overlay,.modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay,.reschedule-overlay{background:rgba(0,0,0,.84)}
   .modal-card,.action-modal-card,.notification-popup-card{background:var(--surface,#172326)}
 }
+
+/* v77 — sem CPF no paciente + repetir a cada 15 dias */
+.booking-recurrence{display:grid;gap:.3rem;margin-top:.5rem}
+.booking-recurrence select{min-height:48px;width:100%}
+@media(max-width:760px){
+  .manual-schedule-card .schedule-modal-body{display:block;overflow-y:auto}
+  .manual-schedule-card .manual-step{position:static}
+}

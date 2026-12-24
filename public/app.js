@@ -1101,7 +1101,7 @@ const guestBookingState = (() => {
     service: saved.service || selectedService || 'Terapia',
     psychologistId: saved.psychologistId || '',
     date: saved.date || '', slot: saved.slot || '',
-    month: saved.month || '', name: '', cpf: '', email: '', phone: '', termsAccepted: false,
+    month: saved.month || '', name: '', email: '', phone: '', termsAccepted: false,
   };
 })();
 function saveGuestBookingChoices() {
@@ -1180,7 +1180,7 @@ async function guestBooking() {
       <p class="eyebrow">Agendar · Consulta avulsa</p>
       <h1>Escolha tipo, dia e hora</h1>
       <p><button type="button" class="link-btn" id="guestChangeMode">← Trocar: consulta avulsa ou plano de créditos</button></p>
-      <p class="lead">Sem criar senha agora. Só no final pedimos nome, CPF, e-mail e telefone, na mesma tela.</p>
+      <p class="lead">Sem criar senha agora. Só no final pedimos nome, e-mail e telefone, na mesma tela.</p>
       <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
       <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
     </div>
@@ -1374,7 +1374,7 @@ function guestBookingPayload() {
   return {
     service: guestBookingState.service, slot: guestBookingState.slot,
     psychologistId: guestBookingState.psychologistId || undefined,
-    name: guestBookingState.name.trim(), cpf: guestBookingState.cpf.replace(/\D/g, ''),
+    name: guestBookingState.name.trim(),
     email: guestBookingState.email.trim(), phone: guestBookingState.phone.replace(/\D/g, ''),
     termsAccepted: guestBookingState.termsAccepted === true,
   };
@@ -1390,7 +1390,6 @@ function openGuestQuickRegisterModal() {
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
         <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
-        <label>CPF<input name="cpf" required inputmode="numeric" autocomplete="off" enterkeyhint="next" value="${esc(maskCpfClient(guestBookingState.cpf))}" placeholder="000.000.000-00"></label>
         <label>E-mail <span class="guest-label-hint">(confirmação e link da sessão chegam aqui)</span><input name="email" type="email" required inputmode="email" autocomplete="email" enterkeyhint="next" value="${esc(guestBookingState.email)}" placeholder="voce@exemplo.com"></label>
         <label>Telefone/WhatsApp<input name="phone" type="tel" required inputmode="tel" autocomplete="tel" enterkeyhint="done" value="${esc(maskPhoneClient(guestBookingState.phone))}" placeholder="(00) 00000-0000"></label>
         <label class="small check guest-terms"><input name="termsAccepted" type="checkbox" ${guestBookingState.termsAccepted ? 'checked' : ''}> Li e aceito os <button type="button" class="link-btn" data-guest-terms>Termos e a política de privacidade</button>.</label>
@@ -1409,14 +1408,12 @@ function openGuestQuickRegisterModal() {
   const submitBtn = overlay.querySelector('#guestQuickSubmit');
   const syncState = () => {
     guestBookingState.name = form.elements.name.value;
-    guestBookingState.cpf = form.elements.cpf.value;
     guestBookingState.email = form.elements.email.value;
     guestBookingState.phone = form.elements.phone.value;
     guestBookingState.termsAccepted = form.elements.termsAccepted.checked;
     saveGuestBookingChoices();
   };
   form.addEventListener('input', (e) => {
-    if (e.target.name === 'cpf') e.target.value = maskCpfClient(e.target.value);
     if (e.target.name === 'phone') e.target.value = maskPhoneClient(e.target.value);
     syncState();
   });
@@ -1435,7 +1432,6 @@ function openGuestQuickRegisterModal() {
     actionsEl.innerHTML = '';
     const payload = guestBookingPayload();
     if (payload.name.split(/\s+/).filter(Boolean).length < 2) { errorEl.textContent = 'Informe seu nome completo.'; form.elements.name.focus(); return; }
-    if (!validCpfClient(payload.cpf)) { errorEl.textContent = 'Informe um CPF válido.'; form.elements.cpf.focus(); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) { errorEl.textContent = 'Informe um e-mail válido.'; form.elements.email.focus(); return; }
     if (![10, 11].includes(payload.phone.replace(/^55(?=\d{10,11}$)/, '').length)) { errorEl.textContent = 'Informe um telefone/WhatsApp válido com DDD.'; form.elements.phone.focus(); return; }
     if (!payload.termsAccepted) { errorEl.textContent = 'Aceite os Termos e a política de privacidade para continuar.'; form.elements.termsAccepted.focus(); return; }
@@ -2322,7 +2318,7 @@ async function clientDashboard() {
           <strong id="sumWhen">Nenhum horário escolhido</strong>
           <span class="muted small"><span id="sumService">—</span> · <span id="sumPsych">—</span> · 50 min online</span>
           <span class="muted small">Avulsa: primeira consulta ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Ou use 1 crédito de plano. Reserva por 10 minutos.</span>
-          <span class="error small" id="bookError" role="alert"></span>
+          <label class="booking-recurrence">Repetir<select id="bookRecurrence"><option value="1">Só esta consulta</option><option value="2">A cada 15 dias — 2 consultas</option><option value="3">A cada 15 dias — 3 consultas</option><option value="4">A cada 15 dias — 4 consultas</option><option value="6">A cada 15 dias — 6 consultas</option><option value="8">A cada 15 dias — 8 consultas</option><option value="12">A cada 15 dias — 12 consultas</option></select><span class="muted small">A cada 15 dias usa 1 crédito por consulta. Avulsa é uma por vez.</span></label><span class="error small" id="bookError" role="alert"></span>
         </div>
         <div class="booking-actions">
           <button class="btn primary btn-lg" id="bookPay" disabled>Agendar avulsa e pagar</button>
@@ -2421,9 +2417,11 @@ async function clientDashboard() {
     const psych = psychs.find(x => x.id === selectedPsychologist);
     $('sumService').textContent = selectedService || '—';
     $('sumPsych').textContent = psych ? `${psych.name} · ${psych.crp}` : '—';
-    $('sumWhen').textContent = selectedSlot ? `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}` : 'Nenhum horário escolhido';
-    $('bookPay').disabled = !selectedSlot;
-    const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) bookCreditBtn.disabled = !selectedSlot || !credits;
+    const occ = Number($('bookRecurrence')?.value || 1);
+    $('sumWhen').textContent = selectedSlot ? `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''}` : 'Nenhum horário escolhido';
+    $('bookPay').disabled = !selectedSlot || occ > 1;
+    $('bookPay').textContent = occ > 1 ? 'Avulsa: uma por vez' : 'Agendar avulsa e pagar';
+    const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) { bookCreditBtn.disabled = !selectedSlot || credits < occ; bookCreditBtn.textContent = occ > 1 ? `Usar ${occ} créditos (${credits} disponíveis)` : `Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})`; }
     const info = $('psychInfo');
     if (info && psych) info.innerHTML = `Com <strong>${esc(psych.name)}</strong>, psicóloga · ${esc(psych.crp)}.`;
   }
@@ -2639,6 +2637,7 @@ async function clientDashboard() {
     monthAvailability = {};
     renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   });
+  $('bookRecurrence')?.addEventListener('change', updateSummary);
   renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   const panel = $('bookingPanel');
   const openBtn = $('openBooking');
@@ -2664,7 +2663,8 @@ async function clientDashboard() {
     $('bookError').textContent = '';
     $('bookPay').disabled = true; const bc = $('bookCredit'); if (bc) bc.disabled = true;
     try {
-      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit, psychologistId: selectedPsychologist }) });
+      const occ = Number($('bookRecurrence')?.value || 1);
+      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit, psychologistId: selectedPsychologist, ...(occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
       toast(out.message || 'Consulta confirmada com crédito!');
       if (out.payment) checkout(out.payment.id); else await views.clientArea();
     } catch (err) {
@@ -2675,7 +2675,8 @@ async function clientDashboard() {
   const bookCreditBtn2 = $('bookCredit');
   if (bookCreditBtn2) bookCreditBtn2.onclick = async () => {
     if (!selectedSlot) return toast('Escolha dia e horário.');
-    const ok = await confirmModal(`Usar 1 crédito para confirmar ${selectedService} em ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}?`, { confirmLabel: 'Usar 1 crédito' });
+    const occ = Number($('bookRecurrence')?.value || 1);
+    const ok = await confirmModal(occ > 1 ? `Usar ${occ} créditos para confirmar ${occ} consultas de ${selectedService}, a cada 15 dias, começando em ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}?` : `Usar 1 crédito para confirmar ${selectedService} em ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}?`, { confirmLabel: occ > 1 ? `Usar ${occ} créditos` : 'Usar 1 crédito' });
     if (ok) book(true);
   };
   window.setClientBookingMode(bookingEntryMode);
@@ -3061,7 +3062,7 @@ window.openQuickAdd = async (presetSlot = '') => {
   <div class="modal-card reschedule-card quick-add-card schedule-modal-card" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle">
     <div class="booking-panel-head">
       <div><p class="eyebrow">Agenda · adicionar</p><h2 id="quickAddTitle">Adicionar alguém</h2>
-      <p class="muted small">Paciente externo/manual na sua agenda. Busque quem já existe ou cadastre só com nome, telefone, e-mail e CPF.</p></div>
+      <p class="muted small">Paciente externo/manual na sua agenda. Busque quem já existe ou cadastre só com nome, telefone e e-mail.</p></div>
       <button type="button" class="btn" id="qaClose" data-modal-own-close aria-label="Fechar">Fechar</button>
     </div>
     <form id="qaForm" class="schedule-modal-body quick-add-body" autocomplete="off">
@@ -3074,7 +3075,6 @@ window.openQuickAdd = async (presetSlot = '') => {
           <label>Nome completo<input id="qaName" maxlength="160" autocomplete="name" placeholder="Nome completo"></label>
           <label>Telefone/WhatsApp<input id="qaPhone" type="tel" maxlength="40" autocomplete="tel" placeholder="(00) 00000-0000"></label>
           <label>E-mail<input id="qaEmail" type="email" autocomplete="email" placeholder="paciente@exemplo.com"></label>
-          <label>CPF<input id="qaCpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00"></label>
         </div>
       </fieldset>
       <fieldset><legend>2. Consulta</legend>
@@ -3090,6 +3090,7 @@ window.openQuickAdd = async (presetSlot = '') => {
             <option value="pay_later">Não pago — pagar depois</option>
             <option value="courtesy">Cortesia (sem cobrança)</option>
           </select></label>
+          <label>Repetir<select id="qaRecurrence"><option value="1">Só esta consulta</option><option value="2">A cada 15 dias — 2 consultas</option><option value="3">A cada 15 dias — 3 consultas</option><option value="4">A cada 15 dias — 4 consultas</option><option value="6">A cada 15 dias — 6 consultas</option><option value="8">A cada 15 dias — 8 consultas</option><option value="12">A cada 15 dias — 12 consultas</option></select><span class="muted small">Mesmo horário, a cada 15 dias (o dia da semana muda). Valor e status valem por consulta.</span></label>
           <label id="qaPaidAtRow" hidden>Data do pagamento<input id="qaPaidAt" type="date" value="${dayKey(new Date().toISOString())}"></label>
           <label id="qaMethodRow" hidden>Forma (opcional)<select id="qaMethod">
             <option value="">Não informar</option><option value="pix">Pix</option><option value="dinheiro">Dinheiro</option>
@@ -3127,8 +3128,9 @@ window.openQuickAdd = async (presetSlot = '') => {
     const slot = $('qaSlot').value;
     const status = $('qaPayStatus').value;
     const who = selectedPatient ? selectedPatient.name : ($('qaName').value.trim() || 'novo paciente');
+    const occ = Number($('qaRecurrence')?.value || 1);
     $('qaSummary').textContent = slot
-      ? `${who} · ${$('qaService').value} · ${fmtDayLong(slot)} às ${fmtTime(slot)} · ${status === 'courtesy' ? 'Cortesia' : money(Number($('qaPrice').value) || 0)} · ${MANUAL_PAYMENT_LABELS[status]}`
+      ? `${who} · ${$('qaService').value} · ${fmtDayLong(slot)} às ${fmtTime(slot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''} · ${status === 'courtesy' ? 'Cortesia' : `${money(Number($('qaPrice').value) || 0)} por consulta${occ > 1 ? ` · total ${money((Number($('qaPrice').value) || 0) * occ)}` : ''}`} · ${MANUAL_PAYMENT_LABELS[status]}`
       : 'Escolha um horário livre para continuar.';
     $('qaSubmit').disabled = submitting || !slot;
   };
@@ -3165,7 +3167,7 @@ window.openQuickAdd = async (presetSlot = '') => {
         $('qaResults').innerHTML = list.length
           ? list.map(pt => `<button type="button" class="qa-result" data-qa-patient="${esc(pt.id)}">
               <strong>${esc(pt.name)}</strong><span class="muted small">${esc(pt.email || 'sem e-mail')}${pt.phone ? ' · ' + esc(pt.phone) : ''}${pt.pendingAmount > 0 ? ` · ${money(pt.pendingAmount)} a receber` : ''}</span></button>`).join('')
-          : '<p class="muted small">Nenhum cliente atribuído com esse nome. Cadastre abaixo só com nome, telefone, e-mail e CPF.</p>';
+          : '<p class="muted small">Nenhum cliente atribuído com esse nome. Cadastre abaixo só com nome, telefone e e-mail.</p>';
         $('qaResults').querySelectorAll('[data-qa-patient]').forEach(btn => btn.addEventListener('click', () => {
           selectedPatient = list.find(pt => String(pt.id) === btn.dataset.qaPatient);
           $('qaSelected').hidden = false;
@@ -3187,6 +3189,7 @@ window.openQuickAdd = async (presetSlot = '') => {
   ['qaName', 'qaService', 'qaPrice', 'qaSlot'].forEach(id => $(id).addEventListener('input', summary));
   $('qaSlot').addEventListener('change', summary);
   $('qaPayStatus').addEventListener('change', syncPay);
+  $('qaRecurrence').addEventListener('change', summary);
   $('qaDate').addEventListener('change', () => { presetSlot = ''; loadSlots(); });
 
   $('qaForm').addEventListener('submit', async (e) => {
@@ -3210,7 +3213,6 @@ window.openQuickAdd = async (presetSlot = '') => {
           name: $('qaName').value.trim(),
           email: $('qaEmail').value.trim(),
           phone: $('qaPhone').value.trim(),
-          cpf: $('qaCpf').value.trim(),
           assignedPsychologistId: me.id,
         }) });
         patient = created.patient;
@@ -3221,6 +3223,7 @@ window.openQuickAdd = async (presetSlot = '') => {
         service: $('qaService').value,
         slot, price, amount: price,
         paymentStatus: status,
+        ...(Number($('qaRecurrence').value) > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: Number($('qaRecurrence').value) } : {}),
         generatePaymentLink: ['pending', 'pay_later'].includes(status) && $('qaGenLink').checked,
         sendEmail: Boolean(patient.email),
       };
@@ -3232,7 +3235,7 @@ window.openQuickAdd = async (presetSlot = '') => {
       const out = await api(`/api/manual-patients/${encodeURIComponent(patient.id)}/appointments`,
         { method: 'POST', body: JSON.stringify(payload) });
       const linkNote = out.paymentLink ? ' Link de pagamento gerado e enviado/copiável na consulta.' : '';
-      psychState.flash = `${patient.name} adicionado(a) em ${fmtDayLong(slot)} às ${fmtTime(slot)} · ${MANUAL_PAYMENT_LABELS[status]}${status === 'courtesy' ? '' : ' · ' + money(price)}. Horário bloqueado na agenda pública e refletido no financeiro.${linkNote}`;
+      psychState.flash = out.message || `${patient.name} adicionado(a) em ${fmtDayLong(slot)} às ${fmtTime(slot)}.`;
       psychState.date = dayKey(slot);
       const { y, m } = psychParseKey(psychState.date);
       psychState.calYear = y; psychState.calMonth = m;
@@ -3441,7 +3444,7 @@ function manualPatientCardHtml(p) {
   const shown = appts.slice(0, 10);
   const expanded = String(manualState.expandedId || '') === String(p.id)
     || (manualState.markPaidFor || '').startsWith(`${p.id}:`);
-  const line = [p.cpfMasked ? `CPF ${p.cpfMasked}` : 'CPF não informado', fmtPhone(p.phone) || 'Sem telefone', p.email || 'Sem e-mail'].join(' · ');
+  const line = [p.cpfMasked ? `CPF ${p.cpfMasked}` : null, fmtPhone(p.phone) || 'Sem telefone', p.email || 'Sem e-mail'].filter(Boolean).join(' · ');
   const next = p.nextAppointmentAt ? fmtDate(p.nextAppointmentAt) : 'Sem próxima consulta';
   return `<article class="patient-row${archived ? ' is-archived' : ''}${expanded ? ' is-open' : ''}">
     <div class="patient-row-main patient-row-phonebook">
@@ -3454,7 +3457,7 @@ function manualPatientCardHtml(p) {
     </div>
     ${expanded ? `<div class="patient-row-details">
       <dl class="patient-detail-grid">
-        <div><dt>CPF</dt><dd>${esc(p.cpf || p.cpfMasked || 'Não informado')}</dd></div>
+        ${(p.cpf || p.cpfMasked) ? `<div><dt>CPF</dt><dd>${esc(p.cpf || p.cpfMasked)}</dd></div>` : ''}
         ${p.birthDate ? `<div><dt>Data de nascimento</dt><dd>${esc(fmtDateOnly(p.birthDate))}${p.age != null ? ` · ${p.age} ano(s)` : ''}</dd></div>` : ''}
         <div><dt>Ativo</dt><dd>${p.active === false || archived ? 'Não' : 'Sim'}</dd></div>
         <div><dt>Telefone</dt><dd>${esc(fmtPhone(p.phone) || 'Não informado')}</dd></div>
@@ -3486,7 +3489,7 @@ function manualPatientsListHtml() {
     return emptyState(q ? 'Nenhum paciente encontrado' : 'Nenhum paciente manual ainda',
       q ? 'Ajuste a busca ou cadastre um novo paciente manual pelo botão Novo paciente.' : 'Use o botão Novo paciente para cadastrar quem é atendido fora do fluxo de conta do cliente.');
   }
-  return `<p class="muted small">${manualState.pagination?.total ?? list.length} paciente(s)${q ? ` para “${esc(q)}”` : ''} · lista telefônica: nome, CPF mascarado, telefone e e-mail · detalhes ao clicar</p>
+  return `<p class="muted small">${manualState.pagination?.total ?? list.length} paciente(s)${q ? ` para “${esc(q)}”` : ''} · lista telefônica: nome, telefone e e-mail · detalhes ao clicar</p>
   <div class="patient-list">${list.map(manualPatientCardHtml).join('')}</div>
   ${paginationHtml(manualState.pagination, 'manualPage', 'manual', 'pacientes')}`;
 }
@@ -3495,12 +3498,11 @@ function manualPatientFormHtml() {
     || (manualState.editingId ? manualState.patients.find(x => String(x.id) === String(manualState.editingId)) : null);
   return `<section class="card manual-form-card form-panel" id="manualPatientFormCard">
     <h3>${p ? `Editar cliente — ${esc(p.name || '')}` : 'Cadastrar cliente'}</h3>
-    <p class="muted small">Cadastro manual, sem login/senha: aparece na lista de Clientes como qualquer outro. Se a pessoa depois se cadastrar no site com o mesmo e-mail, o histórico é vinculado automaticamente. Só nome completo, telefone, e-mail e CPF.</p>
+    <p class="muted small">Cadastro manual, sem login/senha: aparece na lista de Clientes como qualquer outro. Se a pessoa depois se cadastrar no site com o mesmo e-mail, o histórico é vinculado automaticamente. Só nome completo, telefone e e-mail.</p>
     <form id="manualPatientForm" class="form-grid" data-patient-id="${p ? esc(p.id) : ''}">
       <label>Nome completo<input name="name" required maxlength="160" autocomplete="name" value="${esc(p?.name || '')}" placeholder="Nome do paciente"></label>
       <label>Telefone/WhatsApp<input name="phone" type="tel" autocomplete="tel" value="${esc(p?.phone || '')}" placeholder="(00) 00000-0000"></label>
       <label>E-mail<input name="email" type="email" autocomplete="email" value="${esc(p?.email || '')}" placeholder="paciente@exemplo.com"></label>
-      <label>CPF<input name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" value="${esc(p?.cpf || '')}" placeholder="000.000.000-00"></label>
       ${p ? `<label class="check"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}> <span>Paciente ativo</span></label>` : ''}
       <p class="error small span-2" id="manualPatientError" role="alert"></p>
       <div class="row-actions span-2">
@@ -3724,7 +3726,6 @@ async function onManualSubmit(e) {
       name: String(fd.get('name') || '').trim(),
       email: String(fd.get('email') || '').trim(),
       phone: String(fd.get('phone') || '').trim(),
-      cpf: String(fd.get('cpf') || '').trim(),
       ...(fd.has('active') || patientForm.dataset.patientId ? { active: fd.get('active') === 'on' } : {}),
     };
     const errorEl = document.getElementById('manualPatientError');
@@ -3854,6 +3855,7 @@ function openManualScheduleModal(patient) {
           <option value="pay_later">Não pago — pagar depois</option>
           <option value="courtesy">Cortesia (sem cobrança)</option>
         </select></label>
+        <label>Repetir<select id="mpRecurrence"><option value="1">Só esta consulta</option><option value="2">A cada 15 dias — 2 consultas</option><option value="3">A cada 15 dias — 3 consultas</option><option value="4">A cada 15 dias — 4 consultas</option><option value="6">A cada 15 dias — 6 consultas</option><option value="8">A cada 15 dias — 8 consultas</option><option value="12">A cada 15 dias — 12 consultas</option></select><span class="muted small">Mesmo horário, a cada 15 dias (o dia da semana muda). Valor e status valem por consulta; link de pagamento automático só da primeira.</span></label>
         <div id="mpPaidFields" class="form-grid span-2" hidden>
           <label>Data do pagamento<input id="mpPaidAt" type="date" value="${todayKey}" max="${todayKey}"></label>
           <label>Forma de pagamento (opcional)<select id="mpMethod">
@@ -3937,8 +3939,9 @@ function openManualScheduleModal(patient) {
   }
   function updateSummary() {
     const status = $('mpPayStatus').value;
+    const occ = Number($('mpRecurrence')?.value || 1);
     $('mpSummary').textContent = chosenSlot
-      ? `${$('mpService').value} · ${fmtDayLong(chosenSlot)} às ${fmtTime(chosenSlot)} · ${status === 'courtesy' ? 'Cortesia' : money(currentPrice())} · ${MANUAL_PAYMENT_LABELS[status]}`
+      ? `${$('mpService').value} · ${fmtDayLong(chosenSlot)} às ${fmtTime(chosenSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''} · ${status === 'courtesy' ? 'Cortesia' : `${money(currentPrice())} por consulta${occ > 1 ? ` · total ${money(currentPrice() * occ)}` : ''}`} · ${MANUAL_PAYMENT_LABELS[status]}`
       : 'Escolha data e horário';
     $('mpSubmit').disabled = submitting || !chosenSlot || !psychologistId;
   }
@@ -4113,11 +4116,12 @@ function openManualScheduleModal(patient) {
     const card = overlay.querySelector('.manual-schedule-card');
     card.innerHTML = `
       <p class="eyebrow">Agendamento manual</p>
-      <h2>Consulta agendada</h2>
+      <h2>${payload.recurrenceOccurrences > 1 ? 'Consultas agendadas' : 'Consulta agendada'}</h2>
       <div class="modal-details">
         <p><strong>${esc(patient.name || 'Paciente')}</strong> · ${esc(payload.service)}</p>
-        <p>${fmtDayLong(payload.slot)} às ${fmtTime(payload.slot)} (Brasília)</p>
-        <p>${status === 'courtesy' ? 'Cortesia — sem cobrança' : `${money(payload.price)} · ${MANUAL_PAYMENT_LABELS[status]}`}</p>
+        <p>${fmtDayLong(payload.slot)} às ${fmtTime(payload.slot)} (Brasília)${payload.recurrenceOccurrences > 1 ? ` · a cada 15 dias, ${payload.recurrenceOccurrences} consultas` : ''}</p>
+        ${Array.isArray(out.appointments) && out.appointments.length > 1 ? `<p class="muted">Datas: ${out.appointments.map(a => esc(fmtDate(a.slot))).join(' · ')}</p>` : ''}
+        <p>${status === 'courtesy' ? 'Cortesia — sem cobrança' : `${money(payload.price)} por consulta${payload.recurrenceOccurrences > 1 ? ` · total ${money(payload.price * payload.recurrenceOccurrences)}` : ''} · ${MANUAL_PAYMENT_LABELS[status]}`}</p>
         ${out.message ? `<p class="muted">${esc(out.message)}</p>` : ''}
         ${payload.sendEmail && patient.email ? `<p class="muted">${emailSent === false
           ? `O e-mail para ${esc(patient.email)} não pôde ser enviado agora — avise o paciente por outro canal.`
@@ -4162,6 +4166,7 @@ function openManualScheduleModal(patient) {
   $('mpService').addEventListener('change', updateSummary);
   $('mpPrice').addEventListener('input', updateSummary);
   $('mpPayStatus').addEventListener('change', syncPaymentFields);
+  $('mpRecurrence').addEventListener('change', updateSummary);
   $('mpCalPrev').addEventListener('click', () => setCalendarMonth(calYear, calMonth - 1));
   $('mpCalNext').addEventListener('click', () => setCalendarMonth(calYear, calMonth + 1));
   $('mpCalMonth').addEventListener('change', (e) => setCalendarMonth(calYear, Number(e.target.value)));
@@ -4191,6 +4196,7 @@ function openManualScheduleModal(patient) {
       price,
       amount: price,
       paymentStatus: status,
+      ...(Number($('mpRecurrence').value) > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: Number($('mpRecurrence').value) } : {}),
       generatePaymentLink: ['pending', 'pay_later'].includes(status) && $('mpGenLink').checked,
       sendEmail: Boolean(patient.email) && $('mpSendEmail').checked,
       paidOnSpot: status === 'paid', observations: $('mpObservations')?.value || '',
@@ -4931,7 +4937,7 @@ window.openReceptionSchedule = async () => {
         <span class="rs-select-chevron" aria-hidden="true">▾</span>
       </button>
       <div class="rs-dropdown" id="rsDropdown" hidden>
-        <label class="rs-search">Buscar paciente<input id="rsQ" type="search" placeholder="Nome, telefone, e-mail ou CPF" autocomplete="off" enterkeyhint="search"></label>
+        <label class="rs-search">Buscar paciente<input id="rsQ" type="search" placeholder="Nome, telefone ou e-mail" autocomplete="off" enterkeyhint="search"></label>
         <p class="muted small rs-meta" id="rsMeta" role="status">Digite pelo menos 2 letras ou números para buscar.</p>
         <div id="rsResults" class="rs-list" role="listbox" aria-label="Pacientes encontrados"></div>
         <button type="button" class="btn rs-more" id="rsMore" hidden>Carregar mais</button>
@@ -5038,7 +5044,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
   const payments = detail ? (detail.payments || []) : [];
   const perms = detail?.permissions || {};
   const archived = Boolean(c.archived || d.archived);
-  const line = [c.cpfMasked ? `CPF ${c.cpfMasked}` : 'CPF não informado', fmtPhone(c.phone) || 'Sem telefone', c.email || 'Sem e-mail'].join(' · ');
+  const line = [c.cpfMasked ? `CPF ${c.cpfMasked}` : null, fmtPhone(c.phone) || 'Sem telefone', c.email || 'Sem e-mail'].filter(Boolean).join(' · ');
   const next = c.nextAppointmentAt ? fmtDate(c.nextAppointmentAt) : 'Sem próxima consulta';
   const canEditAdmin = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const editForm = expanded && adminState.clientEditOpen && canEditAdmin ? `
@@ -5046,7 +5052,6 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       <label>Nome completo<input name="name" required maxlength="160" value="${esc(d.name || '')}"></label>
       <label>Telefone/WhatsApp<input name="phone" type="tel" value="${esc(d.phone || '')}" placeholder="(00) 00000-0000"></label>
       <label>E-mail${d.hasLogin ? ' de acesso' : ''}<input name="email" type="email" value="${esc(d.email || '')}" ${d.hasLogin && !hasRoleUi('administrador_geral') ? 'disabled' : ''} placeholder="cliente@exemplo.com"></label>
-      <label>CPF<input name="cpf" inputmode="numeric" maxlength="14" value="${esc(d.cpf || '')}" placeholder="000.000.000-00"></label>
       <label class="check"><input type="checkbox" name="active" ${d.active === false ? '' : 'checked'}> <span>Cliente ativo</span></label>
       <p class="error small span-2" id="clientEditError" role="alert"></p>
       <div class="row-actions span-2"><button type="submit" class="btn primary">Salvar alterações</button>
@@ -5079,7 +5084,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       </div>
       <dl class="patient-detail-grid">
         <div><dt>Origem</dt><dd>${clientOriginOf(c) === 'manual' ? 'Cadastro manual' : 'Cadastro pelo site'}${d.hasLogin ? ' · com login' : ' · sem login'}${(d.duplicateCount || c.duplicateCount) > 1 ? ' · registros vinculados exibidos juntos' : ''}</dd></div>
-        <div><dt>CPF</dt><dd>${esc(d.cpf || d.cpfMasked || 'Não informado')}</dd></div>
+        ${(d.cpf || d.cpfMasked) ? `<div><dt>CPF</dt><dd>${esc(d.cpf || d.cpfMasked)}</dd></div>` : ''}
         ${d.birthDate ? `<div><dt>Data de nascimento</dt><dd>${esc(fmtDateOnly(d.birthDate))}${d.age != null ? ` · ${d.age} ano(s)` : ''}</dd></div>` : ''}
         <div><dt>Ativo</dt><dd>${archived || d.active === false ? 'Não' : 'Sim'}</dd></div>
         <div><dt>Telefone</dt><dd>${esc(fmtPhone(d.phone) || 'Não informado')}</dd></div>

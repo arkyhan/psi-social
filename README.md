@@ -4,6 +4,12 @@ Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicó
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
 sessões de 50 minutos, dias úteis das 8h às 18h, pausa das 12h às 14h.
 
+## v77 — sem CPF no paciente + quinzenal
+
+- CPF não é mais pedido em agendamento/cadastro de paciente/cliente (visitante, manual, rápido e edição); CPF legado é preservado e só aparece se já existir. Funcionário/RH mantém CPF.
+- Agendamento manual e "Adicionar alguém" podem repetir a cada 15 dias (2–12 consultas, mesmo horário; dia da semana muda), validando a série inteira antes de criar. Valor/status valem por consulta; link Mercado Pago automático só da primeira.
+- Cliente logado pode repetir a cada 15 dias usando créditos (1 por consulta, validade conferida por data); avulsa continua uma por vez.
+
 ## Stack
 
 - Node.js >= 18 + Express (sem build; `npm install` e `npm start`)

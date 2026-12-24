@@ -703,7 +703,7 @@ async function resendPendingActivation(user, source) {
       `Olá, ${String(user.name || '').split(' ')[0]}.`,
       'Você já tem um registro na PSI Social com este e-mail. Para acessar sua área do cliente, crie sua senha pelo link seguro abaixo:',
       invite.activationUrl,
-      'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
+      'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, você pode agendar novamente pelo site informando nome, telefone e e-mail.',
       'Se não foi você, ignore este e-mail.',
     ], 'client_activation_resend', user.id);
   }
@@ -1208,7 +1208,7 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       activationLines = [
         'Se quiser acessar sua área do cliente, crie sua senha pelo link seguro abaixo (opcional):',
         invite.activationUrl,
-        'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, sua consulta continua confirmada e você pode agendar novamente pelo site informando nome, telefone, e-mail e CPF.',
+        'O link vale por 7 dias e só pode ser usado uma vez. Criar a senha é opcional: sem ativar, sua consulta continua confirmada e você pode agendar novamente pelo site informando nome, telefone e e-mail.',
       ];
       await audit(payer, 'client_activation_link_sent', payment.id);
     }
@@ -1845,8 +1845,8 @@ app.get('/api/availability/month', rateLimit({ windowMs: 60e3, max: 120, keyFn: 
 }));
 
 /* ---------- Agendamento visitante (poucos cliques) ----------
-   Visitante escolhe atendimento/data/hora e informa só nome, CPF,
-   e-mail e telefone. A cotação não cria nada; o cadastro pendente,
+   Visitante escolhe atendimento/data/hora e informa só nome,
+   e-mail e telefone (CPF não é pedido). A cotação não cria nada; o cadastro pendente,
    a trava de 10 minutos e o checkout só nascem no Continuar pagamento.
    Senha só depois do pagamento, pelo link de ativação por e-mail. */
 function normalizeBrPhone(value) {
@@ -1862,7 +1862,7 @@ async function resolveGuestBooking(body) {
   const cpf = cpfDigits(body.cpf);
   const phone = normalizeBrPhone(body.phone);
   if (name.trim().split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(name)) return { status: 400, error: 'Informe seu nome completo, sem símbolos especiais.' };
-  if (!isValidCpf(cpf)) return { status: 400, error: 'Informe um CPF válido.' };
+  if (cpf && !isValidCpf(cpf)) return { status: 400, error: 'CPF inválido.' };
   if (!isEmail(email)) return { status: 400, error: 'Informe um e-mail válido. É nele que você recebe a confirmação e o link para definir sua senha.' };
   if (!phone) return { status: 400, error: 'Informe um telefone/WhatsApp válido com DDD.' };
   if (body.termsAccepted !== true) return { status: 400, error: 'Aceite os Termos e a política de privacidade para continuar.' };
@@ -1876,15 +1876,15 @@ async function resolveGuestBooking(body) {
   if (!sanitizeSpecialties(psychologist.specialties).includes(service)) return { status: 400, error: 'Este atendimento não está disponível com a profissional escolhida.' };
   const users = await store.all('users');
   const byEmail = users.find(u => String(u.email || '').toLowerCase() === email);
-  const byCpf = users.find(u => cpfDigits(u.cpf) === cpf);
+  const byCpf = cpf ? users.find(u => cpfDigits(u.cpf) === cpf) : null;
   if (byEmail && byCpf && byEmail.id !== byCpf.id) {
     return { status: 409, code: 'ACCOUNT_REVIEW', error: 'Não foi possível confirmar estes dados com segurança. Entre na sua conta ou fale com a clínica pelo WhatsApp.' };
   }
   const existing = byEmail || byCpf || null;
   if (existing) {
     const sameEmail = String(existing.email || '').toLowerCase() === email;
-    const sameCpf = cpfDigits(existing.cpf) === cpf;
-    if (!sameEmail || (existing.cpf && !sameCpf)) {
+    const sameCpf = !cpf || cpfDigits(existing.cpf) === cpf;
+    if (!sameEmail || (cpf && existing.cpf && !sameCpf)) {
       return { status: 409, code: 'ACCOUNT_REVIEW', error: 'Não foi possível confirmar estes dados com segurança. Entre na sua conta ou fale com a clínica pelo WhatsApp.' };
     }
     const pendingNoPassword = !existing.passwordHash
@@ -1966,7 +1966,7 @@ app.post('/api/public/booking/checkout',
   } else {
     // Visitante nunca altera telefone/CPF/status de registro existente;
     // CPF ausente no registro é vinculado (conferido com e-mail na quote).
-    user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION, ...(user.cpf ? {} : { cpf: resolved.cpf }) });
+    user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION, ...(user.cpf || !resolved.cpf ? {} : { cpf: resolved.cpf }) });
   }
   if (held) {
     const heldPayment = payments.find(p => p.appointmentId === held.id && p.status === 'pending');
@@ -2020,6 +2020,9 @@ app.post('/api/appointments', requireAuth(['cliente']),
   wrap(async (req, res) => {
   await expireHolds();
   const { service, slot, useCredit, psychologistId } = req.body || {};
+  const recurrence = parseBiweeklyRecurrence(req.body || {});
+  if (recurrence.error) return res.status(400).json({ error: recurrence.error });
+  if (recurrence.occurrences > 1 && useCredit !== true) return res.status(400).json({ error: 'Repetir a cada 15 dias pelo site usa créditos do plano (1 crédito por consulta). Para consulta avulsa, agende uma por vez ou fale com a clínica.' });
   const settings = await getSettings();
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
   const psychologists = await psychologistProfiles();
@@ -2029,13 +2032,16 @@ app.post('/api/appointments', requireAuth(['cliente']),
   if (!SERVICES.includes(service)) return res.status(400).json({ error: 'Escolha um atendimento válido.' });
   const slotDate = new Date(slot);
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um horário futuro.' });
-  if (!(await isSlotAvailable(slotDate, psychologist.id))) return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.' });
+  const seriesSlots = biweeklySlots(slotDate, recurrence.occurrences);
+  for (const seriesSlot of seriesSlots) {
+    if (!(await isSlotAvailable(seriesSlot, psychologist.id))) return res.status(409).json({ error: `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível. Nenhuma consulta da série foi criada; escolha outro dia ou horário.` });
+  }
 
   const appointments = await store.all('appointments');
   const slotStart = slotDate.getTime();
   const ownOverlap = appointments.some(a => a.clientId === req.user.id
     && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
-    && Math.abs(new Date(a.slot).getTime() - slotStart) < 50*60e3);
+    && seriesSlots.some(seriesSlot => Math.abs(new Date(a.slot).getTime() - seriesSlot.getTime()) < 50*60e3));
   if (ownOverlap) return res.status(409).json({ error: 'Você já tem uma consulta neste horário. Escolha outro horário.' });
   const existingHoldEarly = appointments.find(a => a.clientId === req.user.id && a.status === 'held'
     && new Date(a.holdExpiresAt) > new Date());
@@ -2051,31 +2057,59 @@ app.post('/api/appointments', requireAuth(['cliente']),
 
   if (useCredit === true) {
     const userPlans = await store.all('user_plans');
-    const active = userPlans.filter(p => p.userId === req.user.id && p.status === 'active' && p.creditsRemaining > 0 && new Date(p.expiresAt) > slotDate).sort((a,b)=>new Date(a.expiresAt)-new Date(b.expiresAt))[0];
-    if (!active) return res.status(400).json({ error: 'Você não tem créditos ativos disponíveis.' });
-    const appt = await store.insert('appointments', {
-      id: uid('apt'), clientId: req.user.id, clientName: req.user.name, psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '', service, slot: slotDate.toISOString(),
-      status: 'confirmed', paymentMethod: 'credit', userPlanId: active.id, price, paidAmount: price, remainingDue: 0, psychologistDecision: 'pending', needsReassignment: false,
-      sessionLink: '', createdAt: nowIso(),
-    });
+    const activePlans = userPlans.filter(p => p.userId === req.user.id && p.status === 'active' && p.creditsRemaining > 0)
+      .sort((a,b)=>new Date(a.expiresAt)-new Date(b.expiresAt));
+    // Aloca 1 crédito por consulta, respeitando a validade de cada plano
+    // na data daquela consulta. Sem créditos para a série inteira, nada cria.
+    const allocation = []; const remainingByPlan = new Map(activePlans.map(p => [p.id, p.creditsRemaining]));
+    for (const seriesSlot of seriesSlots) {
+      const plan = activePlans.find(p => remainingByPlan.get(p.id) > 0 && new Date(p.expiresAt) > seriesSlot);
+      if (!plan) return res.status(400).json({ error: `Créditos insuficientes ou vencidos para ${recurrence.occurrences} consultas a cada 15 dias. Nenhuma consulta foi criada e nenhum crédito foi usado.` });
+      remainingByPlan.set(plan.id, remainingByPlan.get(plan.id) - 1);
+      allocation.push(plan);
+    }
+    const recurrenceGroupId = recurrence.occurrences > 1 ? uid('rec') : null;
+    const createdAppts = [];
     try {
-      await store.update('user_plans', active.id, { creditsRemaining: active.creditsRemaining - 1 });
-      await store.insert('credit_ledger', { id: uid('crd'), userId: req.user.id, userPlanId: active.id, appointmentId: appt.id, delta: -1, reason: `Consulta ${service} em ${slotDate.toISOString()}`, createdAt: nowIso() });
+      for (let index = 0; index < seriesSlots.length; index++) {
+        const seriesSlot = seriesSlots[index]; const plan = allocation[index];
+        const apptPrice = index === 0 ? price : PRICES.follow;
+        const appt = await store.insert('appointments', {
+          id: uid('apt'), clientId: req.user.id, clientName: req.user.name, psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '', service, slot: seriesSlot.toISOString(),
+          status: 'confirmed', paymentMethod: 'credit', userPlanId: plan.id, price: apptPrice, paidAmount: apptPrice, remainingDue: 0, psychologistDecision: 'pending', needsReassignment: false,
+          recurrenceGroupId, recurrenceIntervalDays: recurrence.occurrences > 1 ? 15 : null,
+          recurrenceIndex: recurrence.occurrences > 1 ? index + 1 : null,
+          recurrenceOccurrences: recurrence.occurrences > 1 ? recurrence.occurrences : null,
+          sessionLink: '', createdAt: nowIso(),
+        });
+        createdAppts.push(appt);
+      }
+      for (const plan of activePlans) {
+        const used = plan.creditsRemaining - remainingByPlan.get(plan.id);
+        if (used > 0) await store.update('user_plans', plan.id, { creditsRemaining: remainingByPlan.get(plan.id) });
+      }
+      for (let index = 0; index < createdAppts.length; index++) {
+        await store.insert('credit_ledger', { id: uid('crd'), userId: req.user.id, userPlanId: allocation[index].id, appointmentId: createdAppts[index].id, delta: -1, reason: `Consulta ${service} em ${createdAppts[index].slot}`, createdAt: nowIso() });
+      }
     } catch (err) {
-      await store.remove('appointments', appt.id).catch(() => null); // compensação: sem débito, sem consulta
+      for (const appt of createdAppts) await store.remove('appointments', appt.id).catch(() => null);
       throw err;
     }
-    await audit(req.user, 'appointment_credit', appt.id);
+    const appt = createdAppts[0];
+    await audit(req.user, 'appointment_credit', `${appt.id}:occurrences=${recurrence.occurrences}`);
     await sendTemplateEmail(req.user.email, 'Consulta confirmada — PSI Social', 'Consulta confirmada', [
       `Olá, ${req.user.name.split(' ')[0]}.`,
-      ...appointmentLines(appt, ['Consulta confirmada com crédito do seu plano.', 'O link da sessão será enviado entre 24h e 2h antes.']),
+      ...appointmentLines(appt, [
+        recurrence.occurrences > 1 ? `${recurrence.occurrences} consultas confirmadas a cada 15 dias, usando ${recurrence.occurrences} créditos: ${createdAppts.map(a => fmtDateTimeBr(a.slot)).join('; ')}.` : 'Consulta confirmada com crédito do seu plano.',
+        'O link da sessão será enviado entre 24h e 2h antes de cada consulta.',
+      ]),
     ], 'appointment_confirmed_credit', appt.id);
-    await createInternalNotifications({ userIds: [psychologist.id], type: 'novo_agendamento', title: 'Novo agendamento', body: `${req.user.name} · ${service} · ${fmtDateTimeBr(appt.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user }).catch(() => null);
+    await createInternalNotifications({ userIds: [psychologist.id], type: 'novo_agendamento', title: 'Novo agendamento', body: `${req.user.name} · ${service} · ${fmtDateTimeBr(appt.slot)}${recurrence.occurrences > 1 ? ` · repete a cada 15 dias (${recurrence.occurrences} consultas)` : ''}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user }).catch(() => null);
     await notifyAdmin('Novo agendamento confirmado — PSI Social', 'Novo agendamento', [
       `Cliente: ${req.user.name} (${req.user.email}).`,
-      ...appointmentLines(appt, ['Confirmado com crédito de plano.']),
+      ...appointmentLines(appt, [recurrence.occurrences > 1 ? `Confirmado com ${recurrence.occurrences} créditos, a cada 15 dias.` : 'Confirmado com crédito de plano.']),
     ], 'admin_new_appointment', appt.id);
-    return res.status(201).json({ appointment: clientAppointment(appt) });
+    return res.status(201).json({ appointment: clientAppointment(appt), appointments: createdAppts.map(clientAppointment), recurrence: recurrence.occurrences > 1 ? { intervalDays: 15, occurrences: recurrence.occurrences, creditsUsed: recurrence.occurrences } : null, message: recurrence.occurrences > 1 ? `${recurrence.occurrences} consultas confirmadas a cada 15 dias com ${recurrence.occurrences} créditos.` : 'Consulta confirmada com crédito.' });
   }
 
   const existingHold = appointments.find(a => a.clientId === req.user.id && a.status === 'held'
@@ -4027,7 +4061,7 @@ app.post('/api/manual-patients', requireAuth(['administrador_geral', 'recepcao',
   const name = cleanText(body.name, 160);
   const email = cleanEmail(body.email || '');
   const phone = cleanText(body.phone || '', 40);
-  const adminNotes = ''; // cadastro de paciente: só nome, telefone, e-mail e CPF
+  const adminNotes = ''; // cadastro de paciente: só nome, telefone e e-mail
   if (name.length < 2) return res.status(400).json({ error: 'Informe o nome do paciente.' });
   if (email && !isEmail(email)) return res.status(400).json({ error: 'Informe um e-mail válido ou deixe em branco.' });
   const identity = patientIdentity({ cpf: body.cpf });
@@ -4126,14 +4160,14 @@ app.patch('/api/manual-patients/:id', requireAuth(['administrador_geral', 'recep
   if (!loaded) return;
   const { patient } = loaded;
   const body = req.body || {};
-  // Cadastro de paciente é só nome/telefone/e-mail/CPF. Nascimento,
+  // Cadastro de paciente é só nome/telefone/e-mail. Nascimento,
   // endereço e observações antigos ficam preservados no banco/detalhe,
   // mas não são pedidos nem alterados por este formulário.
   const ownPatient = patient.createdBy === req.user.id
     || patient.assignedPsychologistId === req.user.id
     || loaded.appointments.some(a => a.clientId === patient.id && a.psychologistId === req.user.id);
   const hasDetail = hasRole(req.user, 'administrador_geral') || (hasRole(req.user, 'psicologo') && ownPatient);
-  if (!hasDetail && !cpfDigits(body.cpf)) body.cpf = patient.cpf || '';
+  if (!cpfDigits(body.cpf)) body.cpf = patient.cpf || ''; // CPF não é mais pedido; legado preservado
   const name = body.name === undefined ? patient.name : cleanText(body.name, 160);
   const email = body.email === undefined ? (patient.email || '') : cleanEmail(body.email || '');
   const phone = body.phone === undefined ? (patient.phone || '') : cleanText(body.phone || '', 40);
@@ -4285,6 +4319,19 @@ app.get('/api/psychologist/patients', requireAuth(['psicologo']), wrap(async (re
 }));
 
 /* ----- Agendamento manual + marcar/desfazer pago ----- */
+
+function parseBiweeklyRecurrence(body = {}) {
+  const raw = String(body.recurrence || body.repeat || '').toLowerCase();
+  const requested = ['biweekly','quinzenal','every_15_days','15_days'].includes(raw)
+    || body.recurrenceOccurrences !== undefined || body.occurrences !== undefined;
+  if (!requested) return { occurrences: 1 };
+  const occurrences = Number(body.recurrenceOccurrences ?? body.occurrences ?? 4);
+  if (!Number.isInteger(occurrences) || occurrences < 2 || occurrences > 12) {
+    return { error: 'Para repetir a cada 15 dias, escolha de 2 a 12 consultas.' };
+  }
+  return { occurrences, intervalDays: 15 };
+}
+const biweeklySlots = (first, occurrences) => Array.from({ length: occurrences }, (_, i) => new Date(first.getTime() + i * 15 * 86400e3));
 async function createManualAppointment(req, res, patientIdFromPath = null) {
   const body = req.body || {};
   const patientId = patientIdFromPath || body.patientId || body.manualPatientId || body.clientId;
@@ -4348,80 +4395,73 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
   if (sessionLink && !/^https:\/\/[^\s]+$/i.test(sessionLink)) {
     return res.status(400).json({ error: 'O link da sessão deve ser um endereço https:// válido.' });
   }
-  const conflict = await findManualAppointmentConflict({
-    psychologistId: psychologist.id, patientId: patient.id, slotDate,
-  });
-  if (conflict) {
-    return res.status(409).json({
-      error: conflict.type === 'psicologo'
-        ? 'Horário ocupado na agenda desta psicóloga (sessão de 50 minutos). Escolha outro horário.'
-        : 'Este paciente já tem consulta sobreposta neste horário.',
-      code: 'APPOINTMENT_CONFLICT', conflictType: conflict.type,
-      conflictingAppointmentId: conflict.appointment.id,
+  const recurrence = parseBiweeklyRecurrence(body);
+  if (recurrence.error) return res.status(400).json({ error: recurrence.error });
+  const seriesSlots = biweeklySlots(slotDate, recurrence.occurrences);
+  // Valida a série inteira antes de criar qualquer consulta: conflito ou
+  // fechamento numa data futura não deixa série pela metade.
+  for (const seriesSlot of seriesSlots) {
+    const err = clinicClosedSlotError(seriesSlot);
+    if (err) return res.status(409).json({ ...err, error: `${err.error} Data da série: ${fmtDateTimeBr(seriesSlot.toISOString())}. Nenhuma consulta da série foi criada.` });
+    const conflict = await findManualAppointmentConflict({ psychologistId: psychologist.id, patientId: patient.id, slotDate: seriesSlot });
+    if (conflict) return res.status(409).json({
+      error: `${conflict.type === 'psicologo' ? 'Horário ocupado na agenda desta psicóloga' : 'Este paciente já tem consulta sobreposta'} em ${fmtDateTimeBr(seriesSlot.toISOString())}. Nenhuma consulta da série foi criada; escolha outro dia/horário.`,
+      code: 'APPOINTMENT_CONFLICT', conflictType: conflict.type, conflictingAppointmentId: conflict.appointment.id,
+      conflictSlot: seriesSlot.toISOString(),
     });
   }
   const paidDate = paymentStatus === 'paid' ? parseManualPaidDate(body) : { date: null };
   if (paidDate.error) return res.status(400).json({ error: paidDate.error });
   const method = normalizePaymentMethod(body.paymentMethod ?? body.method ?? '');
   const paymentNote = cleanText(body.paymentNote ?? body.note ?? '', 500);
-  const appt = await store.insert('appointments', {
-    id: uid('apt'), clientId: patient.id, clientName: patient.name,
-    clientEmail: patient.email || '', clientPhone: patient.phone || '',
-    manual: true, manualPatient: isManual, source: 'manual',
-    psychologistId: psychologist.id, psychologistName: psychologist.name,
-    psychologistCrp: psychologist.crp || '', service, slot: slotDate.toISOString(),
-    // Confirmada desde já: bloqueia a agenda pública mesmo se não pago.
-    status: 'confirmed', psychologistDecision: psychologist.id === req.user.id ? 'accepted' : 'pending', psychologistDecisionAt: psychologist.id === req.user.id ? nowIso() : null,
-    paidOnSpot: paymentStatus === 'paid', observations: cleanText(body.observations ?? body.adminNotes ?? body.notes ?? '', 1000),
-    paymentMethod: paymentStatus === 'courtesy' ? 'courtesy' : (method || 'manual'),
-    paymentStatus, price, customPrice: true,
-    paidAmount: paymentStatus === 'paid' ? price : 0,
-    remainingDue: ['pending', 'pay_later'].includes(paymentStatus) ? price : 0,
-    paidAt: paymentStatus === 'paid' ? paidDate.date : null,
-    manualPayment: paymentStatus === 'paid' ? {
-      amount: price, date: paidDate.date, method: method || 'manual',
-      note: paymentNote, markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
-    } : null,
-    paymentHistory: [{
-      action: paymentStatus === 'paid' ? 'marked_paid' : paymentStatus === 'courtesy' ? 'courtesy' : 'payment_pending',
-      amount: paymentStatus === 'paid' ? price : 0,
-      date: paymentStatus === 'paid' ? paidDate.date : nowIso(),
-      method: paymentStatus === 'courtesy' ? 'courtesy' : (method || 'manual'),
-      note: paymentNote, actorId: req.user.id, actorRole: req.user.role, at: nowIso(),
-      previousPaymentStatus: null,
-    }],
-    sessionLink, adminNotes: cleanText(body.adminNotes ?? body.notes ?? '', 1000),
-    createdBy: req.user.id, createdByRole: req.user.role, createdAt: nowIso(),
-  });
-  const receivable = await syncAppointmentReceivable(appt, req.user);
-  if (psychologist.id !== req.user.id) await createInternalNotifications({ userIds: [psychologist.id], type: 'novo_agendamento', title: 'Novo agendamento', body: `${patient.name} · ${service} · ${fmtDateTimeBr(appt.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user });
-  let payment = null;
-  if (paymentStatus === 'paid') {
-    payment = await store.insert('payments', {
-      id: uid('pay'), userId: patient.id, appointmentId: appt.id, amount: price,
-      status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid',
-      manual: true, method: method || 'manual', paymentMethod: method || 'manual',
-      markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(),
-      description: `Consulta de ${service} — PSI Social`,
-      externalReference: appt.id, createdAt: nowIso(),
+  const recurrenceGroupId = recurrence.occurrences > 1 ? uid('rec') : null;
+  const createdAppts = []; const createdPayments = []; const receivables = [];
+  for (let index = 0; index < seriesSlots.length; index++) {
+    const seriesSlot = seriesSlots[index];
+    const appt = await store.insert('appointments', {
+      id: uid('apt'), clientId: patient.id, clientName: patient.name,
+      clientEmail: patient.email || '', clientPhone: patient.phone || '',
+      manual: true, manualPatient: isManual, source: 'manual',
+      psychologistId: psychologist.id, psychologistName: psychologist.name,
+      psychologistCrp: psychologist.crp || '', service, slot: seriesSlot.toISOString(),
+      status: 'confirmed', psychologistDecision: psychologist.id === req.user.id ? 'accepted' : 'pending', psychologistDecisionAt: psychologist.id === req.user.id ? nowIso() : null,
+      paidOnSpot: paymentStatus === 'paid', observations: cleanText(body.observations ?? body.adminNotes ?? body.notes ?? '', 1000),
+      paymentMethod: paymentStatus === 'courtesy' ? 'courtesy' : (method || 'manual'),
+      paymentStatus, price, customPrice: true,
+      paidAmount: paymentStatus === 'paid' ? price : 0,
+      remainingDue: ['pending', 'pay_later'].includes(paymentStatus) ? price : 0,
+      paidAt: paymentStatus === 'paid' ? paidDate.date : null,
+      recurrenceGroupId, recurrenceIntervalDays: recurrence.occurrences > 1 ? 15 : null,
+      recurrenceIndex: recurrence.occurrences > 1 ? index + 1 : null,
+      recurrenceOccurrences: recurrence.occurrences > 1 ? recurrence.occurrences : null,
+      manualPayment: paymentStatus === 'paid' ? { amount: price, date: paidDate.date, method: method || 'manual', note: paymentNote, markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso() } : null,
+      paymentHistory: [{ action: paymentStatus === 'paid' ? 'marked_paid' : paymentStatus === 'courtesy' ? 'courtesy' : 'payment_pending', amount: paymentStatus === 'paid' ? price : 0, date: paymentStatus === 'paid' ? paidDate.date : nowIso(), method: paymentStatus === 'courtesy' ? 'courtesy' : (method || 'manual'), note: paymentNote, actorId: req.user.id, actorRole: req.user.role, at: nowIso(), previousPaymentStatus: null }],
+      sessionLink: index === 0 ? sessionLink : '', adminNotes: cleanText(body.adminNotes ?? body.notes ?? '', 1000),
+      createdBy: req.user.id, createdByRole: req.user.role, createdAt: nowIso(),
     });
-  } else if (['pending', 'pay_later'].includes(paymentStatus)) {
-    payment = await ensurePendingManualPayment(appt, patient);
+    createdAppts.push(appt);
+    receivables.push(await syncAppointmentReceivable(appt, req.user));
+    let payment = null;
+    if (paymentStatus === 'paid') {
+      payment = await store.insert('payments', { id: uid('pay'), userId: patient.id, appointmentId: appt.id, amount: price, status: 'paid', paidAt: paidDate.date, source: 'manual_marked_paid', manual: true, method: method || 'manual', paymentMethod: method || 'manual', markedBy: req.user.id, markedByRole: req.user.role, markedAt: nowIso(), description: `Consulta de ${service} — PSI Social`, externalReference: appt.id, createdAt: nowIso() });
+    } else if (['pending', 'pay_later'].includes(paymentStatus)) {
+      payment = await ensurePendingManualPayment(appt, patient);
+    }
+    createdPayments.push(payment);
   }
-  // Link do Mercado Pago automático somente com e-mail + valor (spec);
-  // sem e-mail, a equipe gera depois em /payment-link e envia como quiser.
-  let paymentLink = null;
-  let paymentLinkError = null;
-  if (payment && ['pending', 'pay_later'].includes(paymentStatus)
-    && isEmail(patient.email) && price > 0
+  const appt = createdAppts[0];
+  let payment = createdPayments[0];
+  const receivable = receivables[0];
+  if (psychologist.id !== req.user.id) await createInternalNotifications({ userIds: [psychologist.id], type: 'novo_agendamento', title: 'Novo agendamento', body: `${patient.name} · ${service} · ${fmtDateTimeBr(appt.slot)}${recurrence.occurrences > 1 ? ` · repete a cada 15 dias (${recurrence.occurrences} consultas)` : ''}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: appt.id, sender: req.user });
+  // Link automático só da primeira consulta da série: um checkout por vez,
+  // sem mandar vários links/cobranças de uma vez. As demais ficam pendentes
+  // no financeiro e ganham link próprio quando a equipe gerar.
+  let paymentLink = null; let paymentLinkError = null;
+  if (payment && ['pending', 'pay_later'].includes(paymentStatus) && isEmail(patient.email) && price > 0
     && body.generatePaymentLink !== false && body.sendPaymentLink !== false) {
     const checkout = await createMpCheckoutForPayment(req.user, payment);
-    if (checkout.ok) {
-      paymentLink = checkout.initPoint;
-      payment = checkout.payment || payment;
-    } else {
-      paymentLinkError = { error: checkout.error, diagnosticCode: checkout.diagnosticCode || null };
-    }
+    if (checkout.ok) { paymentLink = checkout.initPoint; payment = checkout.payment || payment; createdPayments[0] = payment; }
+    else paymentLinkError = { error: checkout.error, diagnosticCode: checkout.diagnosticCode || null };
   }
   let emailRecord = null;
   if (isEmail(patient.email) && body.sendEmail !== false) {
@@ -4431,24 +4471,26 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
     await notifyAdmin('Agendamento manual criado — PSI Social', 'Agendamento manual', [
       `Paciente: ${patient.name}${patient.email ? ` (${patient.email})` : ' (sem e-mail)'}.`,
       ...appointmentLines(appt),
-      `Pagamento: ${paymentStatus} · valor interno ${fmtBRL(price)}.`,
+      ...(recurrence.occurrences > 1 ? [`Série quinzenal: ${createdAppts.map(a => fmtDateTimeBr(a.slot)).join('; ')}.`] : []),
+      `Pagamento: ${paymentStatus} · valor interno ${fmtBRL(price)} por consulta.`,
     ], 'admin_manual_appointment', appt.id);
   }
-  await audit(req.user, 'manual_appointment_created',
-    `${appt.id}:patient=${patient.id}:psych=${psychologist.id}:payment=${paymentStatus}:price=${price}`);
+  await audit(req.user, 'manual_appointment_created', `${appt.id}:patient=${patient.id}:psych=${psychologist.id}:payment=${paymentStatus}:price=${price}:occurrences=${recurrence.occurrences}`);
   const payments = await store.all('payments');
   return res.status(201).json({
     appointment: manualAppointmentSummary(appt, patient, payments, req.user),
-    patient: manualPatientSummary(patient, [...appointments, appt], payments, req.user),
-    payment: manualPaymentSummary(payment), receivable: receivable ? { id: receivable.id, amount: receivable.amount, status: receivable.status, dueDate: receivable.dueDate } : null,
-    paymentLink, paymentLinkError,
-    emailed: Boolean(emailRecord),
+    appointments: createdAppts.map(a => manualAppointmentSummary(a, patient, payments, req.user)),
+    recurrence: recurrence.occurrences > 1 ? { intervalDays: 15, occurrences: recurrence.occurrences, groupId: recurrenceGroupId, slots: createdAppts.map(a => a.slot), pricePerAppointment: price, totalPrice: roundMoney(price * recurrence.occurrences) } : null,
+    patient: manualPatientSummary(patient, [...appointments, ...createdAppts], payments, req.user),
+    payment: manualPaymentSummary(payment), payments: createdPayments.map(x => manualPaymentSummary(x)),
+    receivable: receivable ? { id: receivable.id, amount: receivable.amount, status: receivable.status, dueDate: receivable.dueDate } : null,
+    paymentLink, paymentLinkError, emailed: Boolean(emailRecord),
     emailStatus: emailRecord ? emailRecord.status : (isEmail(patient.email) ? 'not_sent' : 'no_email'),
-    message: paymentStatus === 'paid'
-      ? 'Consulta manual agendada e registrada como paga; horário bloqueado na agenda pública.'
-      : paymentStatus === 'courtesy'
-        ? 'Consulta manual agendada em cortesia; horário bloqueado na agenda pública.'
-        : 'Consulta manual agendada com pagamento pendente; horário bloqueado na agenda pública.',
+    message: recurrence.occurrences > 1
+      ? `${recurrence.occurrences} consultas agendadas a cada 15 dias (${fmtBRL(price)} por consulta). Horários bloqueados na agenda pública.`
+      : paymentStatus === 'paid' ? 'Consulta manual agendada e registrada como paga; horário bloqueado na agenda pública.'
+      : paymentStatus === 'courtesy' ? 'Consulta manual agendada em cortesia; horário bloqueado na agenda pública.'
+      : 'Consulta manual agendada com pagamento pendente; horário bloqueado na agenda pública.',
   });
 }
 app.post('/api/manual-appointments', requireAuth(['administrador_geral', 'recepcao', 'psicologo']),
@@ -5244,10 +5286,10 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   if (user.passwordHash && email !== (user.email || '') && !isAdministradorGeral(req.user)) {
     return res.status(403).json({ error: 'E-mail de acesso de conta com login só o administrador geral altera.', code: 'PERMISSION_DENIED' });
   }
-  // Só nome/telefone/e-mail/CPF são editáveis do cliente; nascimento,
+  // Só nome/telefone/e-mail são editáveis do cliente; nascimento,
   // endereço e observações legados são preservados sem serem pedidos.
   // Recepção não recebe CPF completo: campo vazio preserva o salvo.
-  if (!isAdministradorGeral(req.user) && !cpfDigits(body.cpf)) body.cpf = user.cpf || '';
+  if (!cpfDigits(body.cpf)) body.cpf = user.cpf || ''; // CPF não é mais pedido; legado preservado
   const identity = patientIdentity({ cpf: body.cpf }, user);
   if (identity.error) return res.status(400).json({ error: identity.error });
   const users = await store.all('users');
