@@ -9030,7 +9030,7 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
   return { ...summary, config: reminderConfig() };
 }
 
-/* ---------- Campanha autorizada: parcerias com empresas (v107) ----------
+/* ---------- Campanha autorizada: parcerias com empresas (v108) ----------
    Fila individual (sem disparo em massa): no máximo 15 tentativas por
    dia útil, 3 dias, espaçadas, somente pelo SMTP corporativo da
    Hostinger. Seed idempotente com e-mails comerciais públicos e fonte;
@@ -9042,7 +9042,7 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   const rows = await store.all('company_outreach');
   const parts = companyOutreach.spParts(now);
   const today = companyOutreach.spDateKey(now);
-  const inWindow = companyOutreach.isBusinessKey(today) && parts.hour >= companyOutreach.SEND_HOUR && parts.hour < companyOutreach.SEND_END_HOUR;
+  const inWindow = companyOutreach.isSendWindow(now);
   if (!inWindow && !force) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'fora_da_janela', summary: companyOutreach.summary(rows) };
   const cfg = await resolveMailConfig(store);
   if (!cfg.configured || cfg.host !== 'smtp.hostinger.com' || cfg.from !== 'administrativo@psisocialonline.com.br') {
