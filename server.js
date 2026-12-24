@@ -9036,14 +9036,52 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
    Hostinger. Seed idempotente com e-mails comerciais públicos e fonte;
    dedupe por campanha+e-mail; opt-out por link assinado e List-Unsubscribe. */
 let companyOutreachSeeded = false;
+/* Recovery v109: 'sending' velho (processo morreu/reiniciou no meio do
+   SMTP, ex.: Mello Transportes preso desde 19:50 sem erro) nunca ficava
+   pronto nem liberava. Agora: se o registro de e-mail confirma envio,
+   marca sent; senão marca 'uncertain' (tentativa incerta — pode ou não
+   ter saído) e agenda UM retry no próximo dia útil, retomando o mesmo
+   registro de e-mail (dedupe impede duplicar se já tiver enviado).
+   Retry conta no limite do dia em que acontece: nunca passa de 15/dia. */
+async function recoverStaleCompanyOutreach(now = new Date(), actor = null) {
+  const rows = await store.all('company_outreach');
+  const stale = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && companyOutreach.isStaleSending(r, now));
+  if (!stale.length) return { recovered: 0 };
+  const emails = await store.all('email_queue');
+  const today = companyOutreach.spDateKey(now);
+  const nextDate = companyOutreach.nextBusinessKey(today);
+  let recovered = 0;
+  for (const row of stale) {
+    const email = emails.filter(m => m.type === 'company_partnership_outreach' && String(m.relatedId) === String(row.id))
+      .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))[0] || null;
+    if (email && ['sent','sent_test'].includes(email.status)) {
+      await store.update('company_outreach', row.id, { status: 'sent', sentAt: email.sentAt || now.toISOString(), emailQueueId: email.id, error: '', sendingStartedAt: null });
+    } else {
+      const canRetry = Number(row.attempts || 0) < companyOutreach.MAX_ATTEMPTS;
+      await store.update('company_outreach', row.id, {
+        status: 'uncertain', uncertainAt: now.toISOString(), sendingStartedAt: null,
+        emailQueueId: email ? email.id : (row.emailQueueId || null),
+        scheduledDate: canRetry ? nextDate : row.scheduledDate,
+        scheduledFor: canRetry ? companyOutreach.scheduledIso(nextDate) : row.scheduledFor,
+        error: canRetry
+          ? 'Tentativa incerta: envio interrompido sem confirmação. Retry único agendado para o próximo dia útil, sem duplicar se já tiver enviado.'
+          : 'Tentativa incerta: envio interrompido sem confirmação e sem retries restantes.',
+      });
+    }
+    recovered++;
+    await audit(actor, 'company_outreach_recovered', `company=${row.company};from=sending;attempts=${row.attempts || 0}`);
+  }
+  return { recovered };
+}
 async function processCompanyOutreach({ now = new Date(), actor = null, force = false } = {}) {
   const seedResult = await companyOutreach.ensureCompanyOutreachSeed(store, now);
   companyOutreachSeeded = true;
+  const recovery = await recoverStaleCompanyOutreach(now, actor);
   const rows = await store.all('company_outreach');
   const parts = companyOutreach.spParts(now);
   const today = companyOutreach.spDateKey(now);
   const inWindow = companyOutreach.isSendWindow(now);
-  if (!inWindow && !force) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'fora_da_janela', summary: companyOutreach.summary(rows) };
+  if (!inWindow && !force) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'fora_da_janela', recovery, summary: companyOutreach.summary(rows) };
   const cfg = await resolveMailConfig(store);
   if (!cfg.configured || cfg.host !== 'smtp.hostinger.com' || cfg.from !== 'administrativo@psisocialonline.com.br') {
     return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'smtp_corporativo_nao_configurado', summary: companyOutreach.summary(rows) };
@@ -9052,26 +9090,40 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   if (attemptsToday >= companyOutreach.DAILY_LIMIT) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'limite_diario', summary: companyOutreach.summary(rows) };
   const lastAttempt = rows.filter(r => r.lastAttemptAt).map(r => new Date(r.lastAttemptAt).getTime()).sort((a,b)=>b-a)[0] || 0;
   if (!force && now.getTime() - lastAttempt < companyOutreach.SPACING_MS) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'espacamento', summary: companyOutreach.summary(rows) };
-  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error'].includes(r.status) && Number(r.attempts || 0) < 2 && new Date(r.scheduledFor) <= now)
+  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error','uncertain'].includes(r.status) && Number(r.attempts || 0) < companyOutreach.MAX_ATTEMPTS && new Date(r.scheduledFor) <= now)
     .sort((a,b)=>String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || (a.priority-b.priority) || a.company.localeCompare(b.company,'pt-BR'))[0];
   if (!due) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'sem_pendentes', summary: companyOutreach.summary(rows) };
-  const claimed = await store.update('company_outreach', due.id, { status: 'sending', lastAttemptAt: now.toISOString(), attempts: Number(due.attempts || 0) + 1, error: '' });
+  const claimed = await store.update('company_outreach', due.id, { status: 'sending', sendingStartedAt: now.toISOString(), lastAttemptAt: now.toISOString(), attempts: Number(due.attempts || 0) + 1, error: '' });
   const msg = companyOutreach.outreachMessage(claimed, APP_URL, sessionSecret());
-  const record = await sendTemplateEmail(claimed.email, msg.subject, 'Parceria PSI Social para empresas', msg.lines, 'company_partnership_outreach', claimed.id, {
-    ctaLabel: 'Ver apresentação em PDF', ctaUrl: msg.presentationUrl,
-    headers: { 'List-Unsubscribe': `<${msg.optOutUrl}>, <mailto:administrativo@psisocialonline.com.br?subject=remover>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-  });
+  let record = null; let timedOut = false;
+  try {
+    record = await companyOutreach.withTimeout(sendTemplateEmail(claimed.email, msg.subject, 'Parceria PSI Social para empresas', msg.lines, 'company_partnership_outreach', claimed.id, {
+      ctaLabel: 'Ver apresentação em PDF', ctaUrl: msg.presentationUrl,
+      headers: { 'List-Unsubscribe': `<${msg.optOutUrl}>, <mailto:administrativo@psisocialonline.com.br?subject=remover>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+    }), companyOutreach.SEND_TIMEOUT_MS);
+  } catch (err) {
+    // Timeout não trava a fila: vira tentativa incerta com retry único
+    // no próximo dia útil. Se o SMTP concluir depois, o dedupe do
+    // registro de e-mail marca sent no retry sem enviar de novo.
+    timedOut = Boolean(err && err.code === 'OUTREACH_SEND_TIMEOUT');
+    if (!timedOut) throw err;
+  }
   const sent = record && ['sent','sent_test'].includes(record.status);
   const nextDate = companyOutreach.nextBusinessKey(today);
   const updated = await store.update('company_outreach', claimed.id, sent ? {
-    status: 'sent', sentAt: nowIso(), emailQueueId: record.id, error: '',
+    status: 'sent', sentAt: nowIso(), emailQueueId: record.id, error: '', sendingStartedAt: null,
+  } : timedOut ? {
+    status: 'uncertain', uncertainAt: nowIso(), sendingStartedAt: null,
+    scheduledDate: nextDate, scheduledFor: companyOutreach.scheduledIso(nextDate),
+    emailQueueId: claimed.emailQueueId || null,
+    error: 'Tentativa incerta: timeout no envio SMTP sem confirmação. Retry único agendado para o próximo dia útil, sem duplicar se já tiver enviado.',
   } : {
-    status: Number(claimed.attempts || 0) >= 2 ? 'error' : 'queued',
+    status: Number(claimed.attempts || 0) >= companyOutreach.MAX_ATTEMPTS ? 'error' : 'queued', sendingStartedAt: null,
     scheduledDate: nextDate, scheduledFor: companyOutreach.scheduledIso(nextDate),
     emailQueueId: record ? record.id : null, error: record ? (record.error || record.status || 'Falha no envio') : 'Falha no envio',
   });
   await audit(actor, 'company_outreach_attempt', `company=${updated.company};status=${updated.status};batch=${updated.batch}`);
-  return { seeded: seedResult, attempted: 1, sent: sent ? 1 : 0, company: updated.company, status: updated.status, summary: companyOutreach.summary(await store.all('company_outreach')) };
+  return { seeded: seedResult, recovery, attempted: 1, sent: sent ? 1 : 0, company: updated.company, status: updated.status, summary: companyOutreach.summary(await store.all('company_outreach')) };
 }
 app.get('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('company-optout') }), wrap(async (req, res) => {
   const email = cleanEmail(req.query.email || (req.body || {}).email || '');
@@ -9094,6 +9146,7 @@ app.post('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30,
 }));
 app.get('/api/admin/company-outreach', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   await companyOutreach.ensureCompanyOutreachSeed(store);
+  await recoverStaleCompanyOutreach(new Date(), req.user).catch(() => null);
   res.json(companyOutreach.summary(await store.all('company_outreach')));
 }));
 app.post('/api/admin/company-outreach/run', requireAuth(['administrador_geral']), wrap(async (req, res) => {
