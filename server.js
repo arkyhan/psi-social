@@ -5117,6 +5117,7 @@ function teamAppointmentSummary(appt, actor = null) {
     sessionLink: appt.sessionLink || '',
     holdExpiresAt: appt.holdExpiresAt || null,
     refundAmount: roundMoney(appt.refundAmount || 0), refundStatus: appt.refundStatus || null,
+    refundPendingAmount: refundRemainingAmount(appt),
     rescheduleCount: appt.rescheduleCount || 0,
     createdAt: appt.createdAt, updatedAt: appt.updatedAt || null,
   };
@@ -5374,7 +5375,7 @@ async function ensurePendingManualPayment(appt, patient) {
    como espelho financeiro do appointment. O caixa realizado continua nos
    payments para não duplicar receita; o relatório exclui estes espelhos
    do fluxo/DRE e usa a conta somente em A receber. */
-async function syncAppointmentReceivable(appt, actor = null) {
+async function syncAppointmentReceivable(appt, actor = null, { forceAmount = false } = {}) {
   if (!appt || !appt.manual) return null;
   const entries = (await store.all('finance_entries'))
     .filter(e => e.appointmentId === appt.id && e.type === 'revenue')
@@ -5405,7 +5406,12 @@ async function syncAppointmentReceivable(appt, actor = null) {
       // manualmente nunca são sobrescritas, e nota administrativa da
       // consulta nunca é copiada para o lançamento.
       const patch = { status: 'pending', settledAt: null, updatedAt: nowIso() };
-      if (!existingPending.manualEditedAmount) patch.amount = remaining;
+      // v102: edição explícita do valor da consulta manda no espelho,
+      // mesmo se o lançamento já tinha sido editado à mão no financeiro.
+      if (!existingPending.manualEditedAmount || forceAmount) {
+        patch.amount = remaining;
+        if (forceAmount) patch.manualEditedAmount = false;
+      }
       if (!existingPending.manualEditedDueDate) {
         patch.date = clinicDayKey(appt.slot); patch.dueDate = clinicDayKey(appt.slot);
       }
@@ -6063,9 +6069,11 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
   if (appt.status === 'cancelled' && Object.keys(body).some(k => k !== 'adminNotes' && k !== 'notes')) {
     return res.status(409).json({ error: 'Consulta cancelada não pode ser editada (somente observações administrativas).' });
   }
+  // v102: realizada/falta só aceita correção de valor (admin/recepção)
+  // e observações — horário/profissional/status continuam travados.
   if (['completed', 'no_show'].includes(appt.status)
-      && Object.keys(body).some(k => !['adminNotes', 'notes'].includes(k))) {
-    return res.status(409).json({ error: 'Consulta já realizada/falta registrada não pode ser editada (somente observações administrativas).' });
+      && Object.keys(body).some(k => !['adminNotes', 'notes', 'price', 'customPrice', 'amount', 'value', 'sendEmail'].includes(k))) {
+    return res.status(409).json({ error: 'Consulta já realizada/falta registrada não pode ser editada (somente valor e observações administrativas).' });
   }
   const patch = {};
   const changed = [];
@@ -6151,25 +6159,50 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
     }
     nextPaymentStatus = normalized;
   }
+  let priceChange = null;
   if (rawPrice !== undefined || body.paymentStatus !== undefined) {
+    // v102: valor da consulta só administrador geral/recepção altera.
+    if (!hasAnyRole(req.user, ['administrador_geral', 'recepcao'])) {
+      return res.status(403).json({ error: 'Somente administrador geral ou recepção altera o valor da consulta.', code: 'PERMISSION_DENIED' });
+    }
     const price = rawPrice === undefined ? roundMoney(appt.price || 0) : roundMoney(rawPrice);
     if (!Number.isFinite(price) || price < 0 || price > 100000) {
       return res.status(400).json({ error: 'Informe um valor interno válido.' });
     }
-    if (roundMoney(appt.paidAmount || 0) > price) {
-      return res.status(422).json({ error: 'Valor menor que o já pago. Desfaça a marcação de pago antes de reduzir.' });
+    const paidAmount = roundMoney(appt.paidAmount || 0);
+    if (nextPaymentStatus === 'courtesy' && paidAmount > 0) {
+      return res.status(422).json({ error: 'Consulta com valor já pago não vira cortesia. Reduza o valor para gerar o reembolso pendente ou desfaça a marcação antes.' });
     }
-    if (nextPaymentStatus === 'courtesy' && roundMoney(appt.paidAmount || 0) > 0) {
-      return res.status(422).json({ error: 'Consulta com valor já pago não vira cortesia. Desfaça a marcação antes.' });
-    }
-    if (nextPaymentStatus !== 'courtesy' && price <= 0) {
+    if (nextPaymentStatus !== 'courtesy' && price <= 0 && paidAmount <= 0) {
       return res.status(400).json({ error: 'Informe valor maior que zero ou use cortesia.' });
     }
+    // v102: valor novo menor que o já pago NÃO altera o pagamento
+    // realizado (caixa intacto): o excedente vira reembolso pendente
+    // em Financeiro → Reembolsos/A pagar, executável pela tela própria.
+    const refundExecuted = refundExecutedAmount(appt);
+    const refundDueTotal = nextPaymentStatus === 'courtesy' ? refundExecuted
+      : Math.max(refundExecuted, roundMoney(paidAmount - price));
+    const refundPending = roundMoney(Math.max(0, refundDueTotal - refundExecuted));
     patch.price = price;
+    patch.customPrice = true;
     patch.paymentStatus = nextPaymentStatus === 'courtesy' ? 'courtesy'
-      : roundMoney(price - (appt.paidAmount || 0)) <= 0 ? 'paid'
-        : (appt.paidAmount || 0) > 0 ? 'partially_paid' : nextPaymentStatus;
-    patch.remainingDue = nextPaymentStatus === 'courtesy' ? 0 : roundMoney(Math.max(0, price - (appt.paidAmount || 0)));
+      : roundMoney(price - paidAmount) <= 0 ? 'paid'
+        : paidAmount > 0 ? 'partially_paid' : nextPaymentStatus;
+    patch.remainingDue = nextPaymentStatus === 'courtesy' ? 0 : roundMoney(Math.max(0, price - paidAmount));
+    patch.refundAmount = refundDueTotal;
+    patch.refundExecutedAmount = refundExecuted;
+    patch.refundStatus = refundPending > 0 ? 'pending'
+      : refundDueTotal > 0 ? 'refunded' : 'none';
+    if (refundPending > 0) {
+      patch.refundReason = 'manual_price_reduction';
+      patch.refundPolicy = 'Valor da consulta reduzido abaixo do já pago: diferença a devolver ao paciente, a executar em Financeiro → Reembolsos.';
+      patch.refundDueAt = patch.refundDueAt || appt.refundDueAt || nowIso();
+      patch.refundUpdatedAt = nowIso();
+    }
+    priceChange = {
+      from: roundMoney(appt.price || 0), to: price, paidAmount,
+      remainingDue: patch.remainingDue, refundPending,
+    };
     changed.push('price/paymentStatus');
   }
   const previousPsychologistId = appt.psychologistId;
@@ -6207,18 +6240,28 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
       await ensurePendingManualPayment(appt, patient); // link antigo é invalidado se o valor mudou
     }
   }
-  await syncAppointmentReceivable(appt, req.user);
-  await audit(req.user, 'manual_appointment_updated', `${appt.id}:${changed.join(',') || 'sem-mudanca'}`);
+  await syncAppointmentReceivable(appt, req.user, { forceAmount: Boolean(priceChange) });
+  await audit(req.user, 'manual_appointment_updated',
+    `${appt.id}:${changed.join(',') || 'sem-mudanca'}`
+    + (priceChange ? `:price=${priceChange.from}->${priceChange.to};paid=${priceChange.paidAmount};remaining=${priceChange.remainingDue};refundPending=${priceChange.refundPending}` : ''));
   let emailRecord = null;
   if (patient && isEmail(patient.email) && body.sendEmail !== false
     && (changed.includes('slot') || changed.includes('sessionLink') || changed.includes('psicologo'))) {
     emailRecord = await sendManualAppointmentEmail(patient, appt, { kind: 'updated' });
   }
   const payments = await store.all('payments');
+  const refundPendingNow = priceChange ? priceChange.refundPending : refundRemainingAmount(appt);
   res.json({
     appointment: manualAppointmentSummary(appt, patient, payments, req.user),
     emailed: Boolean(emailRecord), emailStatus: emailRecord ? emailRecord.status : null,
-    message: 'Consulta manual atualizada.',
+    priceChange,
+    refundPendingAmount: refundPendingNow,
+    warning: refundPendingNow > 0
+      ? `Atenção: o paciente já pagou ${fmtBRL(priceChange ? priceChange.paidAmount : appt.paidAmount)} e o novo valor é ${fmtBRL(appt.price)}. O pagamento realizado não foi alterado; ${fmtBRL(refundPendingNow)} ficaram como reembolso pendente em Financeiro → Reembolsos (contas a pagar).`
+      : null,
+    message: priceChange
+      ? `Valor atualizado para ${fmtBRL(priceChange.to)}. Contas a receber e saldo sincronizados${priceChange.remainingDue > 0 ? ` (restam ${fmtBRL(priceChange.remainingDue)})` : ''}.`
+      : 'Consulta manual atualizada.',
   });
 }));
 app.post('/api/manual-appointments/:id/cancel', requireAuth(['administrador_geral', 'recepcao', 'psicologo']), wrap(async (req, res) => {
@@ -6779,10 +6822,14 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
   const identity = patientIdentity({ cpf: body.cpf }, user);
   if (identity.error) return res.status(400).json({ error: identity.error });
   const users = await store.all('users');
-  if (identity.cpf && users.some(u => u.id !== user.id && cpfDigits(u.cpf) === identity.cpf)) {
+  // v102: registros vinculados da mesma pessoa (mesmo e-mail/CPF) não
+  // são "outra conta" — editar nome/telefone mantendo o e-mail tem
+  // que salvar. Conflito só com quem está fora do grupo vinculado.
+  const linkedIds = duplicateClientIds(users.filter(u => hasRole(u, 'cliente')), user);
+  if (identity.cpf && users.some(u => !linkedIds.includes(u.id) && cpfDigits(u.cpf) === identity.cpf)) {
     return res.status(409).json({ error: 'Já existe outro paciente/cliente com este CPF.', code: 'CPF_ALREADY_REGISTERED' });
   }
-  if (email && users.some(u => u.id !== user.id && String(u.email || '').toLowerCase() === email)) {
+  if (email && users.some(u => !linkedIds.includes(u.id) && String(u.email || '').toLowerCase() === email)) {
     return res.status(409).json({ error: 'Já existe outra conta/paciente com este e-mail.', code: 'EMAIL_ALREADY_REGISTERED' });
   }
   const adminNotes = user.adminNotes || user.notesAdmin || '';
@@ -6905,7 +6952,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   if (waitingList.length && (canAdminGeral || canRecepcao)) {
     alerts.push({ type: 'waitlist', level: 'info', title: `${waitingList.length} pessoa(s) na lista de espera`, detail: 'Confira contatos e horários preferidos na Visão geral.', tab: 'overview' });
   }
-  const refundsPending = appointments.filter(a => a.status === 'cancelled' && refundRemainingAmount(a) > 0);
+  const refundsPending = appointments.filter(a => refundRemainingAmount(a) > 0); // cancelamento ou redução de valor abaixo do pago (v102)
   if (refundsPending.length && canFinanceRole) alerts.push({ type: 'refund', level: 'danger', title: `${refundsPending.length} reembolso(s) pendente(s)`, detail: `${fmtBRL(refundsPending.reduce((s,a)=>s+refundRemainingAmount(a),0))} aguardando execução (Mercado Pago ou registro manual) em Financeiro → Reembolsos.`, tab: 'finance' });
   const canSeeAppointments = canAdminGeral || canRecepcao;
   const manualAppointmentsAll = appointments.filter(a => a.manual);
@@ -6946,20 +6993,47 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     // hoje, próximos 7/30 dias ou data/período escolhido, sempre paginado.
     const q = qOf('appointments'); const st = statusOf('appointments'); const dt = dateOf('appointments');
     const psychId = cleanText(req.query.appointmentsPsychologistId || '', 80);
+    // v102: filtro por pessoa (botão "Ver agendamentos" da ficha):
+    // só consultas dela — incluindo registros vinculados (mesmo
+    // e-mail/CPF) — em todas as datas/status, salvo filtro explícito.
+    const clientId = cleanText(req.query.appointmentsClientId || '', 80);
+    const clientUser = clientId
+      ? normalizedUsers.find(u => u.id === clientId && hasRole(u, 'cliente') && !hasAnyRole(u, STAFF_ROLES))
+      : null;
+    const clientIds = clientId
+      ? (clientUser ? duplicateClientIds(normalizedUsers.filter(u => hasRole(u, 'cliente')), clientUser) : [])
+      : null;
     let range = cleanText(req.query.appointmentsRange || '', 20).toLowerCase();
     let from = parseDateKey(req.query.appointmentsFrom) ? req.query.appointmentsFrom : '';
     let to = parseDateKey(req.query.appointmentsTo) ? req.query.appointmentsTo : '';
     if (dt && !range) { range = 'custom'; from = dt; to = dt; }
-    if (!['today', 'next7', 'next30', 'custom'].includes(range)) range = 'today';
+    if (!['today', 'next7', 'next30', 'custom', 'all'].includes(range)) range = clientId ? 'all' : 'today';
+    // "Todas as datas" só com filtro de pessoa; sem pessoa volta p/ hoje.
+    if (range === 'all' && !clientId) range = 'today';
     if (range === 'today') { from = todayKey; to = todayKey; }
     else if (range === 'next7') { from = todayKey; to = addDaysToKey(todayKey, 6); }
     else if (range === 'next30') { from = todayKey; to = addDaysToKey(todayKey, 29); }
+    else if (range === 'all') { from = ''; to = ''; }
     else { if (!from) from = todayKey; if (!to) to = from; if (to < from) [from, to] = [to, from]; }
-    appointmentsList = appointmentsList.filter(a => { const k = clinicDayKey(a.slot); return k >= from && k <= to; });
+    if (range !== 'all') {
+      appointmentsList = appointmentsList.filter(a => { const k = clinicDayKey(a.slot); return k >= from && k <= to; });
+    }
+    if (clientIds) {
+      appointmentsList = appointmentsList.filter(a => clientIds.includes(a.clientId));
+      // Pessoa: próximas primeiro (crescente), depois histórico recente.
+      const nowMs = now.getTime();
+      appointmentsList.sort((a, b) => {
+        const aFuture = new Date(a.slot).getTime() >= nowMs;
+        const bFuture = new Date(b.slot).getTime() >= nowMs;
+        if (aFuture !== bFuture) return aFuture ? -1 : 1;
+        return aFuture ? a.slot.localeCompare(b.slot) : b.slot.localeCompare(a.slot);
+      });
+    }
     if (st) appointmentsList = appointmentsList.filter(a => a.status === st);
     if (psychId) appointmentsList = appointmentsList.filter(a => a.psychologistId === psychId);
     if (q) appointmentsList = appointmentsList.filter(a => matchesQuery(q, [a.clientName, a.service, a.psychologistName, a.clientEmail, a.clientPhone]));
-    appointmentsFilter = { range, from, to, today: todayKey };
+    appointmentsFilter = { range, from: from || null, to: to || null, today: todayKey,
+      clientId: clientId || null, clientName: clientUser ? clientUser.name : null };
   }
   const appointmentsResult = listPage('appointments', appointmentsList, 20);
 
@@ -7022,7 +7096,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   // Na tela nova (view) só reembolsos ainda pendentes, mais antigos primeiro,
   // para nenhum pendente ficar escondido atrás de reembolsos já executados.
   const refundsAll = canSeeFinance
-    ? appointments.filter(a => a.status === 'cancelled' && (scoped
+    ? appointments.filter(a => (scoped
         ? refundRemainingAmount(a) > 0
         : (a.refundAmount > 0 || refundExecutedAmount(a) > 0)))
       .sort((a, b) => scoped
@@ -7122,7 +7196,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   };
   const payableItems = [
     ...pendingEntries.filter(e => e.type === 'expense').map(e => ({ id:e.id, kind:'entry', title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
-    ...refundsPending.map(a => { const due = addDaysToKey(dayKeyOf(a.cancelledAt || now), 5); return { id:a.id, kind:'refund', title:`Reembolso · ${a.clientName || 'cliente'}`, category:'Reembolsos', amount:roundMoney(refundRemainingAmount(a)), dueDate:due, dueState:dueState(due) }; }),
+    ...refundsPending.map(a => { const due = a.refundDueAt ? dayKeyOf(a.refundDueAt) : addDaysToKey(dayKeyOf(a.cancelledAt || now), 5); return { id:a.id, kind:'refund', title:`Reembolso · ${a.clientName || 'cliente'}`, category:'Reembolsos', amount:roundMoney(refundRemainingAmount(a)), dueDate:due, dueState:dueState(due) }; }),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const appointmentReceivableIds = new Set(financeEntries.filter(e => e.appointmentId && e.type === 'revenue' && e.status === 'pending').map(e => e.appointmentId));
   const receivableItems = [
@@ -8984,7 +9058,8 @@ function refundSummary(appt, payments = [], users = []) {
     refundedAt: appt.refundedAt || null,
     lastRefundAt: appt.lastRefundAt || null,
     refundMethod: appt.refundMethod || null,
-    cancelPolicy: appt.cancelPolicy || '',
+    cancelPolicy: appt.cancelPolicy || appt.refundPolicy || '',
+    refundReason: appt.refundReason || null,
     cancelledAt: appt.cancelledAt || null,
     payments: payments.filter(p => p.appointmentId === appt.id).map(p => ({
       id: p.id, amount: roundMoney(p.amount), status: p.status,
@@ -9012,13 +9087,13 @@ app.get('/api/admin/refunds', requireAuth(['administrador_geral', 'administrativ
   const status = cleanText(req.query.status || 'all', 30).toLowerCase();
   const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100) || 100));
   let list = appointments
-    .filter(a => a.status === 'cancelled' && (a.refundAmount > 0 || refundExecutedAmount(a) > 0))
+    .filter(a => a.refundAmount > 0 || refundExecutedAmount(a) > 0)
     .sort((a, b) => String(b.cancelledAt || b.createdAt).localeCompare(String(a.cancelledAt || a.createdAt)));
   if (status === 'pending') list = list.filter(a => refundRemainingAmount(a) > 0);
   else if (status === 'partially_refunded' || status === 'partial') list = list.filter(a => refundStatusOf(a) === 'partially_refunded');
   else if (status === 'refunded' || status === 'completed') list = list.filter(a => refundStatusOf(a) === 'refunded');
   else if (status === 'failed') list = list.filter(a => refundStatusOf(a) === 'failed');
-  const all = appointments.filter(a => a.status === 'cancelled' && (a.refundAmount > 0 || refundExecutedAmount(a) > 0));
+  const all = appointments.filter(a => a.refundAmount > 0 || refundExecutedAmount(a) > 0);
   res.json({
     refunds: list.slice(0, limit).map(a => refundSummary(a, payments, users)),
     summary: {
@@ -9067,9 +9142,9 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   if (!appt) return res.status(404).json({ error: 'Consulta não encontrada.' });
   const [paymentsAll, users] = await Promise.all([store.all('payments'), store.all('users')]);
   const client = users.find(u => u.id === appt.clientId) || null;
-  if (appt.status !== 'cancelled' || !(appt.refundAmount > 0)) {
+  if (!(appt.refundAmount > 0)) {
     return res.status(409).json({
-      error: 'Não há reembolso devido para esta consulta (somente consulta cancelada com valor de reembolso pela política).',
+      error: 'Não há reembolso devido para esta consulta.',
       code: 'REFUND_NOT_AVAILABLE', refund: refundSummary(appt, paymentsAll, users),
     });
   }
@@ -9146,17 +9221,17 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
     if (client && client.email) {
       await sendTemplateEmail(client.email, 'Reembolso registrado — PSI Social', 'Reembolso da sua consulta', [
         `Olá, ${client.name.split(' ')[0]}.`,
-        `Registramos a devolução de ${fmtBRL(executedAmount)} referente à consulta cancelada de ${fmtDateTimeBr(appt.slot)} (${appt.service}).`,
+        `Registramos a devolução de ${fmtBRL(executedAmount)} referente à consulta de ${fmtDateTimeBr(appt.slot)} (${appt.service})${appt.status === 'cancelled' ? ', cancelada' : ', com valor ajustado pela clínica'}.`,
         methodText,
         remainingAfter > 0
           ? `Ainda resta ${fmtBRL(remainingAfter)} de reembolso devido, que será tratado pela clínica.`
-          : 'Com isso, o reembolso devido pela política de cancelamento está concluído.',
+          : 'Com isso, o reembolso devido está concluído.',
         'Se o valor não aparecer no prazo do seu banco/cartão, fale com a clínica.',
       ], 'refund_executed', `${appt.id}:${entry.id}`);
     }
     await notifyAdmin('Reembolso executado — PSI Social', 'Reembolso executado', [
       client ? `Cliente: ${client.name} (${client.email}).` : '',
-      `Consulta cancelada: ${fmtDateTimeBr(appt.slot)} (${appt.service}).`,
+      `Consulta: ${fmtDateTimeBr(appt.slot)} (${appt.service}) · status ${appt.status}.`,
       `Valor executado agora: ${fmtBRL(executedAmount)} via ${mode === 'manual' ? 'registro manual' : 'API do Mercado Pago'}.`,
       remainingAfter > 0 ? `Restante devido: ${fmtBRL(remainingAfter)}.` : 'Reembolso devido concluído.',
       `Registro: ${entry.id} por ${req.user.role}.`,

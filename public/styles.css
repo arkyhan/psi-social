@@ -4440,3 +4440,9 @@ body:not(.panel-mode) .hero-photo figcaption{
   .action-modal-card .patient-detail-grid,.action-modal-card .staff-detail-grid{
     grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* v102 — filtro "agendamentos desta pessoa" (banner + limpar) */
+.agenda-client-filter{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;
+  justify-content:space-between;margin-bottom:.75rem}
+.agenda-client-filter .btn{flex:0 0 auto}
+@media(max-width:640px){.agenda-client-filter .btn{flex:1 1 100%}}

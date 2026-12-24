@@ -417,8 +417,17 @@ function modalizeInlineActions() {
         closeAction: () => { if (btn) btn.click(); } };
     }],
   ];
+  // v102: formulário de ação tem prioridade sobre a ficha. Na
+  // rerenderização (Editar a partir da ficha), formulário e ficha
+  // nascem juntos na página; sem isto a ficha abria por cima e o
+  // formulário ficava escondido dentro dela ("clico em Editar e não
+  // aparece nada"). Com formulário aberto, a ficha espera na página
+  // e volta sozinha ao fechar/salvar (nova rerenderização sem form).
+  const actionFormOpen = Boolean(document.querySelector(
+    '#clientEditForm, #manualPatientFormCard, .manual-pay-form'));
   let opened = false;
   specs.forEach(([selector, make]) => {
+    if (actionFormOpen && selector === '.patient-row-details') return;
     document.querySelectorAll(selector).forEach(node => {
       if (node.closest('.modal-overlay') || node.dataset.modalHeld === '1') return;
       const opts = make(node);
@@ -443,7 +452,7 @@ function queueModalize() {
 }
 new MutationObserver(queueModalize).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 /* Substitui prompt() nativo por popup da PSI Social. Retorna null ao cancelar. */
-function promptModal({ title, label, placeholder = '', multiline = false, required = false, confirmLabel = 'Confirmar', inputType = 'text' } = {}) {
+function promptModal({ title, label, placeholder = '', multiline = false, required = false, confirmLabel = 'Confirmar', inputType = 'text', initialValue = '' } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay action-modal-overlay';
@@ -451,8 +460,8 @@ function promptModal({ title, label, placeholder = '', multiline = false, requir
       <div class="action-modal-head"><h2>${esc(title || 'Informação')}</h2></div>
       <form class="form-grid prompt-modal-form">
         <label class="span-2">${esc(label || '')}${multiline
-          ? `<textarea name="value" rows="4" maxlength="2000" placeholder="${esc(placeholder)}" ${required ? 'required' : ''}></textarea>`
-          : `<input name="value" type="${esc(inputType)}" maxlength="1000" placeholder="${esc(placeholder)}" ${required ? 'required' : ''}>`}</label>
+          ? `<textarea name="value" rows="4" maxlength="2000" placeholder="${esc(placeholder)}" ${required ? 'required' : ''}>${esc(initialValue)}</textarea>`
+          : `<input name="value" type="${esc(inputType)}" maxlength="1000" placeholder="${esc(placeholder)}" value="${esc(initialValue)}" ${inputType === 'number' ? 'min="0" step="0.01" inputmode="decimal"' : ''} ${required ? 'required' : ''}>`}</label>
         <div class="modal-actions span-2">
           <button type="button" class="btn" data-prompt-cancel>Cancelar</button>
           <button type="submit" class="btn primary">${esc(confirmLabel)}</button>
@@ -3515,6 +3524,7 @@ function manualApptHtml(p, a) {
         ${!cancelled && state === 'paid' && hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" data-manual-action="unmark" data-patient-id="${esc(p.id)}" data-appt-id="${esc(a.id)}">Desfazer marcação</button>` : ''}
         ${link && state !== 'paid' && !cancelled ? `<button type="button" class="btn" data-manual-action="copy-link" data-link="${esc(link)}">Copiar link de pagamento</button>` : ''}
         ${!cancelled && ['pending', 'pay_later', 'partially_paid'].includes(state) ? `<button type="button" class="btn" data-manual-action="gen-link" data-patient-id="${esc(p.id)}" data-appt-id="${esc(a.id)}">${link ? 'Gerar novo link' : 'Gerar link de pagamento'}</button>` : ''}
+        ${!cancelled && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<button type="button" class="btn" onclick="editAppointmentPrice('${esc(a.id)}', ${Number(price || 0)}, ${Number(a.paidAmount || 0)})">Editar valor</button>` : ''}
       </div>
     </div>
     ${manualState.markPaidFor === key ? manualMarkPaidFormHtml(p, a) : ''}
@@ -4316,7 +4326,7 @@ function openManualScheduleModal(patient) {
 }
 
 let adminState = { tab: 'overview', teamQ: '', teamRole: '', teamStatus: '', teamPage: 1, editingStaffId: null, staffFormOpen: false, marketingFormOpen: false, settingsFormOpen: false, emailFormOpen: false, expandedClientId: null, clientDetail: null, clientEditOpen: false,
-  agendaQ: '', agendaStatus: '', agendaDate: '', agendaRange: 'today', agendaFrom: '', agendaTo: '', agendaPsychologist: '', agendaPage: 1, clientQ: '', clientOrigin: '', clientStatus: '', clientPage: 1,
+  agendaQ: '', agendaStatus: '', agendaDate: '', agendaRange: 'today', agendaFrom: '', agendaTo: '', agendaPsychologist: '', agendaPage: 1, agendaClientId: '', agendaClientName: '', clientQ: '', clientOrigin: '', clientStatus: '', clientPage: 1,
   auditQ: '', auditPage: 1, marketingQ: '', marketingStatus: '', marketingPage: 1,
   financeQ: '', financeStatus: '', paymentsPage: 1, plansPage: 1, entriesPage: 1, refundsPage: 1,
   financeTab: 'summary', financeEntryOpen: false, entriesQ: '', entriesType: 'expense', entriesStatus: '',
@@ -4679,6 +4689,7 @@ function adminOverviewQuery(tab) {
     set('appointmentsRange', adminState.agendaRange || 'today');
     if (adminState.agendaRange === 'custom') { set('appointmentsFrom', adminState.agendaFrom); set('appointmentsTo', adminState.agendaTo); }
     set('appointmentsPsychologistId', adminState.agendaPsychologist);
+    set('appointmentsClientId', adminState.agendaClientId);
   } else if (tab === 'clients') {
     set('clientsPage', adminState.clientPage); set('clientsLimit', 25); set('clientsQ', adminState.clientQ);
     set('clientsOrigin', adminState.clientOrigin); set('clientsStatus', adminState.clientStatus);
@@ -4934,11 +4945,14 @@ function adminAppointments(data) {
   const range = adminState.agendaRange || 'today';
   const filter = data.appointmentsFilter || {};
   const total = data.pagination?.appointments?.total ?? list.length;
-  const periodLabel = range === 'today' ? `Hoje · ${fmtDateOnly(filter.from || dayKey(new Date().toISOString()))}`
+  const clientFilter = Boolean(adminState.agendaClientId);
+  const clientName = filter.clientName || adminState.agendaClientName || 'cliente';
+  const periodLabel = range === 'all' ? 'Todas as datas'
+    : range === 'today' ? `Hoje · ${fmtDateOnly(filter.from || dayKey(new Date().toISOString()))}`
     : range === 'next7' ? `Próximos 7 dias · ${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`
     : range === 'next30' ? `Próximos 30 dias · ${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`
     : filter.from === filter.to ? fmtDateOnly(filter.from) : `${fmtDateOnly(filter.from)} a ${fmtDateOnly(filter.to)}`;
-  const hasFilters = adminState.agendaStatus || adminState.agendaPsychologist;
+  const hasFilters = adminState.agendaStatus || adminState.agendaPsychologist || clientFilter;
   const chip = (value, label) => `<button type="button" class="chip agenda-range-chip ${range === value ? 'selected' : ''}" aria-pressed="${range === value}" onclick="setAgendaRange('${value}')">${label}</button>`;
   const rows = list.map(a => `<article class="simple-row">
     <div class="simple-row-main">
@@ -4953,9 +4967,11 @@ function adminAppointments(data) {
         <div><dt>Data e horário</dt><dd>${fmtDate(a.slot)} (50 min)</dd></div>
         <div><dt>Atendimento</dt><dd>${esc(a.service)}</dd></div>
         <div><dt>Status</dt><dd>${esc(statusLabel(a.status))}</dd></div>
-        <div><dt>Valor</dt><dd>${money(a.price)}${a.remainingDue ? ` · restam ${money(a.remainingDue)}` : ''}</dd></div>
+        <div><dt>Valor</dt><dd>${money(a.price)}${a.paidAmount ? ` · pago ${money(a.paidAmount)}` : ''}${a.remainingDue ? ` · restam ${money(a.remainingDue)}` : ''}${a.refundPendingAmount > 0 ? ` · reembolso pendente ${money(a.refundPendingAmount)}` : ''}</dd></div>
         <div><dt>Link da sessão</dt><dd>${a.sessionLink ? 'Salvo' : 'Ainda não salvo'}</dd></div>
       </dl>
+      ${a.manual && a.status !== 'cancelled' && hasAnyRoleUi(['administrador_geral', 'recepcao'])
+        ? `<div class="row-actions"><button type="button" class="btn" onclick="editAppointmentPrice('${esc(a.id)}', ${Number(a.price || 0)}, ${Number(a.paidAmount || 0)})">Editar valor</button></div>` : ''}
       <label>Profissional<select onchange="assignPsychologist('${a.id}', this.value)">
         <option value="">Sem atribuição</option>${psychs.map(p => `<option value="${p.id}" ${p.id === a.psychologistId ? 'selected' : ''}>${esc(p.name)} · ${esc(p.crp || '')}</option>`).join('')}</select></label>
       <div class="row-actions">
@@ -4969,9 +4985,13 @@ function adminAppointments(data) {
     </template>
   </article>`).join('');
   return `<section class="ux-section" aria-label="Agendamentos">
+  ${clientFilter ? `<div class="tool-result agenda-client-filter" role="status">
+    <span>Mostrando <strong>todos os agendamentos de ${esc(clientName)}</strong> — todas as datas e todos os status${adminState.agendaStatus || adminState.agendaPsychologist || adminState.agendaQ ? ' (com os filtros abaixo aplicados)' : ''}.</span>
+    <button type="button" class="btn" onclick="clearAgendaClientFilter()">Limpar filtro</button>
+  </div>` : ''}
   <div class="toolbar card ux-toolbar compact-toolbar agenda-toolbar">
     <div class="agenda-range" role="group" aria-label="Período dos agendamentos">
-      ${chip('today', 'Hoje')}${chip('next7', 'Próximos 7 dias')}${chip('next30', 'Próximos 30 dias')}${chip('custom', 'Escolher data')}
+      ${chip('today', 'Hoje')}${chip('next7', 'Próximos 7 dias')}${chip('next30', 'Próximos 30 dias')}${clientFilter ? chip('all', 'Todas as datas') : ''}${chip('custom', 'Escolher data')}
     </div>
     ${range === 'custom' ? `<div class="agenda-custom-range">
       <label>De<input id="agendaFrom" type="date" value="${esc(adminState.agendaFrom || filter.from || '')}"></label>
@@ -4984,14 +5004,47 @@ function adminAppointments(data) {
     <div id="agendaFilterExtra" class="filter-extra" ${hasFilters ? '' : 'hidden'}>
       <label>Status<select id="agendaStatus"><option value="">Todos</option>${['confirmed','held','completed','no_show','cancelled','expired'].map(st => `<option value="${st}" ${st===adminState.agendaStatus?'selected':''}>${statusLabel(st)}</option>`).join('')}</select></label>
       <label>Profissional<select id="agendaPsychologist"><option value="">Todas</option>${psychs.map(p => `<option value="${p.id}" ${p.id===adminState.agendaPsychologist?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
-      ${(adminState.agendaQ || hasFilters || range !== 'today') ? '<button class="btn" type="button" onclick="clearAgendaFilters()">Voltar para hoje</button>' : ''}
+      ${(adminState.agendaQ || hasFilters || range !== 'today') ? '<button class="btn" type="button" onclick="clearAgendaFilters()">Limpar filtros e voltar para hoje</button>' : ''}
     </div>
-    <p class="muted small agenda-period" role="status">${esc(periodLabel)} · ${total} consulta(s) neste período</p>
+    <p class="muted small agenda-period" role="status">${esc(periodLabel)} · ${total} consulta(s)${clientFilter ? ` de ${esc(clientName)}` : ' neste período'}</p>
   </div>
-  ${list.length ? `<div class="simple-list">${rows}</div>` : emptyState('Nenhuma consulta neste período', 'Troque o período acima, ajuste a busca ou use “+ Novo agendamento”.')}
+  ${list.length ? `<div class="simple-list">${rows}</div>` : clientFilter && !adminState.agendaQ && !adminState.agendaStatus && !adminState.agendaPsychologist
+    ? emptyState(`Nenhum agendamento de ${clientName}`, 'Esta pessoa ainda não tem consultas registradas. Use “Limpar filtro” para ver a agenda geral.')
+    : emptyState('Nenhuma consulta neste período', 'Troque o período acima, ajuste a busca ou use “+ Novo agendamento”.')}
   ${paginationHtml(data.pagination?.appointments, 'adminPage', 'appointments', 'consultas')}
   </section>`;
 }
+/* v102: editar valor da consulta manual (ex.: R$ 160 → R$ 130).
+   Saldo/contas a receber sincronizam no servidor sem duplicar;
+   valor menor que o já pago não mexe no pagamento realizado —
+   a diferença vira reembolso pendente, com alerta antes de salvar. */
+window.editAppointmentPrice = async (id, currentPrice = 0, paidAmount = 0) => {
+  const raw = await promptModal({
+    title: 'Editar valor da consulta',
+    label: `Novo valor (R$)${paidAmount > 0 ? ` · já pago: ${money(paidAmount)}` : ''}`,
+    inputType: 'number', required: true, confirmLabel: 'Salvar valor',
+    initialValue: Number(currentPrice || 0).toFixed(2),
+  });
+  if (raw === null || raw === '') return;
+  const price = Number(String(raw).replace(',', '.'));
+  if (!Number.isFinite(price) || price < 0) return toast('Informe um valor válido.');
+  if (Math.abs(price - Number(currentPrice || 0)) < 0.005) return toast('O valor continua o mesmo.');
+  if (price < paidAmount) {
+    const diff = Math.round((paidAmount - price) * 100) / 100;
+    if (!await confirmModal(`Atenção: o paciente já pagou ${money(paidAmount)} e o novo valor é ${money(price)}.\n\nO pagamento realizado não será alterado. A diferença de ${money(diff)} ficará como reembolso pendente em Financeiro → Reembolsos (contas a pagar), para devolver ao paciente.\n\nSalvar mesmo assim?`, { confirmLabel: 'Salvar e gerar reembolso pendente' })) return;
+  }
+  try {
+    const out = await api(`/api/manual-appointments/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify({ price, sendEmail: false }),
+    });
+    toast(out.warning || out.message || 'Valor atualizado.');
+    if (adminState.tab === 'appointments') await adminDashboard('appointments');
+    else if (adminState.expandedClientId) {
+      try { adminState.clientDetail = await api(`/api/admin/clients/${encodeURIComponent(adminState.expandedClientId)}`); } catch (_) {}
+      await refreshClientsScreen();
+    } else await refreshManualPatients();
+  } catch (e) { toast(e.message); }
+};
 window.openAppointmentDetails = (id) => {
   const tpl = document.getElementById('appt-detail-' + id);
   if (!tpl) return;
@@ -5134,9 +5187,9 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
   const canEditAdmin = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const editForm = expanded && adminState.clientEditOpen && canEditAdmin ? `
     <form id="clientEditForm" class="form-grid form-panel" data-client-id="${esc(c.id)}">
-      <label>Nome completo<input name="name" required maxlength="160" value="${esc(d.name || '')}"></label>
-      <label>Telefone/WhatsApp<input name="phone" type="tel" value="${esc(d.phone || '')}" placeholder="(00) 00000-0000"></label>
-      <label>E-mail${d.hasLogin ? ' de acesso' : ''}<input name="email" type="email" value="${esc(d.email || '')}" ${d.hasLogin && !hasRoleUi('administrador_geral') ? 'disabled' : ''} placeholder="cliente@exemplo.com"></label>
+      <label>Nome completo<input name="name" required maxlength="160" autocomplete="name" value="${esc(d.name || '')}" placeholder="Nome completo"></label>
+      <label>Telefone/WhatsApp<input name="phone" type="tel" autocomplete="tel" value="${esc(d.phone || '')}" placeholder="(00) 00000-0000"></label>
+      <label>E-mail${d.hasLogin ? ' de acesso' : ''}<input name="email" type="email" autocomplete="email" value="${esc(d.email || '')}" ${d.hasLogin && !hasRoleUi('administrador_geral') ? 'disabled' : ''} placeholder="cliente@exemplo.com"></label>
       <label class="check"><input type="checkbox" name="active" ${d.active === false ? '' : 'checked'}> <span>Cliente ativo</span></label>
       <p class="error small span-2" id="clientEditError" role="alert"></p>
       <div class="row-actions span-2"><button type="submit" class="btn primary">Salvar alterações</button>
@@ -5183,7 +5236,7 @@ function unifiedClientCardHtml(c, { psych = false } = {}) {
       ${(d.adminNotes || d.notesAdmin) ? `<p class="manual-notes"><span class="muted small">Observações administrativas</span><br>${esc(d.adminNotes || d.notesAdmin)}</p>` : ''}
       <div class="row-actions">
         ${hasAnyRoleUi(['administrador_geral', 'psicologo']) ? `<button type="button" class="btn" data-patient-files="${esc(c.id)}" data-patient-name="${esc(c.name || 'Paciente')}">Arquivos</button>` : ''}
-        ${!psych ? `<button type="button" class="btn" onclick="adminTab('appointments')">Ver em Agendamentos</button>` : ''}
+        ${!psych ? `<button type="button" class="btn" onclick="viewClientAppointments('${esc(c.id)}')">Ver agendamentos</button>` : ''}
       </div>
       ${editForm}
       ${appts.length ? `<h4 class="manual-appts-title">Consultas (${appts.length})</h4>
@@ -5930,13 +5983,25 @@ function bindAdminForms() {
       ...(fd.has('email') ? { email: String(fd.get('email') || '').trim() } : {}),
     };
     const errorEl = document.getElementById('clientEditError');
+    const submitBtn = clientEditForm.querySelector('button[type="submit"]');
+    if (!payload.name) { if (errorEl) errorEl.textContent = 'Informe o nome completo do cliente.'; return; }
+    if (submitBtn) submitBtn.disabled = true;
     try {
-      const out = await api(`/api/admin/clients/${encodeURIComponent(clientEditForm.dataset.clientId)}`,
+      const clientId = clientEditForm.dataset.clientId;
+      const out = await api(`/api/admin/clients/${encodeURIComponent(clientId)}`,
         { method: 'PATCH', body: JSON.stringify(payload) });
       adminState.clientEditOpen = false;
       toast(out.message || 'Dados atualizados.');
+      // Ficha reabre já com os dados novos (sem detalhe velho em cache).
+      adminState.expandedClientId = clientId;
+      try { adminState.clientDetail = await api(`/api/admin/clients/${encodeURIComponent(clientId)}`); }
+      catch (_) { adminState.clientDetail = null; }
       await adminDashboard('clients');
-    } catch (err) { if (errorEl) errorEl.textContent = err.message; toast(err.message); }
+    } catch (err) {
+      if (submitBtn) submitBtn.disabled = false;
+      if (errorEl) errorEl.textContent = err.message;
+      toast(err.message);
+    }
   });
   const emailConfigForm = document.getElementById('emailConfigForm');
   if (emailConfigForm) emailConfigForm.addEventListener('submit', async (e) => {
@@ -6446,7 +6511,32 @@ window.toggleClientDetails = async (id, forceOpen = false) => {
     await refreshClientsScreen();
   } catch (err) { toast(err.message); }
 };
-window.toggleClientEdit = (open) => { adminState.clientEditOpen = !!open; adminDashboard('clients'); };
+window.toggleClientEdit = async (open) => {
+  adminState.clientEditOpen = !!open;
+  await adminDashboard('clients');
+  if (open) setTimeout(() => document.querySelector('#clientEditForm input[name="name"]')?.focus({ preventScroll: true }), 90);
+};
+/* v102: da ficha direto para Agendamentos já filtrado nesta pessoa,
+   todas as datas e todos os status (servidor filtra por cliente,
+   incluindo registros vinculados). Limpar volta para a agenda geral. */
+window.viewClientAppointments = (id) => {
+  const person = (adminState.clientDetail && String(adminState.clientDetail.client?.id || '') === String(id)
+    ? adminState.clientDetail.client : null)
+    || manualState.patients.find(p => String(p.id) === String(id)) || null;
+  adminState.agendaClientId = String(id);
+  adminState.agendaClientName = person?.name || '';
+  adminState.agendaRange = 'all';
+  adminState.agendaQ = ''; adminState.agendaStatus = ''; adminState.agendaPsychologist = '';
+  adminState.agendaFrom = ''; adminState.agendaTo = ''; adminState.agendaPage = 1;
+  adminState.expandedClientId = null; adminState.clientDetail = null; adminState.clientEditOpen = false;
+  if (panelMode) history.pushState(null, '', panelHashFor('dashboard', 'appointments'));
+  adminDashboard('appointments');
+};
+window.clearAgendaClientFilter = () => {
+  adminState.agendaClientId = ''; adminState.agendaClientName = '';
+  adminState.agendaRange = 'today'; adminState.agendaPage = 1;
+  adminDashboard('appointments');
+};
 window.viewsProfile = (open, clientContext = false) => views.profile(open, clientContext);
 window.adminTab = (tab) => { if (panelMode) history.pushState(null, '', panelHashFor('dashboard', tab)); adminDashboard(tab); };
 window.adminNewPatient = async () => { manualState.editingId = null; manualState.editingPatient = null; manualState.formOpen = true; manualState.flash = ''; await adminDashboard('clients'); document.querySelector('#manualPatientForm input[name="name"]')?.focus(); };
@@ -6455,7 +6545,7 @@ window.editStaff = async (id) => { adminState.editingStaffId = id; adminState.st
 window.cancelEditStaff = () => { adminState.editingStaffId = null; adminState.staffFormOpen = false; adminDashboard('team'); };
 window.applyTeamFilters = () => { adminState.teamQ = document.getElementById('teamQ').value; adminState.teamRole = document.getElementById('teamRole').value; adminState.teamStatus = document.getElementById('teamStatus').value; adminState.teamPage = 1; adminDashboard('team'); };
 window.setAgendaRange = (range) => {
-  adminState.agendaRange = ['today','next7','next30','custom'].includes(range) ? range : 'today';
+  adminState.agendaRange = ['today','next7','next30','custom','all'].includes(range) ? range : 'today';
   if (adminState.agendaRange === 'custom' && !adminState.agendaFrom) {
     adminState.agendaFrom = dayKey(new Date().toISOString());
     adminState.agendaTo = adminState.agendaFrom;
@@ -6472,7 +6562,7 @@ window.applyAgendaFilters = () => {
   }
   adminState.agendaPage = 1; adminDashboard('appointments');
 };
-window.clearAgendaFilters = () => { adminState.agendaQ = ''; adminState.agendaStatus = ''; adminState.agendaPsychologist = ''; adminState.agendaRange = 'today'; adminState.agendaFrom = ''; adminState.agendaTo = ''; adminState.agendaPage = 1; adminDashboard('appointments'); };
+window.clearAgendaFilters = () => { adminState.agendaQ = ''; adminState.agendaStatus = ''; adminState.agendaPsychologist = ''; adminState.agendaRange = 'today'; adminState.agendaFrom = ''; adminState.agendaTo = ''; adminState.agendaClientId = ''; adminState.agendaClientName = ''; adminState.agendaPage = 1; adminDashboard('appointments'); };
 window.financeTab = (tab) => { adminState.financeTab = tab; if (tab !== 'expenses') adminState.financeEntryOpen = false; adminDashboard('finance'); };
 window.toggleFinanceEntry = (open) => { adminState.financeTab = 'expenses'; adminState.financeEntryOpen = !!open; adminDashboard('finance'); };
 window.openFinanceEntry = () => { adminState.financeTab = 'expenses'; adminState.financeEntryOpen = true; adminDashboard('finance'); };
