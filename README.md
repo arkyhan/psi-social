@@ -45,7 +45,7 @@ sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.
    - Faça upload de `psi-social-production.zip` e extraia na pasta da aplicação
      (ou envie os arquivos por FTP/Git, sem `node_modules`).
 3. Configure as variáveis de ambiente da aplicação (veja `.env.example`):
-   - `APP_URL` — URL pública final, ex.: `https://seudominio.com.br`
+   - `APP_URL` — URL pública final, ex.: `https://psisocialonline.com.br`
    - `SESSION_SECRET` — frase longa e aleatória
    - `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_PORT=3306`
    - `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` — admin inicial. Se o admin já
@@ -62,10 +62,10 @@ sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.
    - `PORT` — normalmente a Hostinger define; se definir manualmente, use a porta indicada.
 4. Rode a instalação de dependências pelo painel (botão "Run NPM Install") ou via SSH:
    `npm install --omit=dev`
-5. Inicie/reinicie a aplicação. Verifique `https://seudominio.com.br/api/health`.
+5. Inicie/reinicie a aplicação. Verifique `https://psisocialonline.com.br/api/health`.
 6. Ative SSL (HTTPS) no domínio antes de divulgar. `APP_URL` deve ser a URL com `https://`
    para o cookie de sessão sair como `Secure` e para os retornos do Mercado Pago funcionarem.
-7. No Mercado Pago, o webhook é `https://seudominio.com.br/api/mercado-pago/webhook`
+7. No Mercado Pago, o webhook é `https://psisocialonline.com.br/api/mercado-pago/webhook`
    (alias antigo aceito: `/api/webhooks/mercadopago`; a preferência já envia
    `notification_url`). No painel de desenvolvedor do MP, copie o **segredo de
    assinatura do webhook** para `MERCADO_PAGO_WEBHOOK_SECRET` nas variáveis da
@@ -508,7 +508,7 @@ existente envia e-mail ao paciente manual com e-mail.
 ## Rodada tarde 2026-12-21 (v20261221-9, pacote 1.0.1)
 - Segurança: CSP, HSTS (quando HTTPS), Permissions-Policy, COOP, `X-Frame-Options: DENY`, referrer mais restrito; rate-limit em login/cadastro/ativação; cookie de sessão `Secure` também via `x-forwarded-proto`; link de sessão só aceita `https://`; JSON malformado e erros retornam JSON limpo; `/api/health` público mínimo (`ok/service/time`), sem revelar banco/Mercado Pago/e-mail.
 - Performance/cache: `app.js`/`styles.css` versionados (`?v=`) com cache imutável de 1 ano; HTML sempre revalidado; APIs `no-store`.
-- SEO/confiança: meta description/OG/Twitter/theme-color/favicon, dados estruturados factuais (sem preço), conteúdo inicial estático + `<noscript>` com identificação da psicóloga/CRP e CVV 188, `robots.txt` (bloqueia `/api/`). Canonical, `og:url` e sitemap entram com o domínio próprio.
+- SEO/confiança: meta description/OG/Twitter/theme-color/favicon, dados estruturados factuais (sem preço), conteúdo inicial estático + `<noscript>` com identificação da psicóloga/CRP e CVV 188, `robots.txt` (bloqueia `/api/`). Canonical, `og:url`, `og:image` e sitemap apontam para `https://psisocialonline.com.br`.
 - Acessibilidade/mobile: skip-link, títulos por tela, `aria-current`, alertas de erro, alvos de toque ≥44px, inputs de 16px (sem zoom no iOS), safe-area, faixa de confiança factual, FAQ de infantil/sigilo, termos com contato LGPD e cookies essenciais, erro de carregamento com “Tentar novamente”, timeout de API.
 - Sem mudança de preços/regras; produto de teste de R$ 1 mantido até ordem de remoção.
 

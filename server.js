@@ -14,7 +14,17 @@ assertProductionSecrets();
 const app = express();
 const store = createStore();
 const PORT = Number(process.env.PORT || 3000);
-const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
+const CANONICAL_APP_URL = 'https://psisocialonline.com.br';
+const APP_URL = (() => {
+  const raw = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  // Domínio oficial ativo: env continua tendo precedência, mas o endereço
+  // temporário antigo (e o www) nunca vazam para e-mails, sitemap,
+  // back_urls ou notification_url do Mercado Pago.
+  if (/^https:\/\/(graphic-orchid-trout-43\.hostingersite\.com|www\.psisocialonline\.com\.br)$/i.test(raw)) return CANONICAL_APP_URL;
+  try { const u = new URL(raw); if (/^https?:$/.test(u.protocol)) return u.origin; } catch (_) { /* inválida: cai no fallback abaixo */ }
+  // Sem APP_URL: produção usa o domínio oficial; desenvolvimento, localhost.
+  return isProductionEnv() ? CANONICAL_APP_URL : `http://localhost:${PORT}`;
+})();
 const MP_TOKEN = String(process.env.MERCADO_PAGO_ACCESS_TOKEN || '').trim();
 const IS_PRODUCTION = isProductionEnv();
 const MP_API_BASE = (() => {

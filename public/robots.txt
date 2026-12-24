@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Sitemap: https://graphic-orchid-trout-43.hostingersite.com/sitemap.xml
+Sitemap: https://psisocialonline.com.br/sitemap.xml
