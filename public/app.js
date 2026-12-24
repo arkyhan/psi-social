@@ -242,7 +242,29 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', syncViewportVars);
   window.visualViewport.addEventListener('scroll', syncViewportVars);
 }
+let modalMounting = false;
 function mountModal(overlay) {
+  modalMounting = true;
+  try { return mountModalInner(overlay); } finally { modalMounting = false; }
+}
+function mountModalInner(overlay) {
+  // v101: um modal por vez. Ao abrir outro (ex.: Editar a partir da
+  // ficha), o anterior fecha de verdade — nada fica sobreposto atrás.
+  // O nó anterior volta ao lugar original "segurado" (não reabre pelo
+  // observador enquanto o novo estiver aberto) e reabre ao fechar o novo.
+  modalOverlays().forEach(prev => {
+    if (prev === overlay) return;
+    const node = prev._modalNode;
+    const placeholder = prev._modalPlaceholder;
+    if (node) {
+      node.dataset.modalHeld = '1';
+      if (placeholder && placeholder.isConnected) placeholder.before(node);
+      else if (node.isConnected) node.remove();
+    }
+    if (placeholder) placeholder.remove();
+    prev._modalCloseAction = null;
+    unmountModal(prev);
+  });
   if (!modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
   enhanceModal(overlay);
   document.body.appendChild(overlay);
@@ -254,6 +276,15 @@ function mountModal(overlay) {
 function unmountModal(overlay) {
   if (overlay) { clearModalHistoryMark(overlay); overlay.remove(); }
   syncModalOpenState();
+  // v101: fechou o último modal -> libera o nó segurado (ficha) para
+  // reabrir pelo observador, voltando de onde a pessoa estava.
+  if (!modalMounting && !modalOverlays().length) {
+    const held = document.querySelectorAll('[data-modal-held="1"]');
+    if (held.length) {
+      held.forEach(n => { delete n.dataset.modalHeld; });
+      queueModalize();
+    }
+  }
   if (!modalOverlays().length && modalReturnFocus && modalReturnFocus.isConnected) {
     modalReturnFocus.focus({ preventScroll: true });
     modalReturnFocus = null;
@@ -389,7 +420,7 @@ function modalizeInlineActions() {
   let opened = false;
   specs.forEach(([selector, make]) => {
     document.querySelectorAll(selector).forEach(node => {
-      if (node.closest('.modal-overlay')) return;
+      if (node.closest('.modal-overlay') || node.dataset.modalHeld === '1') return;
       const opts = make(node);
       if (opts && openNodeModal(node, opts)) opened = true;
     });

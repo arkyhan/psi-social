@@ -1035,6 +1035,128 @@ async function deleteRelatedOperational(relatedIds) {
     await store.remove('finance_entries', e.id);
   }
 }
+/* v101: cadastro provisório do checkout (guestBooking, sem senha) que
+   nunca virou cliente some junto com a operação vencida. Só apaga se
+   NÃO houver nenhum histórico/vínculo: consultas, pagamentos, planos,
+   créditos, notas, arquivos, empresa/familiar, lista de espera ou
+   pedidos de remarcação. Conta com senha ou qualquer referência fica. */
+async function cleanupProvisionalGuestUsers() {
+  const users = await store.all('users');
+  const cutoff = Date.now() - PAYMENT_WAIT_MS;
+  const candidates = users.filter(u => u.guestBooking && !u.passwordHash
+    && ['pending', 'inactive'].includes(u.status || 'pending')
+    && !hasAnyRole(u, STAFF_ROLES)
+    && new Date(u.createdAt || '').getTime() <= cutoff);
+  if (!candidates.length) return 0;
+  const [appointments, payments, userPlans, creditLedger, clinicalNotes, patientFiles,
+    memberships, familyLinks, waitlist, scheduleRequests, financeEntries] = await Promise.all([
+    store.all('appointments'), store.all('payments'), store.all('user_plans'),
+    store.all('credit_ledger'), store.all('clinical_notes'), store.all('patient_files'),
+    store.all('company_memberships'), store.all('company_family_links'),
+    store.all('waitlist_entries'), store.all('schedule_change_requests'), store.all('finance_entries'),
+  ]);
+  const referenced = (id) =>
+    appointments.some(a => a.clientId === id)
+    || payments.some(x => x.userId === id)
+    || userPlans.some(x => x.userId === id)
+    || creditLedger.some(x => x.userId === id)
+    || clinicalNotes.some(x => x.clientId === id || x.patientId === id)
+    || patientFiles.some(x => x.clientId === id || x.patientId === id || x.userId === id)
+    || memberships.some(x => x.userId === id || x.employeeUserId === id)
+    || familyLinks.some(x => x.userId === id || x.familyUserId === id || x.employeeUserId === id)
+    || waitlist.some(x => x.clientId === id || x.userId === id)
+    || scheduleRequests.some(x => x.clientId === id || x.userId === id)
+    || financeEntries.some(x => x.clientId === id);
+  let removed = 0;
+  for (const user of candidates) {
+    if (referenced(user.id)) continue;
+    for (const sess of (await store.all('sessions')).filter(x => x.userId === user.id)) await store.remove('sessions', sess.id);
+    for (const inv of (await store.all('invites')).filter(x => x.userId === user.id)) await store.remove('invites', inv.id);
+    for (const code of (await store.all('password_change_codes')).filter(x => x.userId === user.id)) await store.remove('password_change_codes', code.id);
+    for (const n of (await store.all('notifications')).filter(x => x.userId === user.id)) await store.remove('notifications', n.id);
+    for (const m of (await store.all('email_queue')).filter(x => x.userId === user.id || (user.email && x.to === user.email && x.relatedId === user.id))) await store.remove('email_queue', m.id);
+    await store.remove('users', user.id);
+    removed++;
+    await audit(null, 'provisional_guest_user_removed', user.id);
+  }
+  return removed;
+}
+/* v101 checkout abandonado: fila mínima separada (só nome/e-mail/link),
+   porque o cadastro provisório é apagado aos 10 min. Um único e-mail
+   30 min após o checkout, sem desconto/pressão (CRP), apagando o registro
+   após envio ou expiração (24h). Não recria cliente. Opt-out guarda só
+   HMAC do e-mail. Não envia se pagou/agendou depois do checkout. */
+const abandonedEmailHash = (email) => crypto.createHmac('sha256', sessionSecret())
+  .update(`abandoned-checkout:${cleanEmail(email)}`).digest('hex');
+async function queueAbandonedCheckoutEmail({ name, email }) {
+  const clean = cleanEmail(email);
+  if (!isEmail(clean)) return null;
+  const rows = await store.all('abandoned_checkouts').catch(() => []);
+  if (rows.some(r => r.type === 'optout' && r.emailHash === abandonedEmailHash(clean))) return null;
+  const existing = rows.find(r => r.type === 'pending' && r.email === clean);
+  const now = Date.now();
+  const payload = {
+    type: 'pending', name: cleanText(name || '', 80), email: clean,
+    link: `${APP_URL}/#agendar`,
+    checkoutAt: new Date(now).toISOString(),
+    sendAfter: new Date(now + 30 * 60e3).toISOString(),
+    expiresAt: new Date(now + 24 * 3600e3).toISOString(),
+    updatedAt: nowIso(),
+  };
+  if (existing) return store.update('abandoned_checkouts', existing.id, payload);
+  return store.insert('abandoned_checkouts', { id: uid('abn'), ...payload, createdAt: nowIso() });
+}
+async function processAbandonedCheckouts() {
+  const rows = await store.all('abandoned_checkouts').catch(() => []);
+  const now = Date.now();
+  let sent = 0; let suppressed = 0; let expired = 0;
+  for (const row of rows.filter(r => r.type === 'pending')) {
+    if (new Date(row.expiresAt).getTime() <= now) {
+      await store.remove('abandoned_checkouts', row.id); expired++; continue;
+    }
+    if (new Date(row.sendAfter).getTime() > now) continue;
+    const since = new Date(row.checkoutAt).getTime() - 60e3;
+    const [users, appointments, payments] = await Promise.all([
+      store.all('users'), store.all('appointments'), store.all('payments'),
+    ]);
+    const userIds = new Set(users.filter(u => cleanEmail(u.email) === row.email).map(u => u.id));
+    const bookedAfter = appointments.some(a => (userIds.has(a.clientId) || cleanEmail(a.clientEmail) === row.email)
+      && ['confirmed', 'completed'].includes(a.status)
+      && new Date(a.createdAt || '').getTime() >= since);
+    const paidAfter = payments.some(pay => userIds.has(pay.userId) && pay.status === 'paid'
+      && new Date(pay.paidAt || pay.createdAt || '').getTime() >= since);
+    if (bookedAfter || paidAfter) {
+      await store.remove('abandoned_checkouts', row.id); suppressed++; continue;
+    }
+    const optoutToken = abandonedEmailHash(row.email);
+    await sendTemplateEmail(row.email, 'Sua consulta na PSI Social — quando quiser continuar',
+      'Sem pressa: seu agendamento pode ser retomado', [
+        `Olá, ${(row.name || '').split(' ')[0] || 'tudo bem'}.`,
+        'Notamos que você começou um agendamento na PSI Social e não concluiu o pagamento. O horário reservado foi liberado, sem nenhuma cobrança.',
+        'Se ainda fizer sentido para você, é só escolher um novo dia e horário pelo site. Sem desconto, sem prazo e sem pressão: no seu tempo.',
+        'Atendimento online com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.',
+        `Se preferir não receber este tipo de aviso, cancele aqui: ${APP_URL}/api/public/abandoned-checkout/opt-out?token=${optoutToken}`,
+        'Este é um aviso único. Seus dados desta tentativa são apagados após este envio.',
+      ], 'abandoned_checkout', row.id, { ctaLabel: 'Agendar consulta', ctaUrl: row.link || `${APP_URL}/#agendar` });
+    await store.remove('abandoned_checkouts', row.id);
+    sent++;
+  }
+  return { sent, suppressed, expired };
+}
+app.get('/api/public/abandoned-checkout/opt-out', wrap(async (req, res) => {
+  const token = cleanText(req.query.token || '', 128).toLowerCase();
+  const rows = await store.all('abandoned_checkouts').catch(() => []);
+  const pending = rows.find(r => r.type === 'pending' && abandonedEmailHash(r.email) === token);
+  // Token é HMAC do e-mail: sem conhecer o e-mail não dá para forjar.
+  // Registra opt-out só se havia fila pendente correspondente.
+  if (pending) {
+    await store.remove('abandoned_checkouts', pending.id);
+    if (!rows.some(r => r.type === 'optout' && r.emailHash === token)) {
+      await store.insert('abandoned_checkouts', { id: uid('abn'), type: 'optout', emailHash: token, createdAt: nowIso() });
+    }
+  }
+  res.type('html').send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>PSI Social</title><body style="font-family:system-ui;padding:2rem"><h1>Pronto.</h1><p>Você não receberá mais avisos de agendamento não concluído da PSI Social.</p></body></html>');
+}));
 async function expireUnpaidOperations() {
   const nowMs = Date.now();
   const deadlineOf = (...isos) => {
@@ -1090,6 +1212,9 @@ async function expireUnpaidOperations() {
     await store.remove('payments', pay.id);
     if (expiredCheckout) await audit(null, 'payment_checkout_expired', pay.id);
   }
+  // Operação vencida apagada (já reconciliada acima): cadastro
+  // provisório sem histórico também sai, fora de Contas a receber.
+  await cleanupProvisionalGuestUsers().catch(() => null);
 }
 
 /* ---------- Pagamentos ---------- */
@@ -3164,6 +3289,7 @@ app.post('/api/public/booking/checkout',
     externalReference: appt.id, createdAt: nowIso(),
   });
   await audit(user, 'guest_appointment_held', appt.id);
+  await queueAbandonedCheckoutEmail({ name: user.name, email: user.email }).catch(() => null);
   await sendTemplateEmail(user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
     `Olá, ${user.name.split(' ')[0]}.`,
     ...appointmentLines(appt, [
@@ -3389,6 +3515,7 @@ app.post('/api/appointments', requireAuth(['cliente']),
     externalReference: appt.id, createdAt: nowIso(),
   });
   await audit(req.user, 'appointment_held', appt.id);
+  await queueAbandonedCheckoutEmail({ name: req.user.name, email: req.user.email }).catch(() => null);
   await sendTemplateEmail(req.user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
     `Olá, ${req.user.name.split(' ')[0]}.`,
     ...appointmentLines(appt, [
@@ -5311,6 +5438,49 @@ async function syncAppointmentReceivable(appt, actor = null) {
     updatedAt: nowIso(),
   });
 }
+/* v101 backfill: consulta manual confirmada/futura não paga SEMPRE gera
+   conta a receber. Legados podem ter remainingDue zerado/ausente mesmo com
+   paymentStatus pendente (criados antes do espelho financeiro ou por
+   edição antiga): repara o saldo a partir de preço - pago e sincroniza o
+   espelho. Idempotente: syncAppointmentReceivable dedupe por consulta e
+   ensurePendingManualPayment reaproveita o pagamento pendente exato.
+   Pago/cortesia/cancelada nunca são tocados. */
+function manualUnpaidAmount(appt) {
+  if (!appt || !appt.manual) return 0;
+  if (!['pending', 'pay_later', 'partially_paid'].includes(appt.paymentStatus)) return 0;
+  const derived = roundMoney(Math.max(0, roundMoney(appt.price || 0) - roundMoney(appt.paidAmount || 0)));
+  return Math.max(roundMoney(appt.remainingDue || 0), derived);
+}
+let manualReceivableBackfillAt = 0;
+async function backfillManualReceivables(actor = null, { force = false } = {}) {
+  const nowMs = Date.now();
+  if (!force && nowMs - manualReceivableBackfillAt < 10 * 60e3) return { skipped: true, repaired: 0, synced: 0 };
+  manualReceivableBackfillAt = nowMs;
+  const appointments = await store.all('appointments');
+  const entries = await store.all('finance_entries');
+  const pendingEntryAppts = new Set(entries.filter(e => e.appointmentId && e.type === 'revenue' && e.status === 'pending').map(e => e.appointmentId));
+  let repaired = 0; let synced = 0;
+  for (const appt of appointments) {
+    if (!appt.manual || !['confirmed', 'completed', 'no_show'].includes(appt.status)) continue;
+    const unpaid = manualUnpaidAmount(appt);
+    if (!(unpaid > 0)) continue;
+    let current = appt;
+    if (Math.abs(roundMoney(appt.remainingDue || 0) - unpaid) >= 0.005) {
+      current = await store.update('appointments', appt.id, { remainingDue: unpaid, updatedAt: nowIso() });
+      repaired++;
+    }
+    if (!pendingEntryAppts.has(appt.id)) {
+      await syncAppointmentReceivable(current, actor);
+      synced++;
+    }
+    const patient = await store.get('users', appt.clientId).catch(() => null);
+    if (patient) await ensurePendingManualPayment(current, patient).catch(() => null);
+  }
+  if (repaired || synced) {
+    await audit(actor, 'manual_receivables_backfill', `repaired=${repaired};synced=${synced}`).catch(() => null);
+  }
+  return { skipped: false, repaired, synced };
+}
 /* ----- Pacientes manuais: CRUD/arquivar ----- */
 app.get('/api/manual-patients', requireAuth(['administrador_geral', 'administrativo', 'recepcao', 'psicologo']), wrap(async (req, res) => {
   const [users, appointments, payments] = await Promise.all([
@@ -6636,6 +6806,7 @@ app.patch('/api/admin/clients/:id', requireAuth(['administrador_geral', 'recepca
 }));
 app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrativo', 'rh', 'recepcao']), wrap(async (req, res) => {
   await expireHolds();
+  await backfillManualReceivables(req.user).catch(() => null);
   const [users, appointments, payments, userPlans, auditLog, invites, financeEntries, settings, emailQueue, scheduleRequests, waitlistEntries] = await Promise.all([
     store.all('users'), store.all('appointments'), store.all('payments'), store.all('user_plans'), store.all('audit_log'), store.all('invites'), store.all('finance_entries'), getSettings(), store.all('email_queue'),
     store.all('schedule_change_requests'), store.all('waitlist_entries'),
@@ -6956,8 +7127,8 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const appointmentReceivableIds = new Set(financeEntries.filter(e => e.appointmentId && e.type === 'revenue' && e.status === 'pending').map(e => e.appointmentId));
   const receivableItems = [
     ...pending.filter(pay => !appointmentReceivableIds.has(pay.appointmentId)).map(pay => ({ id:pay.id, kind:'payment', title:pay.description || 'Pagamento pendente', category:'Consultas e planos', amount:roundMoney(pay.amount), dueDate:dayKeyOf(pay.createdAt), dueState:dueState(dayKeyOf(pay.createdAt)) })),
-    ...manualAppointmentsAll.filter(a => ['confirmed','completed','no_show'].includes(a.status) && a.remainingDue > 0
-      && !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
+    ...manualAppointmentsAll.filter(a => ['confirmed','completed','no_show'].includes(a.status) && manualUnpaidAmount(a) > 0
+      && !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:manualUnpaidAmount(a), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     // Saldo online (R$80) é Contas a Receber desde a confirmação, mesmo
     // antes de o cliente abrir o checkout e mesmo depois da consulta
     // (saldo vencido continua cobrável); dedupe com pagamento pendente
@@ -8740,6 +8911,8 @@ async function schedulerTick() {
       if (!schedulerLockHeld) return;
     }
     await expireHoldsFromScheduler();
+    await backfillManualReceivables(null).catch(() => null);
+    await processAbandonedCheckouts().catch(() => null);
     const now = Date.now();
     if (REMINDERS_ENABLED && now >= schedulerNextReminderAt && reminderActiveOrQueued === 0) {
       schedulerNextReminderAt = now + REMINDERS_INTERVAL_MINUTES * 60e3;

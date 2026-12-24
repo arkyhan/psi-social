@@ -4399,3 +4399,44 @@ body:not(.panel-mode) .hero-photo img{
   aspect-ratio:5/4;object-fit:cover;object-position:center top}
 body:not(.panel-mode) .hero-photo figcaption{
   position:static;padding:.72rem .95rem;background:var(--petrol-deep)}
+
+/* ============================================================
+   v101 — modais no tablet (ficha do cliente cortada/sobreposta)
+   Card sempre dentro da viewport com respiro, grade de detalhes
+   em 2 colunas encolhíveis (nunca colunas automáticas largas),
+   formulário 1 coluna no tablet em pé e 2 no deitado.
+   ============================================================ */
+.modal-overlay,.reschedule-overlay{box-sizing:border-box;max-width:100vw;overflow-x:hidden}
+.modal-card,.action-modal-card{box-sizing:border-box;max-width:min(100%,calc(100vw - 1rem));overflow-x:hidden}
+.action-modal-card .patient-detail-grid,.action-modal-card .staff-detail-grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem 1rem;min-width:0;max-width:100%}
+.action-modal-card .patient-detail-grid>div,.action-modal-card .staff-detail-grid>div{min-width:0}
+.action-modal-card .patient-detail-grid dd,.action-modal-card .staff-detail-grid dd{overflow-wrap:anywhere}
+.action-modal-card p,.action-modal-card li{overflow-wrap:anywhere;min-width:0}
+.action-modal-card .manual-appts>li{min-width:0;max-width:100%}
+@media(min-width:641px) and (max-width:1180px){
+  .modal-overlay.action-modal-overlay,.modal-overlay.drawer-overlay{place-items:center;padding:.75rem}
+  .action-modal-card{width:min(640px,100%);max-width:calc(100vw - 1.5rem);
+    max-height:calc(100dvh - 1.5rem);padding:1.1rem;border-radius:16px}
+  .action-modal-card.action-modal-wide,.action-modal-card.drawer-card,
+  .action-modal-card.drawer-card.action-modal-wide{
+    width:min(760px,100%);max-width:calc(100vw - 1.5rem);
+    height:auto;max-height:calc(100dvh - 1.5rem);border-radius:16px;border-right:1px solid var(--line)}
+  .modal-card.reschedule-card,.modal-card.quick-add-card,.modal-card.manual-schedule-card,
+  .modal-card.patient-files-card,.modal-card.schedule-modal-card{
+    width:min(860px,100%);max-width:calc(100vw - 1.5rem)}
+  .action-modal-card .row-actions .btn{flex:1 1 auto}
+}
+@media(min-width:641px) and (max-width:860px){
+  .action-modal-card .form-grid{grid-template-columns:minmax(0,1fr)}
+  .action-modal-card .form-grid .span-2{grid-column:auto}
+  .quick-add-body{grid-template-columns:minmax(0,1fr)}
+  .manual-schedule-card .schedule-modal-body{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:861px) and (max-width:1180px){
+  .action-modal-card .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px){
+  .action-modal-card .patient-detail-grid,.action-modal-card .staff-detail-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))}
+}
