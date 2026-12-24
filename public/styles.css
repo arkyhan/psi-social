@@ -4113,3 +4113,15 @@ body:not(.panel-mode) .topbar .nav-enter{border-radius:10px;border-color:var(--l
 body:not(.panel-mode) .hero-photo-card>.next-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 body:not(.panel-mode) .who-band .btn{white-space:nowrap}
 @media(max-width:760px){body:not(.panel-mode) .who-band .btn{white-space:normal}}
+
+/* v81: foto da Bruna inteira no hero (rosto com margem, sem hero enorme) */
+body:not(.panel-mode) .hero-photo img{object-position:center top}
+@media(min-width:1025px){
+  body:not(.panel-mode) .hero-photo img{height:196px}
+}
+@media(min-width:761px) and (max-width:1024px){
+  body:not(.panel-mode) .hero-photo img{height:224px}
+}
+@media(max-width:760px){
+  body:not(.panel-mode) .hero-photo img{height:252px;object-position:center top}
+}
