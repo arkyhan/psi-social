@@ -156,11 +156,13 @@ const BOLETO_TEST_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.e
 const BOLETO_TEST_AMOUNT = 5;
 const BOLETO_TEST_CONFIRMATION = 'GERAR BOLETO TESTE';
 // Alternativa sem navegador (v93): somente o SHA-256 do token temporário
-// fica no código; o token puro fica fora do Git. Expira em 31/12/2026 e
-// o marcador persistente abaixo impede segunda emissão bem-sucedida.
+// fica no código; o token puro fica fora do Git. Expira em 31/12/2026.
+// Desde a v95 o marcador é por pagador (HMAC do CPF, sem gravar o CPF):
+// uma tentativa recusada de um pagador não bloqueia nem reaproveita a
+// chave de idempotência de outro pagador.
 const BOLETO_TEST_ONCE_TOKEN_SHA256 = 'c53de40f5b45662b32990a79231009db774edc9f9e2a2743b128bd0f491e047b';
 const BOLETO_TEST_ONCE_EXPIRES_AT = Date.parse('2027-01-01T02:59:59.000Z');
-const BOLETO_TEST_ONCE_MARKER_ID = 'boleto-test-once-v93';
+const BOLETO_TEST_ONCE_MARKER_PREFIX = 'boleto-test-once-v95:';
 const isTestPayment = (payment) => Boolean(payment && payment.type === TEST_PRODUCT.type);
 const publicTestPayment = (payment) => payment ? { id: payment.id, type: TEST_PRODUCT.type, amount: 1, status: payment.status, createdAt: payment.createdAt, paidAt: payment.paidAt || null, source: payment.source || null } : null;
 const PLANS = [
@@ -8156,7 +8158,13 @@ app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(asy
 const requireBoletoTestEnabled = (req, res, next) => BOLETO_TEST_ENABLED
   ? next()
   : res.status(404).json({ error: 'Teste de boleto desativado.', code: 'BOLETO_TEST_DISABLED' });
-async function issueBoletoTest(body, actor, externalReference) {
+// HMAC com o segredo da sessão: o hash identifica o pagador para
+// marcador/idempotência sem gravar CPF (nem hash simples, reversível por
+// força bruta em CPF). Em produção SESSION_SECRET é estável; fora dela a
+// chave efêmera só afeta testes locais.
+const boletoTestHmac = (scope, value) => crypto.createHmac('sha256', sessionSecret())
+  .update(`boleto-test:v95:${scope}:${value}`).digest('hex');
+function normalizeBoletoTestPayer(body = {}) {
   const recipientEmail = cleanEmail(body.recipientEmail);
   const payerName = cleanText(body.payerName, 160);
   const cpf = cpfDigits(body.cpf);
@@ -8178,6 +8186,24 @@ async function issueBoletoTest(body, actor, externalReference) {
     || !['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].includes(address.federalUnit)) {
     return { status: 400, payload: { error: 'Complete o endereço do pagador: CEP (8 dígitos), rua, número, bairro, cidade e UF.' } };
   }
+  // payerHash: só o CPF (marcador por pagador). attemptHash: dados
+  // normalizados completos — repetir a mesma chamada recupera o mesmo
+  // pagamento; trocar o pagador (ou corrigir dados após recusa) gera
+  // chave nova no Mercado Pago, sem reaproveitar a tentativa anterior.
+  const payerHash = boletoTestHmac('payer', cpf).slice(0, 32);
+  const attemptHash = boletoTestHmac('attempt', JSON.stringify({
+    recipientEmail, payerName: payerName.toLowerCase(), cpf,
+    zipCode: address.zipCode, streetName: address.streetName.toLowerCase(),
+    streetNumber: address.streetNumber.toLowerCase(),
+    neighborhood: address.neighborhood.toLowerCase(),
+    city: address.city.toLowerCase(), federalUnit: address.federalUnit,
+  })).slice(0, 32);
+  return { recipientEmail, payerName, cpf, address, payerHash, attemptHash };
+}
+const boletoTestExternalReference = (scope, payer) =>
+  `boleto_test:v95-amount-${BOLETO_TEST_AMOUNT}:${sha(scope).slice(0, 16)}:${payer.attemptHash}`;
+async function issueBoletoTest(payer, actor, externalReference) {
+  const { recipientEmail, payerName, cpf, address } = payer;
   if (!MP_TOKEN || mpTokenMode() !== 'production') {
     return { status: 409, payload: { error: 'Mercado Pago de produção não configurado; o boleto de teste real não foi emitido.' } };
   }
@@ -8273,8 +8299,10 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
   if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
     return res.status(400).json({ error: 'Identificador da tentativa inválido. Recarregue a página e tente novamente.' });
   }
-  const result = await issueBoletoTest(body, req.user,
-    `boleto_test:v93-amount-${BOLETO_TEST_AMOUNT}:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`);
+  const payer = normalizeBoletoTestPayer(body);
+  if (payer.payload) return res.status(payer.status).json(payer.payload);
+  const result = await issueBoletoTest(payer, req.user,
+    boletoTestExternalReference(`admin:${req.user.id}:${requestId}`, payer));
   return res.status(result.status).json(result.payload);
 }));
 
@@ -8282,8 +8310,10 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
    Aceita os mesmos campos do formulário admin (recipientEmail, payerName,
    cpf, zipCode, streetName, streetNumber, neighborhood, city, federalUnit).
    Token comparado por SHA-256 em tempo constante; sucesso grava marcador
-   persistente e qualquer repetição recebe 410. Falha antes do e-mail pode
-   ser repetida com a mesma chave de idempotência, sem duplicar o boleto. */
+   persistente POR PAGADOR (HMAC do CPF, sem gravar o CPF) e repetir para
+   o mesmo pagador recebe 410. Outro pagador tem marcador e chave de
+   idempotência próprios. Falha antes do e-mail pode ser repetida com os
+   mesmos dados e a mesma chave, sem duplicar o boleto. */
 let boletoTestOnceInFlight = false;
 app.post('/api/internal/boleto-test-once',
   rateLimit({ windowMs: 3600e3, max: 10, keyFn: ipKey('boleto-test-once') }), wrap(async (req, res) => {
@@ -8300,22 +8330,25 @@ app.post('/api/internal/boleto-test-once',
   if (boletoTestOnceInFlight) {
     return res.status(409).json({ error: 'Emissão já em andamento.', code: 'BOLETO_TEST_ONCE_IN_FLIGHT' });
   }
+  const payer = normalizeBoletoTestPayer(req.body || {});
+  if (payer.payload) return res.status(payer.status).json(payer.payload);
+  const markerId = `${BOLETO_TEST_ONCE_MARKER_PREFIX}${payer.payerHash}`;
   boletoTestOnceInFlight = true;
   try {
-    const marker = (await store.all('settings')).find(x => x.id === BOLETO_TEST_ONCE_MARKER_ID);
+    const marker = (await store.all('settings')).find(x => x.id === markerId);
     if (marker?.status === 'done') {
-      return res.status(410).json({ error: 'Token temporário já utilizado.', code: 'BOLETO_TEST_ONCE_USED' });
+      return res.status(410).json({ error: 'Boleto de teste já emitido para este pagador.', code: 'BOLETO_TEST_ONCE_USED' });
     }
     if (marker?.status === 'processing'
       && Date.now() - Date.parse(marker.updatedAt || 0) < 10 * 60e3) {
       return res.status(409).json({ error: 'Emissão já em andamento.', code: 'BOLETO_TEST_ONCE_IN_FLIGHT' });
     }
     const claim = { status: 'processing', updatedAt: nowIso() };
-    if (marker) await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, claim);
-    else await store.insert('settings', { id: BOLETO_TEST_ONCE_MARKER_ID, ...claim, createdAt: nowIso() });
-    const result = await issueBoletoTest(req.body || {}, null,
-      `boleto_test:v93-amount-${BOLETO_TEST_AMOUNT}:${BOLETO_TEST_ONCE_TOKEN_SHA256.slice(0, 32)}`);
-    await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, {
+    if (marker) await store.update('settings', markerId, claim);
+    else await store.insert('settings', { id: markerId, ...claim, createdAt: nowIso() });
+    const result = await issueBoletoTest(payer, null,
+      boletoTestExternalReference(`once:${BOLETO_TEST_ONCE_TOKEN_SHA256}`, payer));
+    await store.update('settings', markerId, {
       status: result.status < 300 ? 'done' : 'failed',
       mpPaymentId: result.payload.mpPaymentId || null,
       dueDate: result.payload.dueDate || null,
