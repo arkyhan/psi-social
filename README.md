@@ -112,7 +112,7 @@ sessões anteriores/outros aparelhos e emite uma nova sessão para o aparelho at
 - Home pública, atendimentos, contratação e termos/LGPD (sem preço como chamariz no hero,
   sem promoção/promessa/depoimento — conformidade CRP/CFP)
 - Cadastro/login de cliente; admin inicial por variáveis; psicóloga/equipe cadastrada pelo admin e ativada por link seguro enviado ao e-mail dela
-- E-mail automático via Gmail SMTP (`administrativopsisocial@gmail.com`) com fila/histórico; sem senha de app, registros ficam pendentes sem quebrar fluxos
+- E-mail automático via Hostinger SMTP (`administrativo@psisocialonline.com.br`; Gmail só como transporte reserva interno) com fila/histórico; sem senha de app, registros ficam pendentes sem quebrar fluxos
 - Troca de senha autenticada em **Minha conta** para admin, psicóloga, cliente e equipe
 - Agendamento com trava de 10 minutos, primeira consulta R$ 100, demais R$ 160 (80+80)
 - Planos de créditos: Essencial 4/R$ 610/60d, Continuidade 8/R$ 1.150/90d,
@@ -205,9 +205,9 @@ suas anotações. Administração, RH, financeiro e recepção não acessam anot
 clínicas. RH vê somente a lista administrativa da equipe; financeiro vê
 pagamentos/planos/lançamentos; recepção vê agenda/clientes administrativos.
 
-### E-mail automático da empresa (Gmail SMTP)
+### E-mail automático da empresa (Hostinger SMTP)
 
-E-mail da empresa: **administrativopsisocial@gmail.com**. O sistema envia
+E-mail público/administrativo da empresa: **administrativo@psisocialonline.com.br**. O sistema envia
 automaticamente link de ativação de funcionário, boas-vindas, reserva/pré-marcação,
 pagamento confirmado, plano/créditos ativados, cancelamento/remarcação, link da
 sessão somente para o cliente da consulta e avisos internos ao admin. Senhas e
@@ -215,8 +215,8 @@ anotações clínicas nunca são enviadas por e-mail.
 
 **Forma recomendada (sem mexer na Hostinger):** entre como admin →
 **Configurações → E-mail automático**, confira remetente/usuário
-(`administrativopsisocial@gmail.com`), servidor `smtp.gmail.com`, porta `587`,
-cole a **senha de app do Gmail** e clique em **Salvar e enviar teste para mim**.
+(`administrativo@psisocialonline.com.br`), servidor `smtp.hostinger.com`, porta `465`,
+cole a **senha do e-mail profissional** e clique em **Salvar e enviar teste para mim**.
 A senha fica **criptografada no banco** (AES-256-GCM, chave derivada de
 `MAIL_SECRET` ou `SESSION_SECRET`), nunca é exibida de volta no painel/API e
 pode ser trocada ou removida na mesma tela. Ao salvar com o e-mail configurado,
@@ -233,28 +233,29 @@ senha, ou será preciso cadastrá-la novamente.
 Variáveis opcionais na Hostinger (fallback; sem senha no código/zip/chat):
 
 ```env
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=administrativopsisocial@gmail.com
+SMTP_HOST=smtp.hostinger.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=administrativo@psisocialonline.com.br
 SMTP_PASSWORD=<redacted>
 MAIL_FROM_NAME=PSI Social
-MAIL_FROM=administrativopsisocial@gmail.com
-ADMIN_NOTIFICATION_EMAIL=administrativopsisocial@gmail.com
+MAIL_FROM=administrativo@psisocialonline.com.br
+ADMIN_NOTIFICATION_EMAIL=administrativo@psisocialonline.com.br
 # MAIL_SECRET=<redacted>
 ```
 
-Passo a passo no Gmail:
+Passo a passo na Hostinger:
 
-1. Entre na conta `administrativopsisocial@gmail.com`.
-2. Ative a **verificação em duas etapas** em Conta do Google → Segurança.
-3. Em Segurança → **Senhas de app**, crie uma senha de app para “PSI Social”.
-4. No PSI Social, admin → **Configurações → E-mail automático**: cole a senha de
-   app (não use a senha normal da conta) e clique em **Salvar e enviar teste**.
-5. Confira a caixa de entrada/spam do administrador e a
+1. Use a caixa `administrativo@psisocialonline.com.br` criada no hPanel.
+2. No PSI Social, admin → **Configurações → E-mail automático**: servidor
+   `smtp.hostinger.com`, porta `465`, cole a senha da caixa profissional e
+   clique em **Salvar e enviar teste**.
+3. Confira a caixa de entrada/spam de `administrativo@psisocialonline.com.br` e a
    **Fila/histórico de e-mails**: enviado, pendente ou erro, sem conteúdo
    sensível. Sem senha configurada, o sistema continua funcionando e os e-mails
-   ficam pendentes.
+   ficam pendentes. Enquanto a senha da Hostinger não for salva, a configuração
+   Gmail já existente continua apenas como transporte reserva interno, com
+   respostas direcionadas ao e-mail profissional.
 
 ### Atualizar na Hostinger sem apagar dados
 

@@ -1000,7 +1000,7 @@ const views = {
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
     <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
-    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
+    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
     <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
     <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.3')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
@@ -5685,11 +5685,11 @@ async function adminSettings(data) {
   <div id="cfg-perfis">${roleMatrixHtml(out.roleMatrix || data.roleMatrix)}</div>
   <div class="grid settings-grid">
     <section class="card"><div class="section-head"><div><h3>Operação da clínica</h3>
-      <p class="muted small">Novos agendamentos: <strong>${s.acceptNewBookings !== false ? 'aceitando' : 'pausados'}</strong> · Suporte: ${esc(s.supportEmail || 'administrativopsisocial@gmail.com')}</p></div>
+      <p class="muted small">Novos agendamentos: <strong>${s.acceptNewBookings !== false ? 'aceitando' : 'pausados'}</strong> · Suporte: ${esc(s.supportEmail || 'administrativo@psisocialonline.com.br')}</p></div>
       ${adminState.settingsFormOpen ? '' : '<button type="button" class="btn primary" onclick="toggleSettingsForm(true)">Editar operação</button>'}</div>
       ${adminState.settingsFormOpen ? `<form id="settingsForm" class="form-grid">
       <label class="check span-2"><input type="checkbox" name="acceptNewBookings" ${s.acceptNewBookings !== false ? 'checked' : ''}> Aceitar novos agendamentos</label>
-      <label>E-mail de suporte / avisos internos<input name="supportEmail" type="email" value="administrativopsisocial@gmail.com" readonly></label>
+      <label>E-mail de suporte / avisos internos<input name="supportEmail" type="email" value="administrativo@psisocialonline.com.br" readonly></label>
       <label>WhatsApp oficial<input name="supportWhatsapp" value="${esc(s.supportWhatsapp || '')}" placeholder="Somente quando definido"></label>
       <label class="span-2">Janela do link da sessão<input name="sessionLinkWindow" value="${esc(s.sessionLinkWindow || '24h a 2h antes')}"></label>
       <p class="muted small span-2">Trava de pré-marcação: 10 minutos. Sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
@@ -5697,22 +5697,22 @@ async function adminSettings(data) {
     </form>` : ''}</section>
     <section class="card" id="cfg-email"><h3>E-mail automático</h3>
       <p><strong>Status:</strong> ${mail.configured ? badge('Configurado','active') : badge('Aguardando senha de app','pending')}</p>
-      <p class="muted small">Remetente: ${esc(mail.from || 'administrativopsisocial@gmail.com')} · Servidor ${esc(mail.host || 'smtp.gmail.com')}:${esc(mail.port || 587)}. A senha fica criptografada e nunca é exibida.</p>
+      <p class="muted small">Remetente público: administrativo@psisocialonline.com.br · Respostas para: administrativo@psisocialonline.com.br · Transporte: ${esc(mail.from || 'administrativopsisocial@gmail.com')} · Servidor ${esc(mail.host || 'smtp.gmail.com')}:${esc(mail.port || 587)}. A senha fica criptografada e nunca é exibida.</p>
       ${adminState.emailFormOpen ? '' : '<p><button type="button" class="btn primary" onclick="toggleEmailForm(true)">Configurar e-mail</button></p>'}
       ${adminState.emailFormOpen ? `<form id="emailConfigForm" class="form-grid">
         <label>Nome do remetente<input name="fromName" value="${esc(mail.fromName || 'PSI Social')}"></label>
-        <label>E-mail remetente<input name="from" type="email" required value="${esc(mail.from || 'administrativopsisocial@gmail.com')}"></label>
-        <label>Usuário SMTP (Gmail)<input name="user" type="email" required value="${esc(mail.user || 'administrativopsisocial@gmail.com')}"></label>
-        <label>Avisos internos para<input name="adminNotificationEmail" type="email" value="administrativopsisocial@gmail.com" readonly><span class="muted small">Fixo no e-mail da clínica; não vai para e-mail pessoal.</span></label>
+        <label>E-mail público / respostas<input name="from" type="email" required value="administrativo@psisocialonline.com.br" readonly></label>
+        <label>Usuário SMTP<input name="user" type="email" required value="${esc(mail.user || 'administrativopsisocial@gmail.com')}" readonly><span class="muted small">Hostinger usa administrativo@psisocialonline.com.br; Gmail fica só como transporte reserva interno.</span></label>
+        <label>Avisos internos para<input name="adminNotificationEmail" type="email" value="administrativo@psisocialonline.com.br" readonly><span class="muted small">Fixo no e-mail da clínica; não vai para e-mail pessoal.</span></label>
         <label>Servidor SMTP<input name="host" required value="${esc(mail.host || 'smtp.gmail.com')}"></label>
         <label>Porta<input name="port" type="number" min="1" max="65535" required value="${esc(mail.port || 587)}"></label>
-        <label class="check"><input type="checkbox" name="secure" ${mail.secure ? 'checked' : ''}> Conexão segura direta (SSL; Gmail na porta 587 fica desmarcado)</label>
-        <label>Senha de app do Gmail<input name="password" type="password" autocomplete="new-password" placeholder="${mail.passwordConfigured ? 'Senha configurada — deixe em branco para manter' : 'Cole a senha de app aqui'}"></label>
+        <label class="check"><input type="checkbox" name="secure" ${mail.secure ? 'checked' : ''}> Conexão segura direta (SSL; SMTP na porta 587 fica desmarcado)</label>
+        <label>Senha SMTP<input name="password" type="password" autocomplete="new-password" placeholder="${mail.passwordConfigured ? 'Senha configurada — deixe em branco para manter' : 'Cole a senha de app aqui'}"></label>
         <p class="muted small span-2">${mail.passwordConfigured
           ? (mail.passwordSource === 'env'
             ? 'Senha configurada pela hospedagem (SMTP_PASSWORD). Ela tem prioridade sobre a senha salva aqui.'
             : 'Senha configurada e guardada criptografada. Deixe o campo em branco para manter, ou cole uma nova para trocar.')
-          : 'Ainda sem senha: o sistema funciona e os e-mails ficam pendentes na fila até você salvar a senha de app.'}</p>
+          : 'Ainda sem senha: o sistema funciona e os e-mails ficam pendentes na fila até você salvar a senha SMTP.'}</p>
         <div class="form-actions span-2">
           <button class="btn primary" type="submit">Salvar configuração</button>
           <button class="btn" type="button" onclick="saveEmailConfig(true)">Salvar e enviar teste para a clínica</button>
@@ -6730,7 +6730,7 @@ views.companies = () => {
     </div>
     <section class="card whatsapp-contact">
       <div><h2>Quer conversar sobre a sua empresa?</h2>
-      <p class="muted">Fale com a PSI Social pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY} ou pelo e-mail <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a>. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p></div>
+      <p class="muted">Fale com a PSI Social pelo WhatsApp ${CLINIC_WHATSAPP_DISPLAY} ou pelo e-mail <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a>. Atendimento com Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168.</p></div>
       ${whatsappLinkHtml('btn whatsapp-btn', 'Falar no WhatsApp')}
     </section>
   </section>`;

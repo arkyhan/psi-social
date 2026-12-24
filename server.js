@@ -651,21 +651,21 @@ async function getSettings() {
   const all = await store.all('settings');
   const saved = all.find(x => x.id === 'clinic');
   if (saved) {
-    if (cleanEmail(saved.supportEmail || '') !== 'administrativopsisocial@gmail.com') {
-      try { await store.update('settings', 'clinic', { supportEmail: 'administrativopsisocial@gmail.com', updatedAt: nowIso() }); } catch (_) {}
+    if (cleanEmail(saved.supportEmail || '') !== 'administrativo@psisocialonline.com.br') {
+      try { await store.update('settings', 'clinic', { supportEmail: 'administrativo@psisocialonline.com.br', updatedAt: nowIso() }); } catch (_) {}
     }
     const { bookingHoldHours, ...savedClean } = saved;
-    return { ...savedClean, supportEmail: 'administrativopsisocial@gmail.com', supportWhatsapp: saved.supportWhatsapp || '+55 31 97531-8522', bookingHoldMinutes: PAYMENT_WAIT_MINUTES };
+    return { ...savedClean, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: saved.supportWhatsapp || '+55 31 97531-8522', bookingHoldMinutes: PAYMENT_WAIT_MINUTES };
   }
   return {
-    id: 'clinic', acceptNewBookings: true, supportEmail: 'administrativopsisocial@gmail.com', supportWhatsapp: '+55 31 97531-8522',
+    id: 'clinic', acceptNewBookings: true, supportEmail: 'administrativo@psisocialonline.com.br', supportWhatsapp: '+55 31 97531-8522',
     sessionLinkWindow: '24h a 2h antes', bookingHoldMinutes: PAYMENT_WAIT_MINUTES, updatedAt: null,
   };
 }
 async function audit(actor, action, detail) {
   try { await store.insert('audit_log', { id: uid('aud'), actorId: actor ? actor.id : null, actorRole: actor ? userRoles(actor).join('+') : 'system', action, detail: detail || '', createdAt: nowIso() }); } catch (_) {}
 }
-/* ---------- E-mail automático (Gmail SMTP por variáveis) ---------- */
+/* ---------- E-mail automático (SMTP por variáveis) ---------- */
 const fmtDateTimeBr = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: CLINIC_TIME_ZONE, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 function emailTemplate(title, lines, options = {}) {
   return buildEmailTemplate(title, lines, { appUrl: APP_URL, ...options });
@@ -677,7 +677,7 @@ async function sendTemplateEmail(to, subject, title, lines, type, relatedId = ''
 }
 async function notifyAdmin(subject, title, lines, type, relatedId = '') {
   const internalType = String(type || '').startsWith('admin_') ? type : `admin_${type || 'notification'}`;
-  return sendTemplateEmail('administrativopsisocial@gmail.com', subject, title, lines, internalType, relatedId);
+  return sendTemplateEmail('administrativo@psisocialonline.com.br', subject, title, lines, internalType, relatedId);
 }
 async function sendStaffActivationEmail(user, invite) {
   if (!user || !invite || !isEmail(user.email) || user.email.endsWith('@psisocial.local')) return null;
@@ -8104,7 +8104,7 @@ app.put('/api/admin/email/config', requireAuth(['administrador_geral']), wrap(as
     retry: retry ? { attempted: retry.attempted, sent: retry.sent, pending: retry.pending, errors: retry.errors, expired: retry.expired || 0 } : null,
     message: result.config.configured
       ? 'Configuração de e-mail salva. Envie um teste para confirmar.'
-      : 'Configuração salva, mas ainda falta a senha de app do Gmail.',
+      : 'Configuração salva, mas ainda falta a senha SMTP.',
   });
 }));
 app.delete('/api/admin/email/password', requireAuth(['administrador_geral']), wrap(async (req, res) => {
@@ -8130,7 +8130,7 @@ app.post('/api/admin/email/retry', requireAuth(['administrador_geral']), wrap(as
 }));
 app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const cfg = await resolveMailConfig(store);
-  const to = 'administrativopsisocial@gmail.com'; // teste sempre na clínica, nunca no pessoal
+  const to = 'administrativo@psisocialonline.com.br'; // teste sempre na clínica, nunca no pessoal
   if (!isEmail(to)) return res.status(400).json({ error: 'E-mail de teste inválido.' });
   const record = await sendTemplateEmail(to, 'Teste de e-mail — PSI Social', 'E-mail automático funcionando', [
     `Olá, ${req.user.name.split(' ')[0]}.`,
@@ -8145,7 +8145,7 @@ app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(asy
       ? 'E-mail de teste enviado.'
       : (record && record.status === 'error'
         ? `Não foi possível enviar o teste: ${record.error}`
-        : 'E-mail de teste registrado na fila. Salve a senha de app do Gmail em Configurações → E-mail automático.'),
+        : 'E-mail de teste registrado na fila. Salve a senha SMTP em Configurações → E-mail automático.'),
   });
 }));
 
@@ -8375,7 +8375,7 @@ app.patch('/api/admin/settings', requireAuth(['administrador_geral']), wrap(asyn
   const patch = {
     id: 'clinic',
     acceptNewBookings: body.acceptNewBookings === undefined ? current.acceptNewBookings !== false : Boolean(body.acceptNewBookings),
-    supportEmail: 'administrativopsisocial@gmail.com',
+    supportEmail: 'administrativo@psisocialonline.com.br',
     supportWhatsapp: cleanText(body.supportWhatsapp ?? current.supportWhatsapp ?? '', 40),
     sessionLinkWindow: cleanText(body.sessionLinkWindow ?? current.sessionLinkWindow ?? '24h a 2h antes', 80),
     bookingHoldMinutes: PAYMENT_WAIT_MINUTES,
