@@ -998,7 +998,7 @@ const views = {
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
-    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. A sessão pelo convênio custa ${money(60)}; conforme o modelo contratado, o funcionário paga ${money(0)}, ${money(30)} ou ${money(60)} e a empresa subsidia o restante. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte do funcionário e não gera cobrança de subsídio. A empresa recebe relatório semanal e fatura quinzenal somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias; a consulta do familiar custa ${money(100)}, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
+    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. A empresa recebe relatório semanal e fatura quinzenal somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativopsisocial@gmail.com">administrativopsisocial@gmail.com</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
@@ -2468,7 +2468,7 @@ async function clientDashboard() {
     const co = window.__clientCompanyOverview;
     $('bookPay').textContent = bookingEntryMode === 'corporate'
       ? (co?.membership?.employeeAmount > 0 ? `Agendar pelo convênio e pagar ${money(co.membership.employeeAmount)}` : 'Confirmar pelo convênio')
-      : bookingEntryMode === 'family' ? `Agendar familiar e pagar ${money(co?.familyBenefit?.price || 100)}`
+      : bookingEntryMode === 'family' ? (co?.familyBenefit?.price ? `Agendar familiar e pagar ${money(co.familyBenefit.price)}` : 'Agendar como familiar')
       : occ > 1 ? 'Avulsa: uma por vez' : 'Agendar avulsa e pagar';
     const rec = $('bookRecurrence'); if (rec) rec.disabled = channelMode;
     const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) { bookCreditBtn.disabled = !selectedSlot || credits < occ; bookCreditBtn.textContent = occ > 1 ? `Usar ${occ} créditos (${credits} disponíveis)` : `Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})`; }
@@ -6616,14 +6616,15 @@ window.marketingStatus = async (id, status) => { await api('/api/admin/marketing
 window.marketingFav = async (id, favorite) => { await api('/api/admin/marketing', { method: 'POST', body: JSON.stringify({ id, favorite }) }); adminDashboard('marketing'); };
 
 
-/* ---------- Empresas parceiras (v85) ----------
+/* ---------- Empresas parceiras (v85/v86) ----------
    Aba pública factual, painel leve da empresa, convite do funcionário,
    perfil do cliente e aba Empresas do admin. Linguagem sem promoção:
-   valores aparecem como condição do convênio, com Bruna/CRP identificados. */
+   valores do convênio não aparecem em páginas públicas; ficam somente
+   em proposta/contrato, painel da empresa e conta do cliente vinculado. */
 const COMPANY_MODEL_OPTIONS = [
-  ['full_subsidy', 'Empresa subsidia integralmente — funcionário paga R$ 0'],
-  ['copay', 'Coparticipação — empresa R$ 30 e funcionário R$ 30'],
-  ['employee_pays', 'Funcionário paga R$ 60 pelo convênio — empresa R$ 0'],
+  ['full_subsidy', 'Empresa subsidia integralmente'],
+  ['copay', 'Coparticipação entre empresa e funcionário'],
+  ['employee_pays', 'Funcionário paga integralmente pelo convênio'],
 ];
 function companyModal(html) {
   document.getElementById('companyModal')?.remove();
@@ -6661,14 +6662,13 @@ views.companies = () => {
           <li>Cada funcionário recebe convite individual por e-mail, cria a própria senha e aceita o consentimento.</li>
           <li>O funcionário agenda online pelo convênio, com limite de 1 consulta por semana e 4 por mês.</li>
         </ol></article>
-      <article class="card"><h2>Valor do convênio</h2>
-        <p class="price">${money(60)} <span class="muted small">por sessão</span></p>
+      <article class="card"><h2>Modelos de parceria</h2>
         <ul class="company-list">
-          <li>Empresa subsidia integralmente: funcionário paga ${money(0)}.</li>
-          <li>Coparticipação: empresa ${money(30)} e funcionário ${money(30)}.</li>
-          <li>Funcionário paga pelo convênio: ${money(60)}.</li>
+          <li>Empresa subsidia integralmente as sessões dos funcionários.</li>
+          <li>Coparticipação: empresa e funcionário compartilham o custo.</li>
+          <li>Funcionário paga integralmente pelo convênio da empresa.</li>
         </ul>
-        <p class="muted small">Teto mensal de subsídio pode ser definido em contrato. Familiares indicados pelo funcionário têm conta própria e consulta de ${money(100)}, sem subsídio e sem relatório à empresa.</p></article>
+        <p class="muted small">As condições comerciais são apresentadas na proposta para a empresa e definidas em contrato. Teto mensal de subsídio pode ser definido em contrato. Familiares indicados pelo funcionário têm conta própria, sem subsídio e sem relatório à empresa.</p></article>
       <article class="card"><h2>Relatório e fatura</h2>
         <ul class="company-list">
           <li>Relatório semanal ao RH somente com nome, quantidade de sessões e valor do subsídio.</li>
@@ -6986,7 +6986,7 @@ function companyFormHtml(company = null) {
   const c = company || {};
   return `<div class="action-modal-head"><p class="eyebrow">Empresas parceiras</p>
     <h2>${company ? 'Editar empresa' : 'Nova empresa'}</h2>
-    <p class="muted small">Sessão do convênio: ${money(60)}. A empresa recebe login próprio para cadastrar funcionários e acompanhar nome, quantidade e valor. Sem conteúdo clínico.</p></div>
+    <p class="muted small">Condições do convênio definidas em proposta e contrato. A empresa recebe login próprio para cadastrar funcionários e acompanhar nome, quantidade e valor. Sem conteúdo clínico.</p></div>
   <form id="companyForm" class="form-grid">
     <label class="span-2">Nome da empresa<input name="name" required maxlength="160" value="${esc(c.name || '')}" placeholder="Razão social ou nome fantasia"></label>
     <label>CNPJ<input name="cnpj" inputmode="numeric" maxlength="18" value="${esc(c.cnpj || '')}" placeholder="00.000.000/0001-00"></label>
