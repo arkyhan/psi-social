@@ -4446,3 +4446,11 @@ body:not(.panel-mode) .hero-photo figcaption{
   justify-content:space-between;margin-bottom:.75rem}
 .agenda-client-filter .btn{flex:0 0 auto}
 @media(max-width:640px){.agenda-client-filter .btn{flex:1 1 100%}}
+
+/* v104 funil agregado */
+.funnel-card{margin-top:1rem}.funnel-periods{flex-wrap:wrap}.funnel-periods .btn{min-height:40px}
+.funnel-stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:.9rem}
+.funnel-stage{display:grid;gap:.35rem;align-content:start}.funnel-stage-head{display:flex;justify-content:space-between;gap:.75rem;align-items:baseline}
+.funnel-stage-head strong{font-size:1.55rem}.funnel-bar{height:10px;border-radius:999px;background:var(--surface-muted,#e8efec);overflow:hidden}
+.funnel-bar span{display:block;height:100%;border-radius:999px;background:var(--teal,#176b5d)}
+@media(max-width:640px){.funnel-stages{grid-template-columns:1fr}.funnel-periods{width:100%}.funnel-periods .btn{flex:1}}

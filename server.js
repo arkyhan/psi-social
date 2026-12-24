@@ -881,6 +881,61 @@ function addDaysToKey(key, days) {
   const calendar = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + days));
   return `${calendar.getUTCFullYear()}-${String(calendar.getUTCMonth() + 1).padStart(2, '0')}-${String(calendar.getUTCDate()).padStart(2, '0')}`;
 }
+
+/* v104 funil agregado e privado: só contagens diárias por etapa.
+   Visita/clique usam sessão anônima do navegador, rotativa por dia e
+   guardada apenas como HMAC com a data (sem IP, user-agent, página,
+   atendimento ou qualquer dado de saúde). Checkout/pago deduplicam por
+   pagamento (hash). Registros diários somem após 90 dias. */
+let funnelWriteQueue = Promise.resolve();
+const funnelHash = (dateKey, value) => crypto.createHmac('sha256', sessionSecret())
+  .update(`funnel:${dateKey}:${value}`).digest('hex');
+function recordFunnelEvent(stage, dedupeValue) {
+  if (!['visits','bookingClicks','checkouts','paid'].includes(stage) || !dedupeValue) return Promise.resolve(false);
+  const run = async () => {
+    const dateKey = clinicDayKey(new Date());
+    const id = `funnel_${dateKey}`;
+    const hash = funnelHash(dateKey, String(dedupeValue));
+    const existing = await store.get('funnel_daily', id).catch(() => null);
+    const doc = existing || { id, date: dateKey, visits: [], bookingClicks: [], checkouts: [], paid: [], createdAt: nowIso() };
+    const list = Array.isArray(doc[stage]) ? doc[stage] : [];
+    if (list.includes(hash)) return false;
+    doc[stage] = [...list, hash];
+    doc.updatedAt = nowIso();
+    if (existing) await store.update('funnel_daily', id, doc);
+    else await store.insert('funnel_daily', doc);
+    const cutoff = addDaysToKey(dateKey, -90);
+    for (const old of await store.all('funnel_daily').catch(() => [])) {
+      if (old.date && old.date < cutoff) await store.remove('funnel_daily', old.id).catch(() => null);
+    }
+    return true;
+  };
+  funnelWriteQueue = funnelWriteQueue.then(run, run).catch(() => false);
+  return funnelWriteQueue;
+}
+async function funnelSummary() {
+  const rows = await store.all('funnel_daily').catch(() => []);
+  const byDate = new Map(rows.map(r => [r.date, r]));
+  const today = clinicDayKey(new Date());
+  const period = (days) => {
+    const out = { visits: 0, bookingClicks: 0, checkouts: 0, paid: 0 };
+    for (let i = 0; i < days; i++) {
+      const row = byDate.get(addDaysToKey(today, -i));
+      if (!row) continue;
+      for (const k of Object.keys(out)) out[k] += Array.isArray(row[k]) ? row[k].length : 0;
+    }
+    const pct = (a, b) => b > 0 ? Math.round((a / b) * 1000) / 10 : null;
+    return { days, ...out,
+      clickRate: pct(out.bookingClicks, out.visits),
+      checkoutRate: pct(out.checkouts, out.bookingClicks),
+      paidRate: pct(out.paid, out.checkouts),
+      conversionRate: pct(out.paid, out.visits) };
+  };
+  return { today: period(1), last7: period(7), last30: period(30), startedAt: rows.map(r => r.date).filter(Boolean).sort()[0] || today };
+}
+const funnelEligiblePayment = (payment) => Boolean(payment && !payment.manual && !isTestPayment(payment)
+  && !payment.companyInvoiceId && (payment.appointmentId || payment.userPlanId)
+  && !/saldo restante/i.test(payment.description || ''));
 /* Contexto de disponibilidade de uma psicóloga: reservas vigentes uma única
    vez, para responder dia/mês/próximo dia sem reler o banco a cada data. */
 async function availabilityContext(psychologistId = null, excludeAppointmentId = null, { includePaused = false } = {}) {
@@ -1344,6 +1399,7 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
     await createInternalNotifications({ userIds: [confirmedAppt.psychologistId], type: 'novo_agendamento', title: 'Novo agendamento', body: `${confirmedAppt.clientName || 'Paciente'} · ${confirmedAppt.service || 'Consulta'} · ${fmtDateTimeBr(confirmedAppt.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: confirmedAppt.id }).catch(() => null);
   }
   await audit(null, isTestPayment(payment) ? 'test_payment_confirmed' : 'payment_confirmed', `${payment.id} via ${source}`);
+  if (funnelEligiblePayment(payment) && source !== 'manual-admin') await recordFunnelEvent('paid', `payment:${payment.id}`).catch(() => null);
   const payer = await store.get('users', payment.userId).catch(() => null);
   let activationLines = [];
   if (payer && payer.email && !payer.passwordHash && hasRole(payer, 'cliente') && !isTestPayment(payment)) {
@@ -1534,6 +1590,17 @@ app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('site
 app.get('/api/health', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('health') }), wrap(async (req, res) => {
   // Público e mínimo de propósito: não revelar banco, modo do Mercado Pago nem e-mail.
   res.json({ ok: true, service: 'psi-social', time: nowIso() });
+}));
+app.post('/api/public/funnel-event', rateLimit({ windowMs: 3600e3, max: 60, keyFn: ipKey('funnel') }), wrap(async (req, res) => {
+  const event = cleanText((req.body || {}).event, 30);
+  const sessionId = cleanText((req.body || {}).sessionId, 80);
+  if (!['visit','booking_click'].includes(event) || !/^[A-Za-z0-9_-]{16,80}$/.test(sessionId)) {
+    return res.status(400).json({ error: 'Evento inválido.' });
+  }
+  const user = await currentUser(req).catch(() => null);
+  if (user && hasAnyRole(user, [...STAFF_ROLES, ROLE_EMPRESA])) return res.json({ ok: true, skipped: true });
+  await recordFunnelEvent(event === 'visit' ? 'visits' : 'bookingClicks', `session:${sessionId}`);
+  res.json({ ok: true });
 }));
 app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('public') }), wrap(async (req, res) => {
   await expireHolds();
@@ -3918,6 +3985,7 @@ async function createMpCheckoutForPayment(actor, payment) {
     mpLinkIssuedAt: nowIso(),
   });
   await audit(actor, 'mercado_pago_checkout_created', `${payment.id}:preference=${body.id}:mode=${mpTokenMode()}`);
+  if (!payment.checkoutCreatedAt && funnelEligiblePayment(payment)) await recordFunnelEvent('checkouts', `payment:${payment.id}`).catch(() => null);
   return { ok: true, initPoint, preferenceId: body.id, mercadoPagoMode: mpTokenMode(), payment: updatedPayment };
 }
 /* Retorno do Checkout Pro: visitante/cliente verifica sem login com token
@@ -7272,6 +7340,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     todayAppointments, overdue: { payable: overduePayable, receivable: sumItems(receivableItems,'overdue') },
   } : null;
   const inView = (...views) => !scoped || views.includes(view);
+  const funnel = (canAdminGeral || canAdministrativo) ? await funnelSummary().catch(() => null) : null;
   res.json({
     // Admin/equipe NUNCA recebem anotações clínicas aqui.
     role, roles, roleLabel: roleLabelsFor(req.user).join(' + '), permissions: permissionsFor(req.user), roleMatrix: ROLE_MATRIX,
@@ -7357,6 +7426,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
       ? [...waitlistEntries].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
         .slice(0, 100).map(e => waitlistSummary(e, normalizedUsers))
       : [],
+    funnel,
     store: store.kind,
   });
 }));

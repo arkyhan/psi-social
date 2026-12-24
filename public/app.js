@@ -510,6 +510,26 @@ async function api(path, options = {}) {
     throw err;
   } finally { clearTimeout(timeout); }
 }
+/* Funil agregado (v104): sessão anônima só nesta aba/dia, sem IP,
+   página, atendimento ou dado pessoal enviado. Equipe/empresa não conta. */
+function funnelSessionId() {
+  try {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const saved = JSON.parse(sessionStorage.getItem('psi_funnel_session') || 'null');
+    if (saved && saved.date === today && /^[A-Za-z0-9_-]{16,80}$/.test(saved.id || '')) return saved.id;
+    const bytes = new Uint8Array(18); crypto.getRandomValues(bytes);
+    const id = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    sessionStorage.setItem('psi_funnel_session', JSON.stringify({ date: today, id }));
+    return id;
+  } catch (_) { return ''; }
+}
+function sendFunnelEvent(event) {
+  if (panelMode || isStaff() || isCompanyUi()) return;
+  const sessionId = funnelSessionId();
+  if (!sessionId) return;
+  fetch('/api/public/funnel-event', { method: 'POST', credentials: 'same-origin', keepalive: true,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event, sessionId }) }).catch(() => null);
+}
 document.addEventListener('click', (e) => {
   const pf = e.target.closest('[data-patient-files]');
   if (pf) { window.openPatientFiles(pf.dataset.patientFiles, pf.dataset.patientName); return; }
@@ -773,6 +793,7 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   e.preventDefault();
   const v = el.dataset.nav;
+  if (v === 'booking') sendFunnelEvent('booking_click');
   if (v === 'logout') return logout();
   if (el.dataset.bookingMode) bookingEntryMode = el.dataset.bookingMode;
   else if (v === 'booking') bookingEntryMode = null; // Agendar sempre começa na escolha avulsa x plano
@@ -847,6 +868,7 @@ window.setClientBookingMode = (mode) => {
   }
 };
 document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-ux-tab="agendar"]')) sendFunnelEvent('booking_click');
   const btn = e.target.closest('#clientBookingChoice [data-booking-choice]');
   if (!btn) return;
   window.setClientBookingMode(btn.dataset.bookingChoice);
@@ -3117,7 +3139,8 @@ async function psychologistDashboard(tab = 'agenda') {
 
     ${psychState.view === 'day' ? `<div class="psych-day-layout">${calendarHtml}${dayHtml}</div>` : listHtml}
 
-    ${notificationsHtml(data.notifications)}
+    ${funnelHtml(data)}
+  ${notificationsHtml(data.notifications)}
     ${(data.scheduleChangeRequests || []).length ? `<section class="card ux-list-card" aria-label="Solicitações de alteração de horário">
       <div class="section-head"><div><h2>Solicitações de alteração</h2>
       <p class="muted">Status das alterações pedidas por você. Aprovação: recepção, administrativo ou administrador geral.</p></div></div>
@@ -4331,7 +4354,7 @@ let adminState = { tab: 'overview', teamQ: '', teamRole: '', teamStatus: '', tea
   financeQ: '', financeStatus: '', paymentsPage: 1, plansPage: 1, entriesPage: 1, refundsPage: 1,
   financeTab: 'summary', financeEntryOpen: false, entriesQ: '', entriesType: 'expense', entriesStatus: '',
   plansQ: '', plansStatus: '', refundsQ: '', financePeriod: 90, financeItemQ: '',
-  emailQ: '', emailStatus: '', emailPage: 1 };
+  emailQ: '', emailStatus: '', emailPage: 1, funnelPeriod: 'last7' };
 const badge = (text, kind = '') => `<span class="badge ${esc(String(kind).replace(/[^a-z0-9_-]/gi, ''))}">${esc(text)}</span>`;
 const emptyState = (title, text) => `<div class="empty-state"><strong>${esc(title)}</strong><p class="muted">${esc(text)}</p></div>`;
 const kpiCard = (label, value, hint = '', tab = '') => tab
@@ -4860,6 +4883,33 @@ function notificationsHtml(notifications) {
     <div class="row-actions"><button type="button" class="btn" onclick="openAllNotifications()">Ver todas as notificações</button></div>
   </section>`;
 }
+function funnelHtml(data) {
+  const funnel = data.funnel;
+  if (!funnel || !hasAnyRoleUi(['administrador_geral','administrativo'])) return '';
+  const periodKey = ['today','last7','last30'].includes(adminState.funnelPeriod) ? adminState.funnelPeriod : 'last7';
+  const f = funnel[periodKey] || {};
+  const pct = (v) => v == null ? '—' : `${String(v).replace('.', ',')}%`;
+  const stages = [
+    ['Visitas ao site', f.visits || 0, 'sessões únicas do dia'],
+    ['Clicaram em agendar', f.bookingClicks || 0, `${pct(f.clickRate)} das visitas`],
+    ['Geraram checkout', f.checkouts || 0, `${pct(f.checkoutRate)} dos cliques`],
+    ['Pagaram / finalizaram', f.paid || 0, `${pct(f.paidRate)} dos checkouts`],
+  ];
+  const max = Math.max(1, ...stages.map(x => x[1]));
+  return `<section class="card ux-list-card funnel-card" aria-label="Funil de agendamento">
+    <div class="section-head"><div><h2>Funil de agendamento</h2>
+    <p class="muted small">Contagem agregada e anônima, sem IP nem dado de saúde. Conversão total: <strong>${pct(f.conversionRate)}</strong> das visitas.</p></div>
+    <div class="row-actions funnel-periods" role="group" aria-label="Período do funil">
+      ${[['today','Hoje'],['last7','7 dias'],['last30','30 dias']].map(([k,l]) => `<button type="button" class="btn ${periodKey === k ? 'primary' : ''}" aria-pressed="${periodKey === k}" onclick="setFunnelPeriod('${k}')">${l}</button>`).join('')}
+    </div></div>
+    <div class="funnel-stages">${stages.map(([label, value, hint]) => `<div class="funnel-stage">
+      <div class="funnel-stage-head"><span>${label}</span><strong>${value}</strong></div>
+      <div class="funnel-bar" aria-hidden="true"><span style="width:${Math.max(value ? 4 : 0, Math.round((value / max) * 100))}%"></span></div>
+      <small class="muted">${hint}</small></div>`).join('')}</div>
+    <p class="muted small">Checkout e pagamento contam consulta/plano online confirmados pelo sistema; manual, teste e saldo restante ficam fora. A contagem começa na implantação desta versão.</p>
+  </section>`;
+}
+window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDashboard('overview'); };
 function adminOverview(data) {
   const s = data.stats;
   const canFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
@@ -7313,6 +7363,7 @@ window.openCompanyDetail = async (id) => {
   }
   renderNav();
   appReady = true;
+  if (!panelRouteFromHash()) sendFunnelEvent('visit');
   const returnParams = new URLSearchParams(location.search);
   const q = returnParams.get('pagamento');
   if (q) {
