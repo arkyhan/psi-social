@@ -2,7 +2,12 @@
 
 Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168**.
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
-sessões de 50 minutos, dias úteis das 8h às 19h (último início às 18h, até 18h50), pausa das 12h às 14h.
+sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.
+
+## v83 — horário público simplificado
+
+- Textos públicos e materiais do site informam apenas atendimento em dias úteis, das 8h às 19h, horário de Brasília, sem detalhar a pausa interna.
+- A grade interna continua sem inícios às 12h e às 13h; nenhuma regra de disponibilidade foi alterada.
 
 ## v79 — hero desktop compacto de verdade
 

@@ -119,7 +119,7 @@ function parseFinanceAmount(raw) {
 
 const PSYCHOLOGIST = { name: 'Bruna Rafaela Vieira Rocha', title: 'Psicóloga', crp: 'CRP 04/87168' };
 const SERVICES = ['Terapia', 'Ansiedade', 'Depressão', 'Infantil'];
-const HOURS = [8, 9, 10, 11, 14, 15, 16, 17, 18]; // 50 min, pausa 12h-14h; último início 18h, termina 18h50
+const HOURS = [8, 9, 10, 11, 14, 15, 16, 17, 18]; // 50 min; grade interna sem inícios às 12h/13h; último início 18h, termina 18h50
 const LEGACY_HOURS = [8, 9, 10, 11, 14, 15, 16, 17]; // grade até v77
 const CLINIC_TIME_ZONE = 'America/Sao_Paulo'; // agenda sempre neste fuso, independente do servidor
 const BOOKING_HORIZON_MONTHS = 12; // agendamento aberto até ~12 meses à frente (fim daquele mês)
@@ -1402,7 +1402,7 @@ app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('publi
   const nextSlots = [...new Set(slotSets.flatMap(([, v]) => v))].sort().slice(0, 60);
   res.json({
     psychologist: PSYCHOLOGIST, psychologists: publicPsychologists, services: SERVICES, plans: PLANS,
-    prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 19h (pausa das 12h às 14h; último início às 18h)',
+    prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 19h, horário de Brasília',
     nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 97531-8522', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(), testProductEnabled: TEST_PRODUCT_ENABLED,
   });
 }));

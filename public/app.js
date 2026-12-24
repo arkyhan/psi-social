@@ -871,7 +871,7 @@ const views = {
         </figure>
         <p class="eyebrow">Próximos horários</p>
         ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
-        <p class="muted small">Dias úteis, 8h às 19h (pausa 12h–14h, horário de Brasília). O link da sessão chega entre 24h e 2h antes.</p>
+        <p class="muted small">Dias úteis, das 8h às 19h, horário de Brasília. O link da sessão chega entre 24h e 2h antes.</p>
       </aside>
     </div>
 
@@ -944,7 +944,7 @@ const views = {
   },
   services() {
     app.innerHTML = `<div class="page-head"><p class="eyebrow">Atendimentos</p><h1>Escolha por onde começar</h1>
-    <p class="lead">Somente online · 50 minutos · dias úteis, 8h às 19h (pausa 12h–14h).</p></div>
+    <p class="lead">Somente online · 50 minutos · dias úteis, das 8h às 19h, horário de Brasília.</p></div>
     <div class="grid service-grid">${pub.services.map(x => `<article class="card service-card"><h2>${x}</h2><p class="muted">${SERVICE_INFO[x] || ''}</p><button class="btn primary" data-service="${x}">Agendar ${x.toLowerCase()}</button></article>`).join('')}</div>
     <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>`;
     bindServiceShortcuts();
@@ -970,7 +970,7 @@ const views = {
     const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
     app.innerHTML = `<h1>Termos e privacidade</h1><div class="card terms-card">
     <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
-    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, dias úteis das 8h às 19h, sem atendimentos das 12h às 14h. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
+    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
@@ -2202,7 +2202,7 @@ async function clientDashboard() {
     <p class="eyebrow">Minha área</p>
     <h1>Olá, ${esc(me.name.split(' ')[0])}</h1>
     <p class="muted">Sua próxima consulta, créditos e agendamento — aqui mesmo, no site da PSI Social.</p>
-    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · Sessões online de 50 min, dias úteis 8h–19h (pausa 12h–14h, Brasília).</p>
+    <p class="muted small">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · Sessões online de 50 min, em dias úteis, das 8h às 19h, horário de Brasília.</p>
   </div>
   <nav class="client-tabs" aria-label="Minha área">
     <button type="button" class="client-tab active" data-ux-tab="inicio" aria-current="page" onclick="uxTab(this,'inicio')">Início${pendingPay.length ? ` <span class="client-tab-badge">${pendingPay.length}</span>` : ''}</button>
@@ -2265,7 +2265,7 @@ async function clientDashboard() {
     </div>
     <div id="clientAvulsaSection" hidden>
     <div class="client-section-head"><h2>Consulta avulsa: escolha dia e horário</h2>
-    <p class="muted">Calendário do mês, horários de Brasília: 8h, 9h, 10h, 11h, 14h, 15h, 16h, 17h e 18h, em dias úteis.</p></div>
+    <p class="muted">Atendimento em dias úteis, das 8h às 19h, horário de Brasília.</p></div>
     <section class="card booking-cta" id="booking">
       <div>
         <p class="eyebrow">Agendar consulta</p>
@@ -4093,7 +4093,7 @@ function openManualScheduleModal(patient) {
     chosenSlot = null;
     $('mpScheduleArea').innerHTML = `<div class="empty-state manual-fallback">
       <strong>Calendário indisponível agora</strong>
-      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e o horário manualmente — o servidor confirma a disponibilidade ao agendar. Atendimento em dias úteis, 8h às 19h (pausa 12h–14h).</p>
+      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e o horário manualmente — o servidor confirma a disponibilidade ao agendar. Atendimento em dias úteis, das 8h às 19h, horário de Brasília.</p>
       <div class="form-grid">
         <label>Data<input type="date" id="mpFallbackDate" min="${bookingWindow.minDate}" max="${bookingWindow.maxDate}" value="${selectedDay}"></label>
         <label>Horário (Brasília)<select id="mpFallbackTime">
@@ -5643,7 +5643,7 @@ async function adminSettings(data) {
       <label>E-mail de suporte / avisos internos<input name="supportEmail" type="email" value="administrativopsisocial@gmail.com" readonly></label>
       <label>WhatsApp oficial<input name="supportWhatsapp" value="${esc(s.supportWhatsapp || '')}" placeholder="Somente quando definido"></label>
       <label class="span-2">Janela do link da sessão<input name="sessionLinkWindow" value="${esc(s.sessionLinkWindow || '24h a 2h antes')}"></label>
-      <p class="muted small span-2">Trava de pré-marcação: 10 minutos. Sessões de 50 minutos, dias úteis 8h–19h, pausa 12h–14h.</p>
+      <p class="muted small span-2">Trava de pré-marcação: 10 minutos. Sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
       <div class="form-actions span-2"><button class="btn primary">Salvar configurações</button><button type="button" class="btn" onclick="toggleSettingsForm(false)">Cancelar</button></div>
     </form>` : ''}</section>
     <section class="card" id="cfg-email"><h3>E-mail automático</h3>
