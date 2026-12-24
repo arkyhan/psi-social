@@ -5701,17 +5701,17 @@ async function adminSettings(data) {
       ${adminState.emailFormOpen ? '' : '<p><button type="button" class="btn primary" onclick="toggleEmailForm(true)">Configurar e-mail</button></p>'}
       ${adminState.emailFormOpen ? `<form id="emailConfigForm" class="form-grid">
         <label>Nome do remetente<input name="fromName" value="${esc(mail.fromName || 'PSI Social')}"></label>
-        <label>E-mail público / respostas<input name="from" type="email" required value="administrativo@psisocialonline.com.br" readonly></label>
-        <label>Usuário SMTP<input name="user" type="email" required value="${esc(mail.user || 'administrativopsisocial@gmail.com')}" readonly><span class="muted small">Hostinger usa administrativo@psisocialonline.com.br; Gmail fica só como transporte reserva interno.</span></label>
+        <label>Remetente SMTP<input name="from" type="email" required value="${esc(mail.from || mail.user || 'administrativopsisocial@gmail.com')}"><span class="muted small">Respostas sempre para administrativo@psisocialonline.com.br.</span></label>
+        <label>Usuário SMTP<input name="user" type="email" required value="${esc(mail.user || 'administrativopsisocial@gmail.com')}"><span class="muted small">Ao usar smtp.hostinger.com, usuário/remetente mudam para administrativo@psisocialonline.com.br. Gmail fica só como transporte reserva interno.</span></label>
         <label>Avisos internos para<input name="adminNotificationEmail" type="email" value="administrativo@psisocialonline.com.br" readonly><span class="muted small">Fixo no e-mail da clínica; não vai para e-mail pessoal.</span></label>
-        <label>Servidor SMTP<input name="host" required value="${esc(mail.host || 'smtp.gmail.com')}"></label>
+        <label>Servidor SMTP<input name="host" required value="${esc(mail.host || 'smtp.gmail.com')}" oninput="syncEmailSmtpIdentity(this)"></label>
         <label>Porta<input name="port" type="number" min="1" max="65535" required value="${esc(mail.port || 587)}"></label>
         <label class="check"><input type="checkbox" name="secure" ${mail.secure ? 'checked' : ''}> Conexão segura direta (SSL; SMTP na porta 587 fica desmarcado)</label>
         <label>Senha SMTP<input name="password" type="password" autocomplete="new-password" placeholder="${mail.passwordConfigured ? 'Senha configurada — deixe em branco para manter' : 'Cole a senha de app aqui'}"></label>
         <p class="muted small span-2">${mail.passwordConfigured
           ? (mail.passwordSource === 'env'
-            ? 'Senha configurada pela hospedagem (SMTP_PASSWORD). Ela tem prioridade sobre a senha salva aqui.'
-            : 'Senha configurada e guardada criptografada. Deixe o campo em branco para manter, ou cole uma nova para trocar.')
+            ? 'Senha configurada pela hospedagem (SMTP_PASSWORD). Ao salvar uma senha nova aqui, ela passa a valer e troca o transporte.'
+            : 'Senha configurada e guardada criptografada. Deixe o campo em branco para manter, ou cole uma nova para trocar o transporte.')
           : 'Ainda sem senha: o sistema funciona e os e-mails ficam pendentes na fila até você salvar a senha SMTP.'}</p>
         <div class="form-actions span-2">
           <button class="btn primary" type="submit">Salvar configuração</button>
@@ -5799,8 +5799,23 @@ async function adminSettings(data) {
     ${paginationHtml(out.emailQueuePagination, 'adminPage', 'email', 'e-mails')}
   </section></section>`;
 }
+window.syncEmailSmtpIdentity = (hostInput) => {
+  const form = hostInput?.form || document.getElementById('emailConfigForm');
+  if (!form) return;
+  const host = String(form.querySelector('[name="host"]')?.value || '').trim().toLowerCase();
+  const identity = host === 'smtp.hostinger.com'
+    ? 'administrativo@psisocialonline.com.br'
+    : (host === 'smtp.gmail.com' ? 'administrativopsisocial@gmail.com' : '');
+  if (!identity) return;
+  const user = form.querySelector('[name="user"]');
+  const from = form.querySelector('[name="from"]');
+  const known = ['administrativo@psisocialonline.com.br', 'administrativopsisocial@gmail.com'];
+  if (user && (!user.value || known.includes(user.value.trim().toLowerCase()))) user.value = identity;
+  if (from && (!from.value || known.includes(from.value.trim().toLowerCase()))) from.value = identity;
+};
 function emailConfigPayload() {
   const form = document.getElementById('emailConfigForm');
+  window.syncEmailSmtpIdentity(form?.querySelector('[name="host"]'));
   const data = Object.fromEntries(new FormData(form).entries());
   data.port = Number(data.port || 587);
   data.secure = Boolean(form.querySelector('[name="secure"]')?.checked);

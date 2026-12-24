@@ -224,9 +224,9 @@ o sistema tenta reenviar os pendentes da fila; também há botão
 **Reenviar pendentes**. O corpo dos e-mails da fila fica criptografado para
 permitir reenvio e nunca aparece no painel.
 
-Prioridade da senha: se `SMTP_PASSWORD` estiver definida nas variáveis da
-Hostinger, ela tem prioridade sobre a senha salva no painel. Sem essa variável,
-vale a senha salva pelo admin. Os demais campos salvos no painel têm prioridade
+Prioridade da senha: a senha salva pelo admin no painel tem prioridade, para
+salvar host + senha nova trocar o transporte na hora (Gmail → Hostinger).
+`SMTP_PASSWORD` das variáveis é só fallback quando não há senha salva. Os demais campos salvos no painel têm prioridade
 sobre as variáveis. Não troque `SESSION_SECRET`/`MAIL_SECRET` depois de salvar a
 senha, ou será preciso cadastrá-la novamente.
 
