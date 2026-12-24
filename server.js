@@ -148,6 +148,13 @@ const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de
 // temporária e interna com TEST_PRODUCT_ENABLED=true; histórico financeiro
 // de testes já confirmados continua separado no admin, fora da receita.
 const TEST_PRODUCT_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.env.TEST_PRODUCT_ENABLED ?? 'false').trim().toLowerCase());
+// Ferramenta temporária de validação do boleto direto: desligada por padrão.
+// Só o administrador geral aciona, com BOLETO_TEST_ENABLED=true na hospedagem,
+// valor fixo de R$ 1 e confirmação digitada. Dados do pagador são usados só
+// na chamada ao Mercado Pago e nunca gravados em banco, auditoria ou logs.
+const BOLETO_TEST_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.env.BOLETO_TEST_ENABLED ?? 'false').trim().toLowerCase());
+const BOLETO_TEST_AMOUNT = 1;
+const BOLETO_TEST_CONFIRMATION = 'GERAR BOLETO TESTE';
 const isTestPayment = (payment) => Boolean(payment && payment.type === TEST_PRODUCT.type);
 const publicTestPayment = (payment) => payment ? { id: payment.id, type: TEST_PRODUCT.type, amount: 1, status: payment.status, createdAt: payment.createdAt, paidAt: payment.paidAt || null, source: payment.source || null } : null;
 const PLANS = [
@@ -3882,6 +3889,11 @@ async function confirmMercadoPagoPaymentById(mpPaymentId, source) {
     return false;
   }
   if (!body.external_reference) return false;
+  if (String(body.external_reference).startsWith('boleto_test:')) {
+    // Boleto de teste R$ 1: sem consulta/plano/financeiro para baixar.
+    await audit(null, 'boleto_test_mp_status', `${body.id}:${body.status || ''}:amount=${roundMoney(body.transaction_amount)}`);
+    return true;
+  }
   if (String(body.external_reference).startsWith('company_invoice:')) {
     const invoiceId = String(body.external_reference).slice('company_invoice:'.length);
     const invoice = await store.get('company_invoices', invoiceId).catch(() => null);
@@ -8009,6 +8021,11 @@ app.get('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async 
       cleanupEndpoint: '/api/admin/test-data/cleanup',
       confirmationPhrase: TEST_DATA_CLEANUP_CONFIRMATION,
     },
+    boletoTest: {
+      enabled: BOLETO_TEST_ENABLED, amount: BOLETO_TEST_AMOUNT, dueDays: 7,
+      confirmationPhrase: BOLETO_TEST_CONFIRMATION,
+      endpoint: '/api/admin/boleto-test',
+    },
   });
 }));
 app.put('/api/admin/email/config', requireAuth(['administrador_geral']), wrap(async (req, res) => {
@@ -8075,6 +8092,126 @@ app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(asy
         : 'E-mail de teste registrado na fila. Salve a senha de app do Gmail em Configurações → E-mail automático.'),
   });
 }));
+
+/* Boleto real de teste (R$ 1, vencimento em 7 dias): ferramenta temporária
+   do administrador geral, desligada por padrão (BOLETO_TEST_ENABLED).
+   Nome/CPF/endereço do pagador e e-mail de destino existem só nesta
+   requisição e na chamada ao Mercado Pago; não são salvos em banco,
+   auditoria ou logs. O PDF oficial vai anexado ao e-mail (corpo da fila
+   criptografado e apagado após o envio, como os demais e-mails). */
+const requireBoletoTestEnabled = (req, res, next) => BOLETO_TEST_ENABLED
+  ? next()
+  : res.status(404).json({ error: 'Teste de boleto desativado.', code: 'BOLETO_TEST_DISABLED' });
+app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), requireBoletoTestEnabled,
+  rateLimit({ windowMs: 3600e3, max: 3, keyFn: (req) => `boleto-test:${req.user.id}` }), wrap(async (req, res) => {
+  const body = req.body || {};
+  if (cleanText(body.confirmation, 40) !== BOLETO_TEST_CONFIRMATION) {
+    return res.status(400).json({ error: `Confirme digitando ${BOLETO_TEST_CONFIRMATION}.` });
+  }
+  const requestId = cleanText(body.requestId, 80);
+  if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
+    return res.status(400).json({ error: 'Identificador da tentativa inválido. Recarregue a página e tente novamente.' });
+  }
+  const recipientEmail = cleanEmail(body.recipientEmail);
+  const payerName = cleanText(body.payerName, 160);
+  const cpf = cpfDigits(body.cpf);
+  const address = {
+    zipCode: String(body.zipCode || '').replace(/\D/g, ''),
+    streetName: cleanText(body.streetName, 160),
+    streetNumber: cleanText(body.streetNumber, 20),
+    neighborhood: cleanText(body.neighborhood, 120),
+    city: cleanText(body.city, 120),
+    federalUnit: cleanText(body.federalUnit, 2).toUpperCase(),
+  };
+  if (!isEmail(recipientEmail)) return res.status(400).json({ error: 'Informe um e-mail de destino válido.' });
+  if (payerName.split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(payerName)) {
+    return res.status(400).json({ error: 'Informe o nome completo do pagador.' });
+  }
+  if (!isValidCpf(cpf)) return res.status(400).json({ error: 'Informe um CPF válido do pagador.' });
+  if (!/^\d{8}$/.test(address.zipCode) || !address.streetName || !address.streetNumber
+    || !address.neighborhood || !address.city
+    || !['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].includes(address.federalUnit)) {
+    return res.status(400).json({ error: 'Complete o endereço do pagador: CEP (8 dígitos), rua, número, bairro, cidade e UF.' });
+  }
+  if (!MP_TOKEN || mpTokenMode() !== 'production') {
+    return res.status(409).json({ error: 'Mercado Pago de produção não configurado; o boleto de teste real não foi emitido.' });
+  }
+  const dueDate = addDaysToKey(clinicDayKey(new Date()), 7);
+  const due = clinicWallTimeToUtc(...dueDate.split('-').map(Number), 23, 59);
+  const externalReference = `boleto_test:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`;
+  const nameParts = payerName.split(/\s+/);
+  const { status, body: resp } = await mpFetch('/v1/payments', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': externalReference },
+    body: JSON.stringify({
+      transaction_amount: BOLETO_TEST_AMOUNT,
+      description: 'PSI Social — boleto de teste interno',
+      payment_method_id: 'bolbradesco',
+      date_of_expiration: mpDateTimeSaoPaulo(due),
+      external_reference: externalReference,
+      notification_url: /^https:\/\//i.test(APP_URL) ? `${APP_URL}${MP_WEBHOOK_PATH}` : undefined,
+      metadata: { type: 'boleto_test' },
+      payer: {
+        email: recipientEmail,
+        first_name: nameParts[0],
+        last_name: nameParts.slice(1).join(' '),
+        identification: { type: 'CPF', number: cpf },
+        address: {
+          zip_code: address.zipCode, street_name: address.streetName,
+          street_number: address.streetNumber, neighborhood: address.neighborhood,
+          city: address.city, federal_unit: address.federalUnit,
+        },
+      },
+    }),
+  });
+  const barcode = resp?.barcode?.content || resp?.transaction_details?.barcode?.content || '';
+  const boletoUrl = resp?.transaction_details?.external_resource_url || '';
+  if (status < 200 || status >= 300 || !resp?.id || (!barcode && !boletoUrl)) {
+    // Erro sanitizado sem ecoar dados do pagador: só código diagnóstico.
+    const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto de teste.');
+    await logMpError(req.user, 'boleto_test_error', externalReference,
+      { ...info, message: 'Mercado Pago recusou a emissão do boleto de teste.', cause: [] }).catch(() => null);
+    await audit(req.user, 'boleto_test_failed', `code=${info.diagnosticCode}`);
+    return res.status(502).json({
+      error: 'O Mercado Pago recusou a emissão do boleto de teste. Confira os dados do pagador e tente novamente.',
+      diagnosticCode: info.diagnosticCode,
+    });
+  }
+  const boletoPdfBase64 = await downloadBoletoPdf(boletoUrl);
+  if (!boletoPdfBase64) {
+    await audit(req.user, 'boleto_test_pdf_unavailable', `mp=${resp.id}:due=${dueDate}`);
+    return res.status(502).json({
+      error: 'Boleto emitido, mas o PDF oficial não pôde ser baixado agora. Envie o mesmo formulário novamente (mesma tentativa) para reenviar sem gerar outro boleto.',
+      mpPaymentId: String(resp.id), dueDate,
+    });
+  }
+  const email = await sendTemplateEmail(recipientEmail,
+    '[TESTE] Boleto Mercado Pago de R$ 1,00 — PSI Social',
+    'Boleto de teste da PSI Social', [
+      'Este é o boleto real de teste solicitado, emitido pelo Mercado Pago.',
+      `Valor: ${fmtBRL(BOLETO_TEST_AMOUNT)}. Vencimento: ${fmtDayKeyBr(dueDate)} (7 dias).`,
+      'O boleto em PDF está anexado a este e-mail.',
+      ...(barcode ? [`Linha digitável do boleto: ${barcode}`] : []),
+      'Teste interno: não libera consulta, plano ou créditos.',
+    ], 'boleto_test', externalReference, {
+      ctaLabel: 'Abrir boleto', ctaUrl: boletoUrl || APP_URL,
+      attachments: [{
+        filename: `boleto-teste-psi-social-${dueDate}.pdf`, contentType: 'application/pdf',
+        contentBase64: boletoPdfBase64,
+      }],
+    });
+  await audit(req.user, 'boleto_test_issued',
+    `mp=${resp.id}:amount=${BOLETO_TEST_AMOUNT}:due=${dueDate}:pdf=anexo:email=${email?.status || 'error'}`);
+  const emailSent = email && ['sent', 'sent_test'].includes(email.status);
+  return res.status(emailSent ? 201 : 202).json({
+    ok: true, amount: BOLETO_TEST_AMOUNT, dueDate, mpPaymentId: String(resp.id),
+    pdfAttached: true, emailStatus: email?.status || 'error',
+    message: emailSent
+      ? `Boleto real de teste de ${fmtBRL(BOLETO_TEST_AMOUNT)} emitido, vencendo em ${fmtDayKeyBr(dueDate)}, e enviado com o PDF anexado.`
+      : `Boleto real de teste emitido, vencendo em ${fmtDayKeyBr(dueDate)}, mas o e-mail ficou ${email?.status || 'com erro'} na fila. Confira Configurações → Fila de e-mails.`,
+  });
+}));
+
 app.patch('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async (req, res) => {
   const current = await getSettings();
   const body = req.body || {};

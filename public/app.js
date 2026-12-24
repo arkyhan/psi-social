@@ -5751,6 +5751,26 @@ async function adminSettings(data) {
       </div>
       <p class="muted small">Se o download der erro, o recurso pode ainda não estar ativado neste ambiente — nenhum dado é alterado ao tentar baixar.</p>
     </section>
+
+    <section class="card admin-tool-card" id="cfg-boleto-teste"><h3>Teste de boleto Mercado Pago (temporário)</h3>
+      ${out.boletoTest?.enabled ? `
+      <p class="muted small">Emite um boleto <strong>real de ${money(out.boletoTest.amount)}</strong>, com vencimento em 7 dias, e envia o PDF oficial anexado ao e-mail informado. Os dados do pagador são usados só nesta emissão e <strong>não ficam salvos</strong> no sistema. Não libera consulta, plano ou créditos.</p>
+      <form id="boletoTestForm" class="form-grid" autocomplete="off">
+        <label>E-mail de destino<input name="recipientEmail" type="email" required autocomplete="off" placeholder="E-mail que recebe o PDF"></label>
+        <label>Nome completo do pagador<input name="payerName" required autocomplete="off"></label>
+        <label>CPF do pagador<input name="cpf" required inputmode="numeric" autocomplete="off" placeholder="Somente números"></label>
+        <label>CEP<input name="zipCode" required inputmode="numeric" autocomplete="off" placeholder="8 dígitos"></label>
+        <label>Rua<input name="streetName" required autocomplete="off"></label>
+        <label>Número<input name="streetNumber" required autocomplete="off"></label>
+        <label>Bairro<input name="neighborhood" required autocomplete="off"></label>
+        <label>Cidade<input name="city" required autocomplete="off"></label>
+        <label>UF<input name="federalUnit" required maxlength="2" autocomplete="off" placeholder="MG"></label>
+        <label class="span-2">Confirmação — digite ${esc(out.boletoTest.confirmationPhrase)}<input name="confirmation" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(out.boletoTest.confirmationPhrase)}"></label>
+        <div class="form-actions span-2"><button type="submit" class="btn primary">Emitir boleto de teste e enviar PDF</button></div>
+      </form>
+      <div class="tool-result" id="boletoTestResult" aria-live="polite"></div>`
+      : '<p class="muted small">Ferramenta desligada. Para validar a emissão, ative <strong>BOLETO_TEST_ENABLED=true</strong> nas variáveis da hospedagem e reinicie a aplicação; depois do teste, volte para <strong>false</strong> (ou remova) e reinicie de novo.</p>'}
+    </section>
     <section class="card admin-tool-card danger-box"><h3>Limpeza de dados de teste</h3>
       <p class="muted small">Remove somente dados marcados como teste e não pagos. Pagamentos de teste já pagos ficam preservados no histórico financeiro, separados da receita. Primeiro baixe o backup, veja a prévia, confira os números e só então confirme digitando <strong>LIMPAR TESTES</strong>.</p>
       <div class="form-actions">
@@ -5891,6 +5911,33 @@ function bindAdminForms() {
       toast(out.message || 'Lançamento adicionado.');
       adminState.financeTab='expenses'; adminState.financeEntryOpen=false; adminDashboard('finance');
     } catch (err) { if (submitBtn) submitBtn.disabled = false; toast(err.message); }
+  });
+
+  const boletoTestForm = document.getElementById('boletoTestForm');
+  if (boletoTestForm) boletoTestForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const submitBtn = boletoTestForm.querySelector('button[type="submit"]');
+    const resultEl = document.getElementById('boletoTestResult');
+    if (submitBtn && submitBtn.disabled) return;
+    if (submitBtn) submitBtn.disabled = true;
+    // Mesma tentativa em caso de reenvio do formulário: não duplica o boleto.
+    boletoTestForm.dataset.requestId = boletoTestForm.dataset.requestId
+      || (crypto.randomUUID ? crypto.randomUUID() : `boleto-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    try {
+      const payload = Object.fromEntries(new FormData(boletoTestForm).entries());
+      payload.requestId = boletoTestForm.dataset.requestId;
+      const out = await api('/api/admin/boleto-test', { method: 'POST', body: JSON.stringify(payload) });
+      boletoTestForm.reset();
+      delete boletoTestForm.dataset.requestId;
+      toast(out.message);
+      if (resultEl) resultEl.textContent = `${out.message} Pagamento Mercado Pago: ${out.mpPaymentId}.`;
+    } catch (err) {
+      // Mantém os campos para corrigir/reenviar a mesma tentativa sem duplicar.
+      toast(err.message);
+      if (resultEl) resultEl.textContent = err.message;
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
   const settingsForm = document.getElementById('settingsForm');
   if (settingsForm) settingsForm.addEventListener('submit', async (e) => {
