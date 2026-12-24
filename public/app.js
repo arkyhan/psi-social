@@ -5756,8 +5756,10 @@ async function adminSettings(data) {
       ${out.boletoTest?.enabled ? `
       <p class="muted small">Emite um boleto <strong>real de ${money(out.boletoTest.amount)}</strong>, com vencimento em 7 dias, e envia o PDF oficial anexado ao e-mail informado. Os dados do pagador são usados só nesta emissão e <strong>não ficam salvos</strong> no sistema. Não libera consulta, plano ou créditos.</p>
       <form id="boletoTestForm" class="form-grid" autocomplete="off">
-        <label>E-mail de destino<input name="recipientEmail" type="email" required autocomplete="off" placeholder="E-mail que recebe o PDF"></label>
-        <label>Nome completo do pagador<input name="payerName" required autocomplete="off"></label>
+        <label>E-mail de destino do PDF<input name="recipientEmail" type="email" required autocomplete="off" placeholder="Quem recebe o PDF"></label>
+        <label>E-mail do pagador<input name="payerEmail" type="email" required autocomplete="off" placeholder="Diferente do destino"></label>
+        <label>Nome do pagador<input name="payerFirstName" required autocomplete="off"></label>
+        <label>Sobrenome do pagador<input name="payerLastName" required autocomplete="off"></label>
         <label>CPF do pagador<input name="cpf" required inputmode="numeric" autocomplete="off" placeholder="Somente números"></label>
         <label>CEP<input name="zipCode" required inputmode="numeric" autocomplete="off" placeholder="8 dígitos"></label>
         <label>Rua<input name="streetName" required autocomplete="off"></label>

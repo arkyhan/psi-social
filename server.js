@@ -157,12 +157,12 @@ const BOLETO_TEST_AMOUNT = 5;
 const BOLETO_TEST_CONFIRMATION = 'GERAR BOLETO TESTE';
 // Alternativa sem navegador (v93): somente o SHA-256 do token temporário
 // fica no código; o token puro fica fora do Git. Expira em 31/12/2026.
-// Desde a v95 o marcador é por pagador (HMAC do CPF, sem gravar o CPF):
+// Desde a v95 o marcador é por pagador; v96 separa payerEmail do destinatário (HMAC do CPF, sem gravar o CPF):
 // uma tentativa recusada de um pagador não bloqueia nem reaproveita a
 // chave de idempotência de outro pagador.
 const BOLETO_TEST_ONCE_TOKEN_SHA256 = 'c53de40f5b45662b32990a79231009db774edc9f9e2a2743b128bd0f491e047b';
 const BOLETO_TEST_ONCE_EXPIRES_AT = Date.parse('2027-01-01T02:59:59.000Z');
-const BOLETO_TEST_ONCE_MARKER_PREFIX = 'boleto-test-once-v95:';
+const BOLETO_TEST_ONCE_MARKER_PREFIX = 'boleto-test-once-v96:';
 const isTestPayment = (payment) => Boolean(payment && payment.type === TEST_PRODUCT.type);
 const publicTestPayment = (payment) => payment ? { id: payment.id, type: TEST_PRODUCT.type, amount: 1, status: payment.status, createdAt: payment.createdAt, paidAt: payment.paidAt || null, source: payment.source || null } : null;
 const PLANS = [
@@ -8163,10 +8163,14 @@ const requireBoletoTestEnabled = (req, res, next) => BOLETO_TEST_ENABLED
 // força bruta em CPF). Em produção SESSION_SECRET é estável; fora dela a
 // chave efêmera só afeta testes locais.
 const boletoTestHmac = (scope, value) => crypto.createHmac('sha256', sessionSecret())
-  .update(`boleto-test:v95:${scope}:${value}`).digest('hex');
+  .update(`boleto-test:v96:${scope}:${value}`).digest('hex');
 function normalizeBoletoTestPayer(body = {}) {
   const recipientEmail = cleanEmail(body.recipientEmail);
-  const payerName = cleanText(body.payerName, 160);
+  const payerEmail = cleanEmail(body.payerEmail);
+  const suppliedFirstName = cleanText(body.payerFirstName, 80);
+  const suppliedLastName = cleanText(body.payerLastName, 120);
+  const payerName = cleanText(body.payerName, 160)
+    || cleanText(`${suppliedFirstName} ${suppliedLastName}`, 160);
   const cpf = cpfDigits(body.cpf);
   const address = {
     zipCode: String(body.zipCode || '').replace(/\D/g, ''),
@@ -8177,8 +8181,13 @@ function normalizeBoletoTestPayer(body = {}) {
     federalUnit: cleanText(body.federalUnit, 2).toUpperCase(),
   };
   if (!isEmail(recipientEmail)) return { status: 400, payload: { error: 'Informe um e-mail de destino válido.' } };
-  if (payerName.split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(payerName)) {
-    return { status: 400, payload: { error: 'Informe o nome completo do pagador.' } };
+  if (!isEmail(payerEmail)) return { status: 400, payload: { error: 'Informe o e-mail do pagador (payerEmail), separado do e-mail que recebe o PDF.' } };
+  if (payerEmail === recipientEmail) return { status: 400, payload: { error: 'O e-mail do pagador deve ser diferente do e-mail de destino do PDF; usar o e-mail do recebedor como payer pode gerar rejected_by_bank.' } };
+  const nameParts = payerName.split(/\s+/).filter(Boolean);
+  const payerFirstName = suppliedFirstName || nameParts[0] || '';
+  const payerLastName = suppliedLastName || nameParts.slice(1).join(' ');
+  if (!payerFirstName || !payerLastName || /[<>&]/.test(`${payerFirstName} ${payerLastName}`)) {
+    return { status: 400, payload: { error: 'Informe nome e sobrenome do pagador (payerFirstName/payerLastName ou payerName completo).' } };
   }
   if (!isValidCpf(cpf)) return { status: 400, payload: { error: 'Informe um CPF válido do pagador.' } };
   if (!/^\d{8}$/.test(address.zipCode) || !address.streetName || !address.streetNumber
@@ -8192,24 +8201,24 @@ function normalizeBoletoTestPayer(body = {}) {
   // chave nova no Mercado Pago, sem reaproveitar a tentativa anterior.
   const payerHash = boletoTestHmac('payer', cpf).slice(0, 32);
   const attemptHash = boletoTestHmac('attempt', JSON.stringify({
-    recipientEmail, payerName: payerName.toLowerCase(), cpf,
+    recipientEmail, payerEmail, payerFirstName: payerFirstName.toLowerCase(), payerLastName: payerLastName.toLowerCase(), cpf,
     zipCode: address.zipCode, streetName: address.streetName.toLowerCase(),
     streetNumber: address.streetNumber.toLowerCase(),
     neighborhood: address.neighborhood.toLowerCase(),
     city: address.city.toLowerCase(), federalUnit: address.federalUnit,
   })).slice(0, 32);
-  return { recipientEmail, payerName, cpf, address, payerHash, attemptHash };
+  return { recipientEmail, payerEmail, payerName, payerFirstName, payerLastName, cpf, address, payerHash, attemptHash };
 }
 const boletoTestExternalReference = (scope, payer) =>
-  `boleto_test:v95-amount-${BOLETO_TEST_AMOUNT}:${sha(scope).slice(0, 16)}:${payer.attemptHash}`;
+  `boleto_test:v96-amount-${BOLETO_TEST_AMOUNT}:${sha(scope).slice(0, 16)}:${payer.attemptHash}`;
 async function issueBoletoTest(payer, actor, externalReference) {
-  const { recipientEmail, payerName, cpf, address } = payer;
+  const { recipientEmail, payerEmail, payerFirstName, payerLastName, cpf, address } = payer;
   if (!MP_TOKEN || mpTokenMode() !== 'production') {
     return { status: 409, payload: { error: 'Mercado Pago de produção não configurado; o boleto de teste real não foi emitido.' } };
   }
   const dueDate = addDaysToKey(clinicDayKey(new Date()), 7);
   const due = clinicWallTimeToUtc(...dueDate.split('-').map(Number), 23, 59);
-  const nameParts = payerName.split(/\s+/);
+  const expiration = mpDateTimeSaoPaulo(due);
   let { status, body: resp } = await mpFetch('/v1/payments', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': externalReference },
@@ -8217,14 +8226,14 @@ async function issueBoletoTest(payer, actor, externalReference) {
       transaction_amount: BOLETO_TEST_AMOUNT,
       description: 'PSI Social — boleto de teste interno',
       payment_method_id: 'bolbradesco',
-      date_of_expiration: mpDateTimeSaoPaulo(due),
+      date_of_expiration: expiration,
       external_reference: externalReference,
       notification_url: /^https:\/\//i.test(APP_URL) ? `${APP_URL}${MP_WEBHOOK_PATH}` : undefined,
       metadata: { type: 'boleto_test' },
       payer: {
-        email: recipientEmail,
-        first_name: nameParts[0],
-        last_name: nameParts.slice(1).join(' '),
+        email: payerEmail,
+        first_name: payerFirstName,
+        last_name: payerLastName,
         identification: { type: 'CPF', number: cpf },
         address: {
           zip_code: address.zipCode, street_name: address.streetName,
@@ -8241,7 +8250,7 @@ async function issueBoletoTest(payer, actor, externalReference) {
     // Diagnóstico seguro: status/status_detail e presença dos campos,
     // sem dados do pagador, barcode ou URL completa.
     const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto de teste.');
-    const diagnostic = recovered.diagnostic;
+    const diagnostic = { ...recovered.diagnostic, amount: BOLETO_TEST_AMOUNT, expiration, payerEmailDistinct: payerEmail !== recipientEmail, hasPayerFirstName: Boolean(payerFirstName), hasPayerLastName: Boolean(payerLastName), addressFieldsPresent: Boolean(address.zipCode && address.streetName && address.streetNumber && address.neighborhood && address.city && address.federalUnit) };
     const diagnosticCode = status >= 200 && status < 300
       ? `MP_${status}_BOLETO_SEM_BARCODE_URL_${diagnostic.statusDetail || diagnostic.status || 'SEM_STATUS'}`
       : info.diagnosticCode;
@@ -8307,7 +8316,7 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
 }));
 
 /* Chamada única sem navegador: Authorization: Bearer <token temporário>.
-   Aceita os mesmos campos do formulário admin (recipientEmail, payerName,
+   Aceita os mesmos campos do formulário admin (recipientEmail, payerEmail, payerFirstName, payerLastName/payerName,
    cpf, zipCode, streetName, streetNumber, neighborhood, city, federalUnit).
    Token comparado por SHA-256 em tempo constante; sucesso grava marcador
    persistente POR PAGADOR (HMAC do CPF, sem gravar o CPF) e repetir para
