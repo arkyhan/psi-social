@@ -155,6 +155,12 @@ const TEST_PRODUCT_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.
 const BOLETO_TEST_ENABLED = ['true', '1', 'yes', 'on'].includes(String(process.env.BOLETO_TEST_ENABLED ?? 'false').trim().toLowerCase());
 const BOLETO_TEST_AMOUNT = 1;
 const BOLETO_TEST_CONFIRMATION = 'GERAR BOLETO TESTE';
+// Alternativa sem navegador (v92): somente o SHA-256 do token temporário
+// fica no código; o token puro fica fora do Git. Expira em 31/12/2026 e
+// o marcador persistente abaixo impede segunda emissão bem-sucedida.
+const BOLETO_TEST_ONCE_TOKEN_SHA256 = 'c53de40f5b45662b32990a79231009db774edc9f9e2a2743b128bd0f491e047b';
+const BOLETO_TEST_ONCE_EXPIRES_AT = Date.parse('2027-01-01T02:59:59.000Z');
+const BOLETO_TEST_ONCE_MARKER_ID = 'boleto-test-once-v92';
 const isTestPayment = (payment) => Boolean(payment && payment.type === TEST_PRODUCT.type);
 const publicTestPayment = (payment) => payment ? { id: payment.id, type: TEST_PRODUCT.type, amount: 1, status: payment.status, createdAt: payment.createdAt, paidAt: payment.paidAt || null, source: payment.source || null } : null;
 const PLANS = [
@@ -8102,16 +8108,7 @@ app.post('/api/admin/email/test', requireAuth(['administrador_geral']), wrap(asy
 const requireBoletoTestEnabled = (req, res, next) => BOLETO_TEST_ENABLED
   ? next()
   : res.status(404).json({ error: 'Teste de boleto desativado.', code: 'BOLETO_TEST_DISABLED' });
-app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), requireBoletoTestEnabled,
-  rateLimit({ windowMs: 3600e3, max: 3, keyFn: (req) => `boleto-test:${req.user.id}` }), wrap(async (req, res) => {
-  const body = req.body || {};
-  if (cleanText(body.confirmation, 40) !== BOLETO_TEST_CONFIRMATION) {
-    return res.status(400).json({ error: `Confirme digitando ${BOLETO_TEST_CONFIRMATION}.` });
-  }
-  const requestId = cleanText(body.requestId, 80);
-  if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
-    return res.status(400).json({ error: 'Identificador da tentativa inválido. Recarregue a página e tente novamente.' });
-  }
+async function issueBoletoTest(body, actor, externalReference) {
   const recipientEmail = cleanEmail(body.recipientEmail);
   const payerName = cleanText(body.payerName, 160);
   const cpf = cpfDigits(body.cpf);
@@ -8123,22 +8120,21 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
     city: cleanText(body.city, 120),
     federalUnit: cleanText(body.federalUnit, 2).toUpperCase(),
   };
-  if (!isEmail(recipientEmail)) return res.status(400).json({ error: 'Informe um e-mail de destino válido.' });
+  if (!isEmail(recipientEmail)) return { status: 400, payload: { error: 'Informe um e-mail de destino válido.' } };
   if (payerName.split(/\s+/).filter(Boolean).length < 2 || /[<>&]/.test(payerName)) {
-    return res.status(400).json({ error: 'Informe o nome completo do pagador.' });
+    return { status: 400, payload: { error: 'Informe o nome completo do pagador.' } };
   }
-  if (!isValidCpf(cpf)) return res.status(400).json({ error: 'Informe um CPF válido do pagador.' });
+  if (!isValidCpf(cpf)) return { status: 400, payload: { error: 'Informe um CPF válido do pagador.' } };
   if (!/^\d{8}$/.test(address.zipCode) || !address.streetName || !address.streetNumber
     || !address.neighborhood || !address.city
     || !['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'].includes(address.federalUnit)) {
-    return res.status(400).json({ error: 'Complete o endereço do pagador: CEP (8 dígitos), rua, número, bairro, cidade e UF.' });
+    return { status: 400, payload: { error: 'Complete o endereço do pagador: CEP (8 dígitos), rua, número, bairro, cidade e UF.' } };
   }
   if (!MP_TOKEN || mpTokenMode() !== 'production') {
-    return res.status(409).json({ error: 'Mercado Pago de produção não configurado; o boleto de teste real não foi emitido.' });
+    return { status: 409, payload: { error: 'Mercado Pago de produção não configurado; o boleto de teste real não foi emitido.' } };
   }
   const dueDate = addDaysToKey(clinicDayKey(new Date()), 7);
   const due = clinicWallTimeToUtc(...dueDate.split('-').map(Number), 23, 59);
-  const externalReference = `boleto_test:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`;
   const nameParts = payerName.split(/\s+/);
   const { status, body: resp } = await mpFetch('/v1/payments', {
     method: 'POST',
@@ -8169,21 +8165,21 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
   if (status < 200 || status >= 300 || !resp?.id || (!barcode && !boletoUrl)) {
     // Erro sanitizado sem ecoar dados do pagador: só código diagnóstico.
     const info = mpErrorInfo(status, resp, 'Mercado Pago recusou a emissão do boleto de teste.');
-    await logMpError(req.user, 'boleto_test_error', externalReference,
+    await logMpError(actor, 'boleto_test_error', externalReference,
       { ...info, message: 'Mercado Pago recusou a emissão do boleto de teste.', cause: [] }).catch(() => null);
-    await audit(req.user, 'boleto_test_failed', `code=${info.diagnosticCode}`);
-    return res.status(502).json({
+    await audit(actor, 'boleto_test_failed', `code=${info.diagnosticCode}`);
+    return { status: 502, payload: {
       error: 'O Mercado Pago recusou a emissão do boleto de teste. Confira os dados do pagador e tente novamente.',
       diagnosticCode: info.diagnosticCode,
-    });
+    } };
   }
   const boletoPdfBase64 = await downloadBoletoPdf(boletoUrl);
   if (!boletoPdfBase64) {
-    await audit(req.user, 'boleto_test_pdf_unavailable', `mp=${resp.id}:due=${dueDate}`);
-    return res.status(502).json({
-      error: 'Boleto emitido, mas o PDF oficial não pôde ser baixado agora. Envie o mesmo formulário novamente (mesma tentativa) para reenviar sem gerar outro boleto.',
+    await audit(actor, 'boleto_test_pdf_unavailable', `mp=${resp.id}:due=${dueDate}`);
+    return { status: 502, payload: {
+      error: 'Boleto emitido, mas o PDF oficial não pôde ser baixado agora. Repita a mesma chamada para reenviar sem gerar outro boleto.',
       mpPaymentId: String(resp.id), dueDate,
-    });
+    } };
   }
   const email = await sendTemplateEmail(recipientEmail,
     '[TESTE] Boleto Mercado Pago de R$ 1,00 — PSI Social',
@@ -8200,16 +8196,80 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
         contentBase64: boletoPdfBase64,
       }],
     });
-  await audit(req.user, 'boleto_test_issued',
+  await audit(actor, 'boleto_test_issued',
     `mp=${resp.id}:amount=${BOLETO_TEST_AMOUNT}:due=${dueDate}:pdf=anexo:email=${email?.status || 'error'}`);
   const emailSent = email && ['sent', 'sent_test'].includes(email.status);
-  return res.status(emailSent ? 201 : 202).json({
+  return { status: emailSent ? 201 : 202, payload: {
     ok: true, amount: BOLETO_TEST_AMOUNT, dueDate, mpPaymentId: String(resp.id),
     pdfAttached: true, emailStatus: email?.status || 'error',
     message: emailSent
       ? `Boleto real de teste de ${fmtBRL(BOLETO_TEST_AMOUNT)} emitido, vencendo em ${fmtDayKeyBr(dueDate)}, e enviado com o PDF anexado.`
       : `Boleto real de teste emitido, vencendo em ${fmtDayKeyBr(dueDate)}, mas o e-mail ficou ${email?.status || 'com erro'} na fila. Confira Configurações → Fila de e-mails.`,
-  });
+  } };
+}
+
+app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), requireBoletoTestEnabled,
+  rateLimit({ windowMs: 3600e3, max: 3, keyFn: (req) => `boleto-test:${req.user.id}` }), wrap(async (req, res) => {
+  const body = req.body || {};
+  if (cleanText(body.confirmation, 40) !== BOLETO_TEST_CONFIRMATION) {
+    return res.status(400).json({ error: `Confirme digitando ${BOLETO_TEST_CONFIRMATION}.` });
+  }
+  const requestId = cleanText(body.requestId, 80);
+  if (!/^[A-Za-z0-9_-]{16,80}$/.test(requestId)) {
+    return res.status(400).json({ error: 'Identificador da tentativa inválido. Recarregue a página e tente novamente.' });
+  }
+  const result = await issueBoletoTest(body, req.user,
+    `boleto_test:${sha(`${req.user.id}:${requestId}`).slice(0, 32)}`);
+  return res.status(result.status).json(result.payload);
+}));
+
+/* Chamada única sem navegador: Authorization: Bearer <token temporário>.
+   Aceita os mesmos campos do formulário admin (recipientEmail, payerName,
+   cpf, zipCode, streetName, streetNumber, neighborhood, city, federalUnit).
+   Token comparado por SHA-256 em tempo constante; sucesso grava marcador
+   persistente e qualquer repetição recebe 410. Falha antes do e-mail pode
+   ser repetida com a mesma chave de idempotência, sem duplicar o boleto. */
+let boletoTestOnceInFlight = false;
+app.post('/api/internal/boleto-test-once',
+  rateLimit({ windowMs: 3600e3, max: 10, keyFn: ipKey('boleto-test-once') }), wrap(async (req, res) => {
+  const supplied = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  const suppliedHash = Buffer.from(sha(supplied), 'hex');
+  const expectedHash = Buffer.from(BOLETO_TEST_ONCE_TOKEN_SHA256, 'hex');
+  if (!supplied || suppliedHash.length !== expectedHash.length
+    || !crypto.timingSafeEqual(suppliedHash, expectedHash)) {
+    return res.status(404).json({ error: 'Não encontrado.' });
+  }
+  if (Date.now() > BOLETO_TEST_ONCE_EXPIRES_AT) {
+    return res.status(410).json({ error: 'Token temporário expirado.', code: 'BOLETO_TEST_ONCE_EXPIRED' });
+  }
+  if (boletoTestOnceInFlight) {
+    return res.status(409).json({ error: 'Emissão já em andamento.', code: 'BOLETO_TEST_ONCE_IN_FLIGHT' });
+  }
+  boletoTestOnceInFlight = true;
+  try {
+    const marker = (await store.all('settings')).find(x => x.id === BOLETO_TEST_ONCE_MARKER_ID);
+    if (marker?.status === 'done') {
+      return res.status(410).json({ error: 'Token temporário já utilizado.', code: 'BOLETO_TEST_ONCE_USED' });
+    }
+    if (marker?.status === 'processing'
+      && Date.now() - Date.parse(marker.updatedAt || 0) < 10 * 60e3) {
+      return res.status(409).json({ error: 'Emissão já em andamento.', code: 'BOLETO_TEST_ONCE_IN_FLIGHT' });
+    }
+    const claim = { status: 'processing', updatedAt: nowIso() };
+    if (marker) await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, claim);
+    else await store.insert('settings', { id: BOLETO_TEST_ONCE_MARKER_ID, ...claim, createdAt: nowIso() });
+    const result = await issueBoletoTest(req.body || {}, null,
+      `boleto_test:${BOLETO_TEST_ONCE_TOKEN_SHA256.slice(0, 32)}`);
+    await store.update('settings', BOLETO_TEST_ONCE_MARKER_ID, {
+      status: result.status < 300 ? 'done' : 'failed',
+      mpPaymentId: result.payload.mpPaymentId || null,
+      dueDate: result.payload.dueDate || null,
+      updatedAt: nowIso(),
+    });
+    return res.status(result.status).json(result.payload);
+  } finally {
+    boletoTestOnceInFlight = false;
+  }
 }));
 
 app.patch('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async (req, res) => {
