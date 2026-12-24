@@ -4377,3 +4377,25 @@ html,body{max-width:100%;overflow-x:clip}
   body:not(.panel-mode) .hero-photo figcaption{
     position:static;padding:.72rem .95rem;background:var(--petrol-deep)}
 }
+
+/* ============================================================
+   v90 — enquadramento fixo da foto da Bruna
+   Mesmo recorte em celular, tablet (retrato/paisagem) e desktop:
+   cartão com largura máxima única, foto em proporção fixa 5/4,
+   ancorada no topo (rosto e torso inteiros, sem zoom) e faixa
+   com nome/CRP sempre abaixo da imagem.
+   ============================================================ */
+body:not(.panel-mode) .hero-photo-card,
+body:not(.panel-mode) .hero-photo-static{
+  width:min(100%,360px)!important;max-width:360px!important;
+  margin-inline:auto;justify-self:center}
+@media(min-width:901px){
+  body:not(.panel-mode) .hero-photo-card,
+  body:not(.panel-mode) .hero-photo-static{justify-self:end;margin-inline:0}
+}
+body:not(.panel-mode) .hero-photo{overflow:hidden}
+body:not(.panel-mode) .hero-photo img{
+  display:block;width:100%!important;max-width:100%;height:auto!important;
+  aspect-ratio:5/4;object-fit:cover;object-position:center top}
+body:not(.panel-mode) .hero-photo figcaption{
+  position:static;padding:.72rem .95rem;background:var(--petrol-deep)}
