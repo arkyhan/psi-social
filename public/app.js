@@ -3139,7 +3139,6 @@ async function psychologistDashboard(tab = 'agenda') {
 
     ${psychState.view === 'day' ? `<div class="psych-day-layout">${calendarHtml}${dayHtml}</div>` : listHtml}
 
-    ${funnelHtml(data)}
   ${notificationsHtml(data.notifications)}
     ${(data.scheduleChangeRequests || []).length ? `<section class="card ux-list-card" aria-label="Solicitações de alteração de horário">
       <div class="section-head"><div><h2>Solicitações de alteração</h2>
@@ -4906,7 +4905,7 @@ function funnelHtml(data) {
       <div class="funnel-stage-head"><span>${label}</span><strong>${value}</strong></div>
       <div class="funnel-bar" aria-hidden="true"><span style="width:${Math.max(value ? 4 : 0, Math.round((value / max) * 100))}%"></span></div>
       <small class="muted">${hint}</small></div>`).join('')}</div>
-    <p class="muted small">Checkout e pagamento contam consulta/plano online confirmados pelo sistema; manual, teste e saldo restante ficam fora. A contagem começa na implantação desta versão.</p>
+    <p class="muted small funnel-note">Só consulta/plano online; manual, teste e saldo restante ficam fora.</p>
   </section>`;
 }
 window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDashboard('overview'); };
@@ -4935,6 +4934,7 @@ function adminOverview(data) {
     ${canFinance ? kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance') : ''}
     ${hasAnyRoleUi(['administrador_geral','rh']) ? kpiCard('Equipe ativa', s.staffActive, `${s.staffPending} aguardando ativação · ${s.psychologistsBookable} psicóloga(s) agendável(is)`, 'team') : ''}
   </div>
+  ${funnelHtml(data)}
   ${notificationsHtml(data.notifications)}
   ${scheduleRequests.length ? `<section class="card ux-list-card"><div class="section-head"><div><h2>Solicitações de alteração de horário</h2>
     <p class="muted small">Pedidos aguardando autorização e reagendamentos autorizados aguardando contato com o paciente. Você não decide solicitação feita por você.</p></div></div>
