@@ -3194,7 +3194,11 @@ window.openQuickAdd = async (presetSlot = '') => {
       <fieldset><legend>2. Consulta</legend>
         <div class="form-grid">
           <label>Data<input id="qaDate" type="date" value="${psychState.date}"></label>
-          <label>Horário livre (Brasília)<select id="qaSlot"><option value="">Carregando horários…</option></select></label>
+          <label>Horário da grade (Brasília)<select id="qaSlot"><option value="">Carregando horários…</option></select></label>
+          <label class="check span-2"><input type="checkbox" id="qaSpecificToggle">
+            <span>Horário específico fora da grade <span class="muted small">(qualquer hora/minuto, só neste agendamento manual; não abre a grade pública)</span></span></label>
+          <label id="qaSpecificRow" hidden>Hora específica (Brasília)<input id="qaSpecificTime" type="time" step="60">
+            <span class="muted small">Ex.: 07:35, 12:20 ou 19:40. O sistema confere conflito de 50 minutos.</span></label>
           <label>Atendimento<select id="qaService">${services.map(sv => `<option value="${esc(sv)}">${esc(sv)}</option>`).join('')}</select></label>
           <label>Valor (R$)<input id="qaPrice" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(prices.follow).toFixed(2)}">
             <span class="muted small">Referência: primeira ${money(prices.first)} · demais ${money(prices.follow)}. Pode personalizar.</span></label>
@@ -3238,14 +3242,19 @@ window.openQuickAdd = async (presetSlot = '') => {
   $('qaClose').addEventListener('click', close);
   $('qaCancel').addEventListener('click', close);
 
+  const qaChosenSlot = () => {
+    if (!$('qaSpecificToggle').checked) return $('qaSlot').value;
+    const date = $('qaDate').value; const time = $('qaSpecificTime').value;
+    return date && time ? new Date(`${date}T${time}:00-03:00`).toISOString() : '';
+  };
   const summary = () => {
-    const slot = $('qaSlot').value;
+    const slot = qaChosenSlot();
     const status = $('qaPayStatus').value;
     const who = selectedPatient ? selectedPatient.name : ($('qaName').value.trim() || 'novo paciente');
     const occ = Number($('qaRecurrence')?.value || 1);
     $('qaSummary').textContent = slot
       ? `${who} · ${$('qaService').value} · ${fmtDayLong(slot)} às ${fmtTime(slot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''} · ${status === 'courtesy' ? 'Cortesia' : `${money(Number($('qaPrice').value) || 0)} por consulta${occ > 1 ? ` · total ${money((Number($('qaPrice').value) || 0) * occ)}` : ''}`} · ${MANUAL_PAYMENT_LABELS[status]}`
-      : 'Escolha um horário livre para continuar.';
+      : 'Escolha um horário da grade ou informe um horário específico.';
     $('qaSubmit').disabled = submitting || !slot;
   };
   const syncPay = () => {
@@ -3300,20 +3309,22 @@ window.openQuickAdd = async (presetSlot = '') => {
       } catch (err) { $('qaResults').innerHTML = `<p class="error small">${esc(err.message)}</p>`; }
     }, 300);
   });
-  ['qaName', 'qaService', 'qaPrice', 'qaSlot'].forEach(id => $(id).addEventListener('input', summary));
+  ['qaName', 'qaService', 'qaPrice', 'qaSlot', 'qaSpecificTime'].forEach(id => $(id).addEventListener('input', summary));
+  $('qaSpecificToggle').addEventListener('change', () => { $('qaSpecificRow').hidden = !$('qaSpecificToggle').checked; $('qaSlot').disabled = $('qaSpecificToggle').checked; if ($('qaSpecificToggle').checked) $('qaSpecificTime').focus(); summary(); });
   $('qaSlot').addEventListener('change', summary);
   $('qaPayStatus').addEventListener('change', syncPay);
   $('qaRecurrence').addEventListener('change', summary);
-  $('qaDate').addEventListener('change', () => { presetSlot = ''; loadSlots(); });
+  $('qaDate').addEventListener('change', () => { presetSlot = ''; loadSlots(); summary(); });
 
   $('qaForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errorEl = $('qaError');
     const fail = (msg) => { errorEl.textContent = msg; toast(msg); };
-    const slot = $('qaSlot').value;
+    const slot = qaChosenSlot();
     const status = $('qaPayStatus').value;
     const price = status === 'courtesy' ? 0 : Number(String($('qaPrice').value).replace(',', '.')) || 0;
-    if (!slot) return fail('Escolha um horário livre.');
+    if (!slot) return fail('Escolha um horário da grade ou informe o horário específico.');
+    if (new Date(slot) <= new Date()) return fail('Escolha um horário futuro.');
     if (status !== 'courtesy' && !(price > 0)) return fail('Informe um valor maior que zero ou escolha Cortesia.');
     if (!selectedPatient && $('qaName').value.trim().length < 2) return fail('Busque um paciente existente ou informe o nome do novo paciente.');
     submitting = true;
@@ -3335,7 +3346,7 @@ window.openQuickAdd = async (presetSlot = '') => {
       const payload = {
         psychologistId: me.id,
         service: $('qaService').value,
-        slot, price, amount: price,
+        slot, manualSpecificTime: $('qaSpecificToggle').checked, price, amount: price,
         paymentStatus: status,
         ...(Number($('qaRecurrence').value) > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: Number($('qaRecurrence').value) } : {}),
         generatePaymentLink: ['pending', 'pay_later'].includes(status) && $('qaGenLink').checked,
@@ -3363,7 +3374,7 @@ window.openQuickAdd = async (presetSlot = '') => {
       $('qaSubmit').textContent = 'Adicionar à agenda';
       summary();
       fail(err.message);
-      if (err.status === 409) loadSlots();
+      if (err.status === 409 && !$('qaSpecificToggle').checked) loadSlots();
     }
   });
 
@@ -4002,7 +4013,7 @@ function openManualScheduleModal(patient) {
             </div>
             <div class="calendar-weekdays" aria-hidden="true"><span>dom</span><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span></div>
             <div class="calendar-grid" id="mpCalendarGrid" role="group" aria-labelledby="mpCalendarLabel"></div>
-            <p class="muted small calendar-legend">Dias úteis · horário de Brasília.</p>
+            <p class="muted small calendar-legend">Grade pública em dias úteis. No manual, horário específico pode ser qualquer hora/minuto.</p>
           </div>
           <div class="schedule-times">
             <p class="schedule-label">3. Horários do dia</p>
@@ -4011,6 +4022,10 @@ function openManualScheduleModal(patient) {
               <button type="button" class="btn primary" id="mpShowTimes">Ver horários do dia</button>
             </div>
             <div id="mpTimes" aria-live="polite"><p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p></div>
+            <label class="check manual-specific-toggle"><input type="checkbox" id="mpSpecificToggle">
+              <span>Horário específico fora da grade <span class="muted small">(qualquer hora/minuto neste dia, só no manual; não abre a grade pública)</span></span></label>
+            <label id="mpSpecificRow" hidden>Hora específica (Brasília)<input id="mpSpecificTime" type="time" step="60">
+              <span class="muted small">Ex.: 07:35, 12:20 ou 19:40. Conflito de 50 minutos é conferido ao confirmar.</span></label>
           </div>
         </div>
       </section>
@@ -4184,6 +4199,12 @@ function openManualScheduleModal(patient) {
     const btn = $('mpShowTimes');
     if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
   }
+  function syncSpecificSlot() {
+    if (!$('mpSpecificToggle')?.checked) return;
+    const time = $('mpSpecificTime')?.value;
+    chosenSlot = time ? new Date(`${selectedDay}T${time}:00-03:00`).toISOString() : null;
+    updateSummary();
+  }
   function resetTimes() {
     chosenSlot = null;
     timesOpen = false;
@@ -4191,6 +4212,7 @@ function openManualScheduleModal(patient) {
     if (box) box.innerHTML = '<p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p>';
     updateDayBar();
     updateSummary();
+    syncSpecificSlot();
   }
   function selectDay(key) {
     selectedDay = key;
@@ -4203,13 +4225,11 @@ function openManualScheduleModal(patient) {
     chosenSlot = null;
     $('mpScheduleArea').innerHTML = `<div class="empty-state manual-fallback">
       <strong>Calendário indisponível agora</strong>
-      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e o horário manualmente — o servidor confirma a disponibilidade ao agendar. Atendimento em dias úteis, das 8h às 19h, horário de Brasília.</p>
+      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e qualquer horário específico — o servidor confere conflito ao agendar. Isso não abre a grade pública.</p>
       <div class="form-grid">
         <label>Data<input type="date" id="mpFallbackDate" min="${bookingWindow.minDate}" max="${bookingWindow.maxDate}" value="${selectedDay}"></label>
-        <label>Horário (Brasília)<select id="mpFallbackTime">
-          <option value="">Escolha o horário</option>
-          ${[8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => `<option value="${pad2(h)}:00">${pad2(h)}:00</option>`).join('')}
-        </select></label>
+        <label>Horário específico (Brasília)<input type="time" id="mpFallbackTime" step="60">
+          <span class="muted small">Qualquer hora/minuto; o servidor confere conflito.</span></label>
       </div></div>`;
     const syncFallbackSlot = () => {
       const date = $('mpFallbackDate').value;
@@ -4301,13 +4321,13 @@ function openManualScheduleModal(patient) {
     if (!psychologistId) return fail('Escolha a psicóloga/o responsável.');
     if (!chosenSlot) return fail('Escolha a data e o horário da consulta.');
     if (new Date(chosenSlot) <= new Date()) return fail('Escolha um horário futuro.');
-    if (fallback && [0, 6].includes(weekdayOf(selectedDay))) return fail('Sem atendimento em fins de semana. Escolha um dia útil.');
     if (status !== 'courtesy' && !(price > 0)) return fail('Informe um valor maior que zero ou escolha Cortesia.');
     if (status === 'paid' && !$('mpPaidAt').value) return fail('Informe a data em que o pagamento foi recebido.');
     const payload = {
       psychologistId,
       service: $('mpService').value,
       slot: chosenSlot,
+      manualSpecificTime: Boolean(fallback || $('mpSpecificToggle')?.checked),
       price,
       amount: price,
       paymentStatus: status,
@@ -4340,6 +4360,12 @@ function openManualScheduleModal(patient) {
     }
   });
 
+  $('mpSpecificToggle')?.addEventListener('change', () => {
+    $('mpSpecificRow').hidden = !$('mpSpecificToggle').checked;
+    if ($('mpSpecificToggle').checked) { syncSpecificSlot(); $('mpSpecificTime').focus(); }
+    else { chosenSlot = null; updateSummary(); }
+  });
+  $('mpSpecificTime')?.addEventListener('input', syncSpecificSlot);
   $('mpShowTimes')?.addEventListener('click', () => { if (!fallback) loadDayTimes(); });
   serviceOptions();
   syncPaymentFields();

@@ -6006,6 +6006,9 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
   }
   const slotDate = parseManualSlot(body);
   if (!slotDate) return res.status(400).json({ error: 'Informe data/horário válidos (slot ISO ou date AAAA-MM-DD + time HH:MM).' });
+  const manualSpecificTime = body.manualSpecificTime === true
+    || !HOURS.includes(clinicDateParts(slotDate).hour)
+    || clinicDateParts(slotDate).minute !== 0;
   const closedErr = clinicClosedSlotError(slotDate);
   if (closedErr) return res.status(409).json(closedErr);
   const paymentStatus = normalizeManualPaymentStatus(
@@ -6057,7 +6060,7 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
     const appt = await store.insert('appointments', {
       id: uid('apt'), clientId: patient.id, clientName: patient.name,
       clientEmail: patient.email || '', clientPhone: patient.phone || '',
-      manual: true, manualPatient: isManual, source: 'manual',
+      manual: true, manualPatient: isManual, manualSpecificTime, source: 'manual',
       psychologistId: psychologist.id, psychologistName: psychologist.name,
       psychologistCrp: psychologist.crp || '', service, slot: seriesSlot.toISOString(),
       status: 'confirmed', psychologistDecision: psychologist.id === req.user.id ? 'accepted' : 'pending', psychologistDecisionAt: psychologist.id === req.user.id ? nowIso() : null,
@@ -6111,7 +6114,7 @@ async function createManualAppointment(req, res, patientIdFromPath = null) {
       `Pagamento: ${paymentStatus} · valor interno ${fmtBRL(price)} por consulta.`,
     ], 'admin_manual_appointment', appt.id);
   }
-  await audit(req.user, 'manual_appointment_created', `${appt.id}:patient=${patient.id}:psych=${psychologist.id}:payment=${paymentStatus}:price=${price}:occurrences=${recurrence.occurrences}`);
+  await audit(req.user, 'manual_appointment_created', `${appt.id}:patient=${patient.id}:psych=${psychologist.id}:payment=${paymentStatus}:price=${price}:occurrences=${recurrence.occurrences}:slot=${appt.slot}:manualSpecificTime=${manualSpecificTime}`);
   const payments = await store.all('payments');
   return res.status(201).json({
     appointment: manualAppointmentSummary(appt, patient, payments, req.user),
@@ -6246,7 +6249,11 @@ app.patch('/api/manual-appointments/:id', requireAuth(['administrador_geral', 'r
   if (slotDate && slotDate.toISOString() !== appt.slot) {
     const closedErr = clinicClosedSlotError(slotDate);
     if (closedErr) return res.status(409).json(closedErr);
-    patch.slot = slotDate.toISOString(); changed.push('slot');
+    patch.slot = slotDate.toISOString();
+    patch.manualSpecificTime = body.manualSpecificTime === true
+      || !HOURS.includes(clinicDateParts(slotDate).hour)
+      || clinicDateParts(slotDate).minute !== 0;
+    changed.push('slot');
   }
   if (changed.includes('slot') || changed.includes('psicologo')) {
     const conflict = await findManualAppointmentConflict({
