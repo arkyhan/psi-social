@@ -8363,7 +8363,7 @@ app.get('/api/admin/settings', requireAuth(['administrador_geral']), wrap(async 
     ? paginateList(emailAll, emailPaging)
     : { items: emailAll.slice(0, 50), pagination: { total: emailAll.length, page: 1, limit: 50, totalPages: Math.max(1, Math.ceil(emailAll.length / 50)), hasNext: emailAll.length > 50, hasPrev: false } };
   const emailQueue = emailResult.items
-    .map(({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt, expiredAt }) => ({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt: expiresAt || null, expiredAt: expiredAt || null }));
+    .map(({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt, expiredAt, sentCopyStatus, sentCopyMailbox, sentCopyError, sentCopyAt, sentCopyAttempts }) => ({ id, to, subject, type, status, error, from, createdAt, sentAt, expiresAt: expiresAt || null, expiredAt: expiredAt || null, sentCopyStatus: sentCopyStatus || null, sentCopyMailbox: sentCopyMailbox || '', sentCopyError: sentCopyError || '', sentCopyAt: sentCopyAt || null, sentCopyAttempts: sentCopyAttempts || 0 }));
   res.json({
     settings: await getSettings(), mercadoPagoConfigured: Boolean(MP_TOKEN), mercadoPagoMode: mpTokenMode(), store: store.kind,
     mercadoPagoWebhookSecretConfigured: Boolean(MP_WEBHOOK_SECRET),
