@@ -403,5 +403,275 @@
     "sourceUrl": "https://www.construtoralage.com.br/blog/excelencia-nos-melhores-bairros-de-bh",
     "hook": "Saúde mental também faz parte de um ambiente de obra e escritório mais seguro e saudável.",
     "priority": 3
+  },
+  {
+    "company": "Clínica Spazio",
+    "email": "spazioimperiale@outlook.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Odontologia e estética",
+    "sourceUrl": "https://clinicaspazio.com.br/",
+    "hook": "Vi que a Clínica Spazio une odontologia e estética no Centro de Ribeirão das Neves, bem perto da nossa base.",
+    "priority": 4
+  },
+  {
+    "company": "Marmoraria Gramarsol",
+    "email": "gramarsolm@gmail.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Marmoraria",
+    "sourceUrl": "https://marmorariagramarsol.com.br/",
+    "hook": "A Gramarsol, em Justinópolis, trabalha com projetos sob medida e equipe de produção e atendimento.",
+    "priority": 4
+  },
+  {
+    "company": "Amira Glow",
+    "email": "amiraglow09@gmail.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Comércio de cosméticos online",
+    "sourceUrl": "https://www.amiraglow.com.br/pages/termos-de-uso",
+    "hook": "Vi que a Amira Glow opera a partir de Ribeirão das Neves, na mesma cidade da PSI Social.",
+    "priority": 4
+  },
+  {
+    "company": "Clínica Veterinária Santa Clara",
+    "email": "santaclaraveter@gmail.com",
+    "city": "Vespasiano",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "https://www.santaclaravet.com.br/",
+    "hook": "Quem cuida de animais e tutores em momentos delicados também merece cuidado; a Santa Clara tem internação e cirurgia próprias em Vespasiano.",
+    "priority": 4
+  },
+  {
+    "company": "Triunfo Locações",
+    "email": "contato@triunfolocacoes.com.br",
+    "city": "Vespasiano",
+    "segment": "Locação de equipamentos para construção",
+    "sourceUrl": "https://triunfolocacoes.com.br/tag/paws-and-whiskers/",
+    "hook": "Com operação em Vespasiano atendendo obras na região, a equipe da Triunfo lida com prazos e logística todos os dias.",
+    "priority": 4
+  },
+  {
+    "company": "Maria Móveis",
+    "email": "contato.mariamoveis@gmail.com",
+    "city": "Pedro Leopoldo",
+    "segment": "Comércio de móveis",
+    "sourceUrl": "https://mariamoveis2.lojavirtualnuvem.com.br/br/contato/",
+    "hook": "A Maria Móveis atende Pedro Leopoldo com loja física e virtual, em contato direto com o público.",
+    "priority": 4
+  },
+  {
+    "company": "New Life Suplementos",
+    "email": "newlifesuplementospl@gmail.com",
+    "city": "Pedro Leopoldo",
+    "segment": "Comércio de suplementos",
+    "sourceUrl": "https://meucomercio.com.br/newlifepedroleopoldo",
+    "hook": "A New Life conversa diariamente com o público fitness de Pedro Leopoldo; saúde mental também faz parte desse cuidado.",
+    "priority": 4
+  },
+  {
+    "company": "Escola de Formação Gerencial EFG-FPL",
+    "email": "efg@fpl.edu.br",
+    "city": "Pedro Leopoldo",
+    "segment": "Educação",
+    "sourceUrl": "https://efg.fpl.edu.br/cpa/2024_08_30_pai_2024_ensino_medio.pdf",
+    "hook": "Professores e equipe escolar lidam diariamente com alunos, famílias e muitas demandas emocionais.",
+    "priority": 4
+  },
+  {
+    "company": "Instituto Bramusse",
+    "email": "institutobramusse@gmail.com",
+    "city": "Contagem",
+    "segment": "Clínica integrada de saúde",
+    "sourceUrl": "https://www.drathaisabramusse.com.br/instituto-bramusse",
+    "hook": "O Instituto Bramusse reúne várias especialidades no Eldorado; quem acolhe pacientes também precisa de acolhimento.",
+    "priority": 4
+  },
+  {
+    "company": "Cleicy Estética e Massoterapia",
+    "email": "cleicyesteticaemassoterapia@gmail.com",
+    "city": "Contagem",
+    "segment": "Estética e massoterapia",
+    "sourceUrl": "https://cleicyestetica.com.br/corporais/",
+    "hook": "A equipe da Cleicy é elogiada pelo atendimento cuidadoso; cuidar de quem cuida faz sentido para vocês.",
+    "priority": 4
+  },
+  {
+    "company": "Clínica de Estética Dra. Marcela Reis",
+    "email": "espacomulhervip@gmail.com",
+    "city": "Contagem",
+    "segment": "Estética",
+    "sourceUrl": "https://dramarcelareis.com.br/",
+    "hook": "A clínica trabalha com estética com leveza e naturalidade no bairro Industrial, em Contagem.",
+    "priority": 4
+  },
+  {
+    "company": "Clínica Radiológica SORE",
+    "email": "sorerecepcao@gmail.com",
+    "city": "Contagem",
+    "segment": "Radiologia odontológica",
+    "sourceUrl": "https://clinicasore.com.br/blog/como-e-a-seguranca-radiologica-na-odontologia/",
+    "hook": "Desde 1998 no Eldorado, a SORE virou referência em imagem odontológica, com equipe de recepção e técnica em contato com pacientes.",
+    "priority": 4
+  },
+  {
+    "company": "Soul Clínica de Fisioterapia e Pilates",
+    "email": "siventura86@gmail.com",
+    "city": "Contagem",
+    "segment": "Fisioterapia e pilates",
+    "sourceUrl": "https://drasimoneventura.com/",
+    "hook": "A Soul atende dor e coluna com atendimento personalizado no Industrial e a domicílio.",
+    "priority": 4
+  },
+  {
+    "company": "Marte Pães",
+    "email": "contato@martepaes.com.br",
+    "city": "Contagem",
+    "segment": "Padaria e confeitaria",
+    "sourceUrl": "https://www.martepaes.com.br/terms",
+    "hook": "Padaria tem rotina que começa cedo; sessões online em dias úteis podem se encaixar melhor na agenda da equipe.",
+    "priority": 4
+  },
+  {
+    "company": "Nazinha Produtos Alimentícios",
+    "email": "sacn@nazinha.com.br",
+    "city": "Contagem",
+    "segment": "Indústria de alimentos",
+    "sourceUrl": "https://www.nazinha.com.br/",
+    "hook": "A Nazinha produz biscoitos em Contagem há mais de 40 anos, com equipe de produção e administrativo.",
+    "priority": 4
+  },
+  {
+    "company": "Megap Lub Autocenter",
+    "email": "contato@megaplub.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Oficina e autocenter",
+    "sourceUrl": "https://megaplub.com.br/oficina-picape-diesel-contagem-betim/",
+    "hook": "A Megap Lub atende motoristas de Contagem, Venda Nova e Ribeirão das Neves na região norte de BH.",
+    "priority": 5
+  },
+  {
+    "company": "Academia Corpore",
+    "email": "gerencia@academiacorpore.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Academia",
+    "sourceUrl": "https://www.academiacorpore.com.br/iate/",
+    "hook": "A Corpore reúne academia, fisioterapia, nutrição e estética na Pampulha; saúde mental completa esse cuidado com a equipe.",
+    "priority": 5
+  },
+  {
+    "company": "Clínica Veterinária Santa Branca",
+    "email": "clinicaveterinariasantabranca@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "https://clinicaveterinariasantabranca.com/",
+    "hook": "A Santa Branca nasceu do sonho de dois veterinários e atende com cuidado e carinho no bairro Santa Branca.",
+    "priority": 5
+  },
+  {
+    "company": "ErgoPalm",
+    "email": "contato@ergopalm.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia",
+    "sourceUrl": "https://ergopalm.com.br/",
+    "hook": "A ErgoPalm faz palmilhas e calçados sob medida há mais de 14 anos, com equipe clínica e de atendimento.",
+    "priority": 5
+  },
+  {
+    "company": "Mattos & Campos Advogados Associados",
+    "email": "atendimento@mattosecamposadvogados.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://mattosecamposadvogados.com.br/",
+    "hook": "Escritório de advocacia lida com prazos e casos delicados; apoiar a equipe também é gestão.",
+    "priority": 5
+  },
+  {
+    "company": "Luciana Rezende Advocacia",
+    "email": "contato@lucianarezende.adv.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://lucianarezende.adv.br/mapa-do-site/",
+    "hook": "Atuação em família e sucessões pede escuta e equilíbrio de toda a equipe do escritório.",
+    "priority": 5
+  },
+  {
+    "company": "Desenho Arquitetura",
+    "email": "contato@desenhoarquiteturaengenharia.com",
+    "city": "Belo Horizonte",
+    "segment": "Arquitetura e engenharia",
+    "sourceUrl": "https://desenhoarquitetura.gasmarketing.com.br/author/desenho/",
+    "hook": "Projetos com prazo de obra e cliente pesam sobre equipes de arquitetura e engenharia.",
+    "priority": 5
+  },
+  {
+    "company": "Casa Nova BH",
+    "email": "contato@casanovabh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.casanovabh.com.br/llms.txt",
+    "hook": "Equipes de imobiliária trabalham com metas e atendimento contínuo a clientes e proprietários.",
+    "priority": 5
+  },
+  {
+    "company": "Gráfica Hollyday",
+    "email": "comercial@graficahollyday.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Gráfica",
+    "sourceUrl": "https://graficahollyday.com.br/",
+    "hook": "Com parque gráfico próprio desde 1984, a Hollyday tem equipes de produção e comercial em ritmo de tiragem.",
+    "priority": 5
+  },
+  {
+    "company": "Connect Imóveis",
+    "email": "contato@connectimoveismg.com.br",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.connectimoveismg.com.br/llms.txt",
+    "hook": "Há mais de 10 anos em Contagem, a Connect atende clientes no Novo Riacho com equipe comercial ativa.",
+    "priority": 5
+  },
+  {
+    "company": "Gráfica RP",
+    "email": "rpgrafica@rpgrafica.com.br",
+    "city": "Contagem",
+    "segment": "Gráfica",
+    "sourceUrl": "https://rpgrafica.com.br/",
+    "hook": "A Gráfica RP tem matriz e filial no Jardim Industrial, com produção offset e digital.",
+    "priority": 5
+  },
+  {
+    "company": "Alcântara Express",
+    "email": "comercial@alcantaraexpress.com.br",
+    "city": "Contagem",
+    "segment": "Transportadora",
+    "sourceUrl": "https://alcantaraexpress.com.br/noticias-03/",
+    "hook": "Para equipes em rota e operação logística em Contagem, o atendimento online dispensa deslocamento.",
+    "priority": 5
+  },
+  {
+    "company": "Fretando",
+    "email": "contato@fretando.com.br",
+    "city": "Contagem",
+    "segment": "Transportadora",
+    "sourceUrl": "https://fretando.com.br/servicos/transportes-em-pequenas-distancias/",
+    "hook": "A Fretando foca em transportes de pequenas distâncias a partir de Contagem, com rotina de estrada e prazos.",
+    "priority": 5
+  },
+  {
+    "company": "Prontlog Transportes",
+    "email": "comercial@prontlog.com.br",
+    "city": "Contagem",
+    "segment": "Transportadora",
+    "sourceUrl": "https://prontlogtransportes.com.br/contratar-transportadora-operacoes-recorrentes/",
+    "hook": "Operações recorrentes e cargas industriais pedem atenção também a quem está na linha de frente.",
+    "priority": 5
+  },
+  {
+    "company": "Meu Melhor Foods",
+    "email": "meumelhor.congelados@gmail.com",
+    "city": "Contagem",
+    "segment": "Indústria de alimentos congelados",
+    "sourceUrl": "https://meu-melhor-foods.ueniweb.com/",
+    "hook": "Produtora local de congelados caseiros em Contagem, com operação enxuta e familiar.",
+    "priority": 5
   }
 ]
