@@ -934,7 +934,6 @@ function planCardsHtml() {
 
 const views = {
   home() {
-    const next = (pub.nextSlots || []).slice(0, 3);
     app.innerHTML = `
     <div class="hero hero-clean">
       <div class="hero-copy">
@@ -951,14 +950,16 @@ const views = {
           <li><strong>Horário marcado</strong><span>confirmação após o pagamento</span></li>
         </ul>
       </div>
-      <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
+      <aside class="hero-card hero-photo-card" aria-label="Quem atende e horário de funcionamento da clínica">
         <figure class="hero-photo">
           <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
           <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87168</span></figcaption>
         </figure>
-        <p class="eyebrow">Próximos horários</p>
-        ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
-        <p class="muted small">Dias úteis, das 8h às 19h, horário de Brasília. O link da sessão chega entre 24h e 2h antes.</p>
+        <div class="hero-hours">
+          <span>Horário de funcionamento</span>
+          <strong>Dias úteis, das 8h às 19h</strong>
+          <small>Horário de Brasília · atendimento online</small>
+        </div>
       </aside>
     </div>
 
