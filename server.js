@@ -9123,8 +9123,8 @@ async function runRemindersInternal({ dryRun = false, actor = null, source = 'sc
 }
 
 /* ---------- Campanha autorizada: parcerias com empresas (v108) ----------
-   Fila individual (sem disparo em massa): no máximo 15 tentativas por
-   dia útil, 3 dias, espaçadas, somente pelo SMTP corporativo da
+   Fila individual (sem disparo em massa): no máximo 50 tentativas por
+   dia (25/12 imediato + dias úteis), espaçadas de 5 em 5 min, somente pelo SMTP corporativo da
    Hostinger. Seed idempotente com e-mails comerciais públicos e fonte;
    dedupe por campanha+e-mail; opt-out por link assinado e List-Unsubscribe. */
 let companyOutreachSeeded = false;
