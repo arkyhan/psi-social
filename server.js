@@ -1141,15 +1141,40 @@ async function cleanupProvisionalGuestUsers() {
    porque o cadastro provisório é apagado aos 10 min. Um único e-mail
    30 min após o checkout, sem desconto/pressão (CRP), apagando o registro
    após envio ou expiração (24h). Não recria cliente. Opt-out guarda só
-   HMAC do e-mail. Não envia se pagou/agendou depois do checkout. */
+   HMAC do e-mail. Não envia se pagou/agendou depois do checkout.
+   v113 anti-duplicidade (em 24/12 o mesmo aviso saiu 2x no mesmo segundo):
+   três travas independentes, porque nenhuma sozinha cobre corrida entre
+   requisições/instâncias e linhas duplicadas legadas —
+   1) fila: id pendente determinístico por e-mail (PK no MySQL barra a
+      segunda inserção concorrente) + serialização neste processo;
+   2) processamento: agrupa pendentes por e-mail, mantém só o checkout
+      mais recente, apaga duplicados e envia no máximo 1 por e-mail/run;
+   3) mailer: relatedId por dia do checkout (America/Sao_Paulo) com
+      dedupe em lib/mailer.js — mesmo abandono nunca duplica, mas um
+      abandono legítimo em outro dia gera relatedId novo e pode enviar.
+      Dia do checkout (não do envio): duplicado/retry processado depois
+      da meia-noite continua no mesmo balde do abandono original. */
 const abandonedEmailHash = (email) => crypto.createHmac('sha256', sessionSecret())
   .update(`abandoned-checkout:${cleanEmail(email)}`).digest('hex');
-async function queueAbandonedCheckoutEmail({ name, email }) {
+const abandonedPendingId = (email) => `abn_${abandonedEmailHash(email).slice(0, 32)}`;
+function abandonedRelatedId(row) {
+  const checkoutMs = new Date(row.checkoutAt || row.createdAt || '').getTime();
+  const day = clinicDayKey(Number.isFinite(checkoutMs) ? new Date(checkoutMs) : new Date());
+  // Domínio próprio: o relatedId gravado na fila de e-mail não é o token
+  // de opt-out nem um prefixo dele.
+  const hash = crypto.createHmac('sha256', sessionSecret())
+    .update(`abandoned-checkout-related:${cleanEmail(row.email)}:${day}`).digest('hex');
+  return `abandoned:${hash.slice(0, 32)}:${day}`;
+}
+const abandonedCheckoutMs = (row) => {
+  const ms = new Date(row.checkoutAt || row.createdAt || '').getTime();
+  return Number.isFinite(ms) ? ms : 0;
+};
+async function queueAbandonedCheckoutEmailOnce({ name, email }) {
   const clean = cleanEmail(email);
   if (!isEmail(clean)) return null;
   const rows = await store.all('abandoned_checkouts').catch(() => []);
   if (rows.some(r => r.type === 'optout' && r.emailHash === abandonedEmailHash(clean))) return null;
-  const existing = rows.find(r => r.type === 'pending' && r.email === clean);
   const now = Date.now();
   const payload = {
     type: 'pending', name: cleanText(name || '', 80), email: clean,
@@ -1159,14 +1184,64 @@ async function queueAbandonedCheckoutEmail({ name, email }) {
     expiresAt: new Date(now + 24 * 3600e3).toISOString(),
     updatedAt: nowIso(),
   };
-  if (existing) return store.update('abandoned_checkouts', existing.id, payload);
-  return store.insert('abandoned_checkouts', { id: uid('abn'), ...payload, createdAt: nowIso() });
+  // Reabandono atualiza o pendente existente (relógio de 30 min corre do
+  // checkout mais recente) e limpa duplicados legados do mesmo e-mail.
+  const mergeIntoPending = async (pendingRows) => {
+    const keep = pendingRows.find(r => r.id === abandonedPendingId(clean))
+      || [...pendingRows].sort((a, b) => abandonedCheckoutMs(b) - abandonedCheckoutMs(a))[0];
+    const updated = await store.update('abandoned_checkouts', keep.id, payload);
+    for (const dup of pendingRows.filter(r => r.id !== keep.id)) {
+      await store.remove('abandoned_checkouts', dup.id).catch(() => null);
+    }
+    return updated;
+  };
+  const pending = rows.filter(r => r.type === 'pending' && cleanEmail(r.email) === clean);
+  if (pending.length) return mergeIntoPending(pending);
+  try {
+    return await store.insert('abandoned_checkouts', {
+      id: abandonedPendingId(clean), ...payload, createdAt: nowIso(),
+    });
+  } catch (err) {
+    // Corrida entre instâncias: outra inseriu o mesmo id determinístico
+    // (PK collection+id) entre a leitura e a inserção. Relê e funde na
+    // linha vencedora em vez de criar uma segunda pendente.
+    const fresh = await store.all('abandoned_checkouts').catch(() => []);
+    if (fresh.some(r => r.type === 'optout' && r.emailHash === abandonedEmailHash(clean))) return null;
+    const winners = fresh.filter(r => r.type === 'pending' && cleanEmail(r.email) === clean);
+    if (!winners.length) throw err;
+    return mergeIntoPending(winners);
+  }
 }
-async function processAbandonedCheckouts() {
+let abandonedQueueChain = Promise.resolve();
+function queueAbandonedCheckoutEmail(input) {
+  const run = () => queueAbandonedCheckoutEmailOnce(input);
+  abandonedQueueChain = abandonedQueueChain.then(run, run);
+  return abandonedQueueChain;
+}
+async function processAbandonedCheckoutsOnce() {
   const rows = await store.all('abandoned_checkouts').catch(() => []);
   const now = Date.now();
-  let sent = 0; let suppressed = 0; let expired = 0;
+  let sent = 0; let suppressed = 0; let expired = 0; let duplicatesRemoved = 0;
+  const optoutHashes = new Set(rows.filter(r => r.type === 'optout').map(r => r.emailHash));
+  const pendingByEmail = new Map();
   for (const row of rows.filter(r => r.type === 'pending')) {
+    const email = cleanEmail(row.email);
+    if (!pendingByEmail.has(email)) pendingByEmail.set(email, []);
+    pendingByEmail.get(email).push(row);
+  }
+  for (const [email, group] of pendingByEmail) {
+    // Só o checkout mais recente vale: é dele que correm os 30 min, a
+    // expiração de 24h e a supressão por pagamento/agendamento posterior.
+    const [canonical, ...duplicates] = [...group]
+      .sort((a, b) => abandonedCheckoutMs(b) - abandonedCheckoutMs(a));
+    for (const dup of duplicates) {
+      await store.remove('abandoned_checkouts', dup.id).catch(() => null);
+      duplicatesRemoved++;
+    }
+    const row = { ...canonical, email };
+    if (!isEmail(email) || optoutHashes.has(abandonedEmailHash(email))) {
+      await store.remove('abandoned_checkouts', row.id); suppressed++; continue;
+    }
     if (new Date(row.expiresAt).getTime() <= now) {
       await store.remove('abandoned_checkouts', row.id); expired++; continue;
     }
@@ -1193,22 +1268,32 @@ async function processAbandonedCheckouts() {
         'Atendimento online com Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.',
         `Se preferir não receber este tipo de aviso, cancele aqui: ${APP_URL}/api/public/abandoned-checkout/opt-out?token=${optoutToken}`,
         'Este é um aviso único. Seus dados desta tentativa são apagados após este envio.',
-      ], 'abandoned_checkout', row.id, { ctaLabel: 'Agendar consulta', ctaUrl: row.link || `${APP_URL}/#agendar` });
+      ], 'abandoned_checkout', abandonedRelatedId(row), { ctaLabel: 'Agendar consulta', ctaUrl: row.link || `${APP_URL}/#agendar` });
     await store.remove('abandoned_checkouts', row.id);
     sent++;
   }
-  return { sent, suppressed, expired };
+  return { sent, suppressed, expired, duplicatesRemoved };
+}
+let abandonedProcessChain = Promise.resolve();
+function processAbandonedCheckouts() {
+  const run = () => processAbandonedCheckoutsOnce();
+  abandonedProcessChain = abandonedProcessChain.then(run, run);
+  return abandonedProcessChain;
 }
 app.get('/api/public/abandoned-checkout/opt-out', wrap(async (req, res) => {
   const token = cleanText(req.query.token || '', 128).toLowerCase();
   const rows = await store.all('abandoned_checkouts').catch(() => []);
-  const pending = rows.find(r => r.type === 'pending' && abandonedEmailHash(r.email) === token);
+  const pending = rows.filter(r => r.type === 'pending' && abandonedEmailHash(r.email) === token);
   // Token é HMAC do e-mail: sem conhecer o e-mail não dá para forjar.
-  // Registra opt-out só se havia fila pendente correspondente.
-  if (pending) {
-    await store.remove('abandoned_checkouts', pending.id);
+  // Registra opt-out só se havia fila pendente correspondente. Remove
+  // TODOS os pendentes do e-mail (duplicados legados inclusive).
+  if (pending.length) {
+    for (const row of pending) await store.remove('abandoned_checkouts', row.id);
     if (!rows.some(r => r.type === 'optout' && r.emailHash === token)) {
-      await store.insert('abandoned_checkouts', { id: uid('abn'), type: 'optout', emailHash: token, createdAt: nowIso() });
+      // Id determinístico: cliques concorrentes não duplicam o opt-out.
+      await store.insert('abandoned_checkouts', {
+        id: `abn_optout_${token.slice(0, 32)}`, type: 'optout', emailHash: token, createdAt: nowIso(),
+      }).catch(() => null);
     }
   }
   res.type('html').send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>PSI Social</title><body style="font-family:system-ui;padding:2rem"><h1>Pronto.</h1><p>Você não receberá mais avisos de agendamento não concluído da PSI Social.</p></body></html>');
