@@ -9134,7 +9134,7 @@ let companyOutreachSeeded = false;
    marca sent; senão marca 'uncertain' (tentativa incerta — pode ou não
    ter saído) e agenda UM retry no próximo dia útil, retomando o mesmo
    registro de e-mail (dedupe impede duplicar se já tiver enviado).
-   Retry conta no limite do dia em que acontece: nunca passa de 15/dia. */
+   Retry conta no limite do dia em que acontece: nunca passa do limite diario. */
 async function recoverStaleCompanyOutreach(now = new Date(), actor = null) {
   const rows = await store.all('company_outreach');
   const stale = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && companyOutreach.isStaleSending(r, now));

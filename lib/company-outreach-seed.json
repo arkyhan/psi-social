@@ -673,5 +673,1355 @@
     "sourceUrl": "https://meu-melhor-foods.ueniweb.com/",
     "hook": "Produtora local de congelados caseiros em Contagem, com operação enxuta e familiar.",
     "priority": 5
+  },
+  {
+    "company": "Sol e Ar Lagoa Santa",
+    "email": "contato@solearlagoasanta.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Comércio de banheiras de hidromassagem",
+    "sourceUrl": "https://solearlagoasanta.com.br/category/banheiras/banheiras-duplas/",
+    "hook": "Vi que a Sol e Ar vende banheiras de hidromassagem, inclusive modelos duplos, em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Bico Doce",
+    "email": "bicodocestore@gmail.com",
+    "city": "Vespasiano",
+    "segment": "Comércio online",
+    "sourceUrl": "https://abicodoce.com.br/politica-de-privacidade",
+    "hook": "Vi que a Bico Doce é uma loja online com sede no bairro Célvia, em Vespasiano.",
+    "priority": 6
+  },
+  {
+    "company": "B.UP Personal Class",
+    "email": "b.upacademia@gmail.com",
+    "city": "Vespasiano",
+    "segment": "Academia/studio de treino personalizado",
+    "sourceUrl": "https://bup.treineconosco.com/",
+    "hook": "Vi que a B.UP é um studio em Vespasiano com turmas de até 4 alunos por professor.",
+    "priority": 6
+  },
+  {
+    "company": "Perfumaria Easy Brazil",
+    "email": "perfumariaeasybrazil@gmail.com",
+    "city": "Pedro Leopoldo",
+    "segment": "Perfumaria/comércio",
+    "sourceUrl": "https://perfumariaeasybrazil.com.br/politica-de-privacidade/",
+    "hook": "Vi que a Perfumaria Easy Brazil tem sede em Pedro Leopoldo e loja online.",
+    "priority": 6
+  },
+  {
+    "company": "Clínica Oto Oftalmo Center",
+    "email": "otooftalmocenter@gmail.com",
+    "city": "Lagoa Santa",
+    "segment": "Clínica de oftalmologia, otorrinolaringologia e fonoaudiologia",
+    "sourceUrl": "https://clinicaotooftalmocenter.com.br/",
+    "hook": "Vi que a clínica reúne oftalmologia, otorrinolaringologia e fonoaudiologia em Lagoa Santa e tem 25 anos de fundação, segundo o site.",
+    "priority": 6
+  },
+  {
+    "company": "Cria Chic",
+    "email": "criachic1@gmail.com",
+    "city": "Lagoa Santa",
+    "segment": "Comércio de moda artesanal em crochê",
+    "sourceUrl": "https://criachic.lojavirtualnuvem.com.br/",
+    "hook": "Vi que a Cria Chic produz peças artesanais de crochê feitas à mão em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Casas Condomínio Lagoa Santa",
+    "email": "casascondominiolagoasanta@gmail.com",
+    "city": "Lagoa Santa",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.casascondominiolagoasanta.com.br/llms.txt",
+    "hook": "Vi que a Casas Condomínio é especializada em casas em condomínios de Lagoa Santa e região.",
+    "priority": 6
+  },
+  {
+    "company": "Bella Sara Moda Modesta",
+    "email": "bellasaramodamodesta@gmail.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Comércio de moda modesta",
+    "sourceUrl": "https://bellasaramodamodesta.lojavirtualnuvem.com.br/produtos/conjunto-amanda-viscolinho",
+    "hook": "Vi que a Bella Sara Moda Modesta fica em Justinópolis, em Ribeirão das Neves.",
+    "priority": 6
+  },
+  {
+    "company": "Planner Moveis Planejados",
+    "email": "sac.plannermoveis@gmail.com",
+    "city": "Vespasiano",
+    "segment": "Comércio de móveis planejados",
+    "sourceUrl": "https://plannermoveisplanejados.lojavirtualnuvem.com.br/empresa/",
+    "hook": "Vi que a Planner Moveis Planejados informa endereço no bairro Imperial, em Vespasiano.",
+    "priority": 6
+  },
+  {
+    "company": "Pousada Luak",
+    "email": "luak@pousadaluak.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Pousada/hotelaria",
+    "sourceUrl": "http://www.pousadaluak.com.br/",
+    "hook": "Vi que a Pousada Luak fica na Alameda dos Botânicos, em Lagoa Santa, com piscina e day use.",
+    "priority": 6
+  },
+  {
+    "company": "Marcx Consultorias",
+    "email": "contato@marcxconsultorias.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Contabilidade e consultoria empresarial",
+    "sourceUrl": "http://www.marcxconsultorias.com.br/",
+    "hook": "Vi que a Marcx oferece contabilidade consultiva e gestão estratégica em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Imobiliária Casa Ideal",
+    "email": "locacao@imobiliariacasaideal.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.imobiliariacasaideal.com.br/",
+    "hook": "Vi que a Imobiliária Casa Ideal se apresenta como tendo o maior time de corretores de Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Máximo Imóveis",
+    "email": "atendimento@maximoimoveis.com",
+    "city": "Lagoa Santa",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.maximoimoveis.com/",
+    "hook": "Vi que a Máximo Imóveis fica na Avenida Portugal, em Lagoa Santa, com venda e locação.",
+    "priority": 6
+  },
+  {
+    "company": "Sabre de Luz Brasil",
+    "email": "contato@sabredeluz.com.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Comércio online de sabres de luz e acessórios",
+    "sourceUrl": "https://sabredeluz.com.br/policies/refund-policy",
+    "hook": "Vi que a Sabre de Luz Brasil comercializa sabres de luz e acessórios, com endereço em São Januário, Justinópolis, Ribeirão das Neves.",
+    "priority": 6
+  },
+  {
+    "company": "Total Clean Unidade Vespasiano",
+    "email": "vespasiano@totalcleanbrasil.com.br",
+    "city": "Vespasiano",
+    "segment": "Limpeza e higienização de estofados",
+    "sourceUrl": "https://vespasiano.lptotalclean.com/",
+    "hook": "Vi que a unidade de Vespasiano da Total Clean é especializada em limpeza, higienização e impermeabilização de estofados.",
+    "priority": 6
+  },
+  {
+    "company": "Novo Lar Serviços Imobiliários",
+    "email": "contato@novolarmg.com.br",
+    "city": "Vespasiano",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://novolarmg.com.br/llms.txt",
+    "hook": "Vi que a Novo Lar é uma imobiliária do Centro de Vespasiano, em atividade desde 2017, com venda e locação.",
+    "priority": 6
+  },
+  {
+    "company": "Jonathan Diego Corretor de Imóveis",
+    "email": "imoveisjonathandiego@gmail.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Imobiliária/corretagem de imóveis",
+    "sourceUrl": "https://www.imoveisjonathan.com.br/llms.txt",
+    "hook": "Vi que a atuação é focada em Ribeirão das Neves, com 11 anos de experiência segundo o site.",
+    "priority": 6
+  },
+  {
+    "company": "Imobiliária Alterosa",
+    "email": "contato@imobiliariaalterosa.com.br",
+    "city": "Pedro Leopoldo",
+    "segment": "Imobiliária",
+    "sourceUrl": "http://www.imobiliariaalterosa.com.br/",
+    "hook": "Vi que a Imobiliária Alterosa é do Centro de Pedro Leopoldo e tem 24 anos de experiência em venda e locação.",
+    "priority": 6
+  },
+  {
+    "company": "Manada Animal",
+    "email": "manadaanimal@manadaanimal.com",
+    "city": "Ribeirão das Neves",
+    "segment": "Loja/comércio animal",
+    "sourceUrl": "https://www.lojamanadaanimal.com.br/politica-de-privacidade",
+    "hook": "Vi que a Manada Animal é uma loja online com sede na Rua Brumadinho, em Ribeirão das Neves.",
+    "priority": 6
+  },
+  {
+    "company": "Pedro Leopoldo Rodeio Show",
+    "email": "contato@plrs.com.br",
+    "city": "Pedro Leopoldo",
+    "segment": "Eventos/rodeio",
+    "sourceUrl": "https://plrs.com.br/politica-de-privacidade",
+    "hook": "Vi que o Pedro Leopoldo Rodeio Show se apresenta em sua 22ª edição, com loja do rodeio no Centro.",
+    "priority": 6
+  },
+  {
+    "company": "Barbosa & Brandão Sociedade de Advogados",
+    "email": "contato@barbosabrandao.adv.br",
+    "city": "Ribeirão das Neves",
+    "segment": "Escritório de advocacia",
+    "sourceUrl": "https://barbosabrandao.adv.br/",
+    "hook": "Vi que o escritório fica no Centro de Ribeirão das Neves e é especializado em direito imobiliário, civil e sucessões.",
+    "priority": 6
+  },
+  {
+    "company": "Lord Imóveis Lagoa Santa",
+    "email": "contato.imobiliarialord@gmail.com",
+    "city": "Lagoa Santa",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.lordimoveislagoasanta.com.br/llms.txt",
+    "hook": "Vi que a Lord Imóveis foi fundada em 2019 e é voltada a imóveis de médio e alto padrão em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Morar Bem Plus",
+    "email": "contato@morarbemmg.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.morarbemmg.com.br/llms.txt",
+    "hook": "Vi que a Morar Bem Plus é uma imobiliária de Lagoa Santa especializada em imóveis em condomínios fechados.",
+    "priority": 6
+  },
+  {
+    "company": "Mariah Joias",
+    "email": "sac@joiasmariah.com.br",
+    "city": "Vespasiano",
+    "segment": "Comércio online de joias",
+    "sourceUrl": "https://www.joiasmariah.com.br/politica-de-privacidade",
+    "hook": "Vi que a Mariah Joias tem sede no bairro Nova York, em Vespasiano, e vende pela loja online.",
+    "priority": 6
+  },
+  {
+    "company": "Vimila",
+    "email": "contato@vimila.ai",
+    "city": "Pedro Leopoldo",
+    "segment": "Plataforma de marketing e atendimento para nutricionistas",
+    "sourceUrl": "https://www.vimila.ai/privacidade/",
+    "hook": "Vi que a Vimila é uma plataforma de marketing, atendimento e organização de contatos para nutricionistas, com sede em Pedro Leopoldo.",
+    "priority": 6
+  },
+  {
+    "company": "Uni-Stein do Brasil",
+    "email": "contato@unistein.com.br",
+    "city": "Pedro Leopoldo",
+    "segment": "Indústria de blocos, pisos intertravados e argamassas",
+    "sourceUrl": "http://unistein.com.br",
+    "hook": "Vi que a Uni-Stein atua desde 1981 com pavimentação intertravada, blocos e argamassas.",
+    "priority": 6
+  },
+  {
+    "company": "Lagoon Prime Hotel",
+    "email": "reservas@lagoonprimehotel.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://www.lagoonprimehotel.com.br/politica-de-privacidade-e-cookies",
+    "hook": "Vi que o Lagoon Prime Hotel fica na Avenida Acadêmico Nilo Figueiredo, em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Sítio Roda d'Água",
+    "email": "reservas@sitiorodadagualapinha.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Hospedagem rural/pousada",
+    "sourceUrl": "https://sitiorodadagualapinha.com.br/",
+    "hook": "Vi que o Sítio Roda d'Água oferece hospedagem rural na Lapinha, em Lagoa Santa, com piscina e trilha para a antiga roda d'água.",
+    "priority": 6
+  },
+  {
+    "company": "Entre Pérolas",
+    "email": "contato@entreperolas.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Loja online",
+    "sourceUrl": "https://entreperolas.com.br/politica-de-privacidade/",
+    "hook": "Vi que a Entre Pérolas é uma loja online com sede no bairro Bela Vista, em Lagoa Santa.",
+    "priority": 6
+  },
+  {
+    "company": "Odonto.Com Você",
+    "email": "info@odontoocomvoce.com.br",
+    "city": "Lagoa Santa",
+    "segment": "Clínica odontológica",
+    "sourceUrl": "https://odontoocomvoce.com.br/",
+    "hook": "Vi que a Odonto.Com Você é uma clínica odontológica do Centro de Lagoa Santa fundada há mais de 20 anos, segundo o site.",
+    "priority": 6
+  },
+  {
+    "company": "PMA Automação Industrial",
+    "email": "comercial@pmaautomacao.com",
+    "city": "Contagem",
+    "segment": "Automação industrial",
+    "sourceUrl": "https://pmaautomacao.com/noticia-de-mercado/recuo-da-industria-brasileira-no-mercado-mundial/",
+    "hook": "Vi que a PMA projeta e monta células robotizadas, painéis de automação e eletrocentros em Contagem, integrando robôs FANUC, KUKA, ABB e Yaskawa.",
+    "priority": 7
+  },
+  {
+    "company": "KRV Contabilidade e Consultoria",
+    "email": "adm@krvcontabilidade.com.br",
+    "city": "Contagem",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://krvcontabilidade.com.br/solucoes-e-servicos-contabeis/",
+    "hook": "A KRV atende indústrias, farmácias e comércios a partir dos Inconfidentes, em Contagem, com contabilidade consultiva e planejamento tributário.",
+    "priority": 7
+  },
+  {
+    "company": "Colégio Santo Agostinho - Unidade Contagem",
+    "email": "relacionamento@santoagostinho.com.br",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "https://www.santoagostinho.com.br/unidade/contagem/",
+    "hook": "A unidade do Jardim Riacho das Pedras atende da Educação Infantil ao Ensino Médio e mantém o Programa Lupa de contraturno.",
+    "priority": 7
+  },
+  {
+    "company": "Colégio Espírita Professor Rubens Costa Romanelli",
+    "email": "colegio@feig.org.br",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "https://matricula.colegio.feig.org.br/",
+    "hook": "Com 30 anos no bairro Kennedy, o colégio inclui educação socioemocional e projeto de vida no currículo.",
+    "priority": 7
+  },
+  {
+    "company": "Colégio Sócrates",
+    "email": "colegio@socrates.com.br",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "https://www.socrates.com.br/",
+    "hook": "Desde 1995 em Contagem, o Sócrates atende do Infantil ao 9º ano com turmas reduzidas no bairro Santa Cruz.",
+    "priority": 7
+  },
+  {
+    "company": "MLG Informática",
+    "email": "contato@mlginformatica.com.br",
+    "city": "Contagem",
+    "segment": "Tecnologia e software",
+    "sourceUrl": "http://mlginfo.com.br/",
+    "hook": "A MLG desenvolve o ERP Manager Plus, aplicativo mobile e soluções de certificação digital para empresas.",
+    "priority": 7
+  },
+  {
+    "company": "Confiança Essencial Imobiliária",
+    "email": "cfeimob@gmail.com",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.confiancaessencialimob.com.br/llms.txt",
+    "hook": "Localizada na Praça Silviano Brandão, no Centro de Contagem, a imobiliária trabalha com venda, locação e parcerias.",
+    "priority": 7
+  },
+  {
+    "company": "PHO Imóveis",
+    "email": "imoveis.pho@gmail.com",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.phoimoveis.com.br/llms.txt",
+    "hook": "A PHO Imóveis atua com venda e locação a partir do Centro de Contagem, na Rua Professora Neuza Rocha.",
+    "priority": 7
+  },
+  {
+    "company": "Imparável Soluções Imobiliárias",
+    "email": "atendimento@imparavelimob.com.br",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.imparavelimob.com.br/llms.txt",
+    "hook": "A Imparável atende o mercado imobiliário de Contagem a partir do Eldorado, na Rua José Olinto Fontes.",
+    "priority": 7
+  },
+  {
+    "company": "Ulisses Diniz Advocacia e Consultoria",
+    "email": "contato@ulissesdiniz.com.br",
+    "city": "Contagem",
+    "segment": "Advocacia",
+    "sourceUrl": "https://ulissesdiniz.com.br/?lang=en&area=condominial-imobiliario",
+    "hook": "O escritório mantém operação no Petrolândia, em Contagem, com atuação em direito condominial e imobiliário para pessoas, empresas e condomínios.",
+    "priority": 7
+  },
+  {
+    "company": "MedeFisio",
+    "email": "contato@medefisio.com.br",
+    "city": "Contagem",
+    "segment": "Fisioterapia e clínica",
+    "sourceUrl": "https://medefisio.com.br/blog/entorses-e-lesoes-ligamentares-o-que-pode-ser",
+    "hook": "No Eldorado, a MedeFisio atende de segunda a sexta, das 7h às 20h, com fisioterapia e reabilitação esportiva.",
+    "priority": 7
+  },
+  {
+    "company": "Colégio Elizabeth Kalil",
+    "email": "contato@elizabethkalil.com.br",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "http://elizabethkalil.com.br",
+    "hook": "Fundado em 1969 no Eldorado, o colégio atende do Maternal ao Ensino Médio com Sistema Bernoulli, educação bilíngue e tempo integral até o 5º ano.",
+    "priority": 7
+  },
+  {
+    "company": "Clínica Big Doctor",
+    "email": "ouvidoria@clinicabigdoctor.com.br",
+    "city": "Contagem",
+    "segment": "Clínica médica e odontológica",
+    "sourceUrl": "https://clinicabigdoctor.com.br/politica-de-privacidade/",
+    "hook": "Na Avenida João César de Oliveira, no Eldorado, a clínica reúne consultas, exames e saúde ocupacional.",
+    "priority": 7
+  },
+  {
+    "company": "EGL Editores",
+    "email": "rh@egleditores.com",
+    "city": "Contagem",
+    "segment": "Gráfica e indústria gráfica",
+    "sourceUrl": "https://www.egleditores.com",
+    "hook": "Fundada em 1976, a EGL mantém complexo industrial de 31 mil m² no bairro Cinco, com impressão promocional, editorial, embalagens e frota própria.",
+    "priority": 7
+  },
+  {
+    "company": "Distribuidora Ouro Fino",
+    "email": "compras@distribuidoraourofino.com.br",
+    "city": "Contagem",
+    "segment": "Distribuidora de bebidas e gêneros alimentícios",
+    "sourceUrl": "https://distribuidoraourofino.com.br/",
+    "hook": "Instalada no CEASA de Contagem, às margens da BR-040, a Ouro Fino distribui bebidas e gêneros alimentícios desde 2004.",
+    "priority": 7
+  },
+  {
+    "company": "Transrefer Transporte e Logística",
+    "email": "sac@transrefer.com.br",
+    "city": "Contagem",
+    "segment": "Transportadora e logística",
+    "sourceUrl": "http://transrefer.com.br",
+    "hook": "A Transrefer opera cargas completas e fracionadas com frota própria, agregados e torre de controle com telemetria 24h.",
+    "priority": 7
+  },
+  {
+    "company": "Centro Soldas",
+    "email": "comercial@centrosoldas.com.br",
+    "city": "Contagem",
+    "segment": "Comércio industrial",
+    "sourceUrl": "https://centrosoldas.com.br/produto/eletrodos/",
+    "hook": "Na Avenida José Faria da Rocha, no Jardim Eldorado, a Centro Soldas comercializa eletrodos e produtos para soldagem.",
+    "priority": 7
+  },
+  {
+    "company": "Super Concreto",
+    "email": "vendas@superconcreto.com.br",
+    "city": "Contagem",
+    "segment": "Construção civil e concretagem",
+    "sourceUrl": "http://www.superconcreto.com.br",
+    "hook": "Desde 2006, a Super Concreto opera com 17 caminhões betoneira, 3 bombas de concreto, pré-moldados e usinas móveis.",
+    "priority": 7
+  },
+  {
+    "company": "Optimum Soluções Digitais",
+    "email": "contato@optimum.srv.br",
+    "city": "Contagem",
+    "segment": "Tecnologia e software",
+    "sourceUrl": "http://www.optimum.srv.br",
+    "hook": "A Optimum desenvolve software sob medida, aplicativos e dashboards, e mantém o selo de ética e integridade de Contagem desde 2021.",
+    "priority": 7
+  },
+  {
+    "company": "Módulo Transporte e Logística",
+    "email": "comercial@modulotransporte.com.br",
+    "city": "Contagem",
+    "segment": "Transporte e logística",
+    "sourceUrl": "https://www.modulotransporte.com.br",
+    "hook": "Com matriz no bairro Tropical, em Contagem, e filiais em SP, RJ e ES, a Módulo trabalha com cross docking e armazenagem.",
+    "priority": 7
+  },
+  {
+    "company": "Grupo Emon",
+    "email": "sac@grupoemon.com.br",
+    "city": "Contagem",
+    "segment": "Manutenção e montagem industrial",
+    "sourceUrl": "http://www.grupoemon.com.br",
+    "hook": "O Grupo Emon atua com manutenção industrial, montagem, caldeiraria e facilities para plantas industriais.",
+    "priority": 7
+  },
+  {
+    "company": "VOA Indústria",
+    "email": "contato@voaindustria.com.br",
+    "city": "Contagem",
+    "segment": "Ferramentaria industrial",
+    "sourceUrl": "https://www.voaindustria.com.br",
+    "hook": "Fundada em 2012, a VOA Ferramentaria apoia o setor automotivo com ferramental para chapas metálicas, tornos e fresadoras CNC e corte a laser 3D.",
+    "priority": 7
+  },
+  {
+    "company": "Colégio Crescer Contagem",
+    "email": "contato@crescercontagem.com.br",
+    "city": "Contagem",
+    "segment": "Educação",
+    "sourceUrl": "https://crescercontagem.com.br/sample-page/",
+    "hook": "O Colégio Crescer fica na Avenida Coronel Benjamin Guimarães, no bairro Industrial, em Contagem.",
+    "priority": 7
+  },
+  {
+    "company": "Fortio",
+    "email": "contato@fortio.com.br",
+    "city": "Contagem",
+    "segment": "Logística e tecnologia",
+    "sourceUrl": "http://fortio.com.br/",
+    "hook": "A Fortio é uma plataforma de gestão logística e marketplace de fretes que conecta embarcadores, transportadoras e caminhoneiros autônomos.",
+    "priority": 7
+  },
+  {
+    "company": "Torneamentos Pontone",
+    "email": "pontone@pontone.com.br",
+    "city": "Contagem",
+    "segment": "Usinagem e tornearia mecânica",
+    "sourceUrl": "https://www.pontone.com.br",
+    "hook": "Desde 1989 no Jardim Industrial, a Pontone fabrica peças usinadas sob encomenda em processos convencionais e CNC.",
+    "priority": 7
+  },
+  {
+    "company": "Top Alimentos",
+    "email": "sac@topalimentos.com.br",
+    "city": "Contagem",
+    "segment": "Cestas de alimentos e distribuição",
+    "sourceUrl": "https://topalimentos.com.br/",
+    "hook": "Especialista em cestas básicas e de Natal há mais de 17 anos, a Top Alimentos mantém operação em Contagem e atendimento em todo o Brasil.",
+    "priority": 7
+  },
+  {
+    "company": "Master Gourmet",
+    "email": "contato@mastergourmet.ind.br",
+    "city": "Contagem",
+    "segment": "Indústria de alimentos",
+    "sourceUrl": "https://www.mastergourmet.ind.br/",
+    "hook": "A Master Gourmet mantém unidade na Campina Verde, em Contagem, com produtos como palmito, azeitonas e leite de coco.",
+    "priority": 7
+  },
+  {
+    "company": "Cestas Persona",
+    "email": "contato@cestaspersona.com.br",
+    "city": "Contagem",
+    "segment": "Cestas corporativas e distribuição",
+    "sourceUrl": "http://cestaspersona.com.br",
+    "hook": "A Cestas Persona fornece cestas básicas e de Natal para empresas, com unidades em MG e SP e mais de 9 mil m² de estrutura.",
+    "priority": 7
+  },
+  {
+    "company": "Sancruza Imóveis",
+    "email": "atendimento@sancruza.com.br",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "http://www.sancruza.com.br",
+    "hook": "A Sancruza destaca certificação ISO 9001, sede de 3 andares no Eldorado e grande time de corretores em Contagem.",
+    "priority": 7
+  },
+  {
+    "company": "Geisa Reis Negócios Imobiliários",
+    "email": "geisa.negimob@gmail.com",
+    "city": "Contagem",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.reisereisimoveis.com.br/llms.txt",
+    "hook": "Atuante desde 2017, a Geisa Reis Negócios Imobiliários atende a região central de Contagem e bairros como Eldorado, Glória, Industrial e Cabral.",
+    "priority": 7
+  },
+  {
+    "company": "Pré-Moldados Sampaio",
+    "email": "vendas@premoldadossampaio.com.br",
+    "city": "Betim",
+    "segment": "Indústria de pré-moldados de concreto",
+    "sourceUrl": "https://premoldadossampaio.com.br/2026/12/21/pre-moldados-de-concreto-qualidade-e-eficiencia/",
+    "hook": "Desde 2009, com fábrica em Bandeirinhas, loja no Niterói e frota própria para obras de infraestrutura e saneamento.",
+    "priority": 8
+  },
+  {
+    "company": "Conde Engenharia",
+    "email": "contato@condeengenharia.com.br",
+    "city": "Betim",
+    "segment": "Engenharia e serviços industriais",
+    "sourceUrl": "https://condeengenharia.com.br/service/welding-laser/",
+    "hook": "Empresa de engenharia com operação na Rua Caio Martins, em Betim.",
+    "priority": 8
+  },
+  {
+    "company": "Structuraço Estruturas Metálicas",
+    "email": "vendas@structuraco.com.br",
+    "city": "Betim",
+    "segment": "Estruturas metálicas e galpões",
+    "sourceUrl": "https://structuraco.com/regioes/construcao-de-galpao-ibirite/",
+    "hook": "Fabrica e monta galpões comerciais e industriais a partir do Distrito Industrial Bandeirinhas, em Betim.",
+    "priority": 8
+  },
+  {
+    "company": "BB Sucos",
+    "email": "sac@bbsucos.com.br",
+    "city": "Betim",
+    "segment": "Indústria e comércio de sucos",
+    "sourceUrl": "https://myfruit.com.br/contato",
+    "hook": "Opera na Rua Tapajós, no bairro Brasiléia, em Betim.",
+    "priority": 8
+  },
+  {
+    "company": "Rafisa Comércio e Indústria de Recicláveis",
+    "email": "contato@rafisa.com",
+    "city": "Betim",
+    "segment": "Reciclagem e embalagens plásticas",
+    "sourceUrl": "http://rafisa.com",
+    "hook": "Há mais de 20 anos no polo industrial de Betim, recicla PEBD pós-indústria em processo verticalizado.",
+    "priority": 8
+  },
+  {
+    "company": "Abba Hotel",
+    "email": "reservas@abbahotel.com.br",
+    "city": "Betim",
+    "segment": "Hotelaria",
+    "sourceUrl": "http://www.abbahotel.com.br/",
+    "hook": "Tem duas unidades em Betim, Centro e Uno, com atendimento 24 horas.",
+    "priority": 8
+  },
+  {
+    "company": "Total Service Logística",
+    "email": "contato@totalservicelogistica.com.br",
+    "city": "Betim",
+    "segment": "Operador logístico e armazenagem",
+    "sourceUrl": "https://totalservicelogistica.com.br/",
+    "hook": "Unidade na BR-381 em Betim com armazenagem seca, refrigerada e congelada, crossdocking e montagem de kits.",
+    "priority": 8
+  },
+  {
+    "company": "Total Automação Industrial",
+    "email": "vendas@totalautomacao.com.br",
+    "city": "Betim",
+    "segment": "Automação industrial",
+    "sourceUrl": "http://www.totalautomacao.com.br",
+    "hook": "Fundada em 1997 e distribuidora Honeywell, com sede própria em Betim.",
+    "priority": 8
+  },
+  {
+    "company": "Viterbo Máquinas",
+    "email": "comercial@viterbomaquinas.com",
+    "city": "Betim",
+    "segment": "Máquinas industriais de corte e dobra",
+    "sourceUrl": "https://www.viterbomaquinas.com/",
+    "hook": "No bairro Amazonas, em Betim, trabalha com corte a laser, dobradeiras e consumíveis.",
+    "priority": 8
+  },
+  {
+    "company": "Assegurar Clube de Benefícios e Proteção Veicular",
+    "email": "contato@assegurarbrasil.com.br",
+    "city": "Betim",
+    "segment": "Proteção veicular e benefícios",
+    "sourceUrl": "https://assegurarbrasil.com.br/",
+    "hook": "Na Rua Santa Cruz, em Betim, oferece proteção veicular e assistência 24 horas em todo o Brasil.",
+    "priority": 8
+  },
+  {
+    "company": "Cercas Ramacrisna",
+    "email": "contato@cercasramacrisna.com.br",
+    "city": "Betim",
+    "segment": "Indústria de telas e cercas",
+    "sourceUrl": "http://www.cercasramacrisna.com.br",
+    "hook": "Fábrica desde 1975 em Betim, ligada ao Instituto Ramacrisna, produzindo telas, alambrados e kits de cercamento.",
+    "priority": 8
+  },
+  {
+    "company": "Grupo Horebe",
+    "email": "comercial@grupohorebe.com.br",
+    "city": "Betim",
+    "segment": "Equipamentos para linhas de transmissão",
+    "sourceUrl": "https://horebeenergia.com.br/",
+    "hook": "Há mais de 13 anos vende e loca equipamentos para fundação, montagem e lançamento de linhas de transmissão.",
+    "priority": 8
+  },
+  {
+    "company": "BioFortte Engenharia e Consultoria Ambiental",
+    "email": "comercial@biofortte.com",
+    "city": "Betim",
+    "segment": "Consultoria ambiental e regularização empresarial",
+    "sourceUrl": "https://biofortte.com/licenca-ambiental-contagem-1-licenca-emitida-pela-biofortte/",
+    "hook": "Especializada em licenciamento ambiental e regularizações empresariais pelo Método BioFortte Plus.",
+    "priority": 8
+  },
+  {
+    "company": "Climpo – Casa da Limpeza",
+    "email": "vendas@climpo.com.br",
+    "city": "Betim",
+    "segment": "Comércio de produtos de limpeza e higiene",
+    "sourceUrl": "https://climpo.com.br/",
+    "hook": "Desde 1990, com duas lojas no Centro de Betim e mix superior a 4.000 produtos para varejo e empresas.",
+    "priority": 8
+  },
+  {
+    "company": "Expresso Bom Sucesso",
+    "email": "comercialmg@expressobomsucesso.com.br",
+    "city": "Betim",
+    "segment": "Transporte rodoviário de cargas",
+    "sourceUrl": "https://www.expressobomsucesso.com.br/politica",
+    "hook": "No Distrito Industrial Paulo Camilo Sul, em Betim, com atendimento 24 horas e sistema de gestão integrado.",
+    "priority": 8
+  },
+  {
+    "company": "Conte Consultoria e Contabilidade",
+    "email": "contato@contebr.com.br",
+    "city": "Betim",
+    "segment": "Contabilidade e BPO financeiro",
+    "sourceUrl": "https://contebr.com.br/",
+    "hook": "Na Av. Amazonas, na Brasiléia, une gestão contábil, fiscal, trabalhista e BPO financeiro.",
+    "priority": 8
+  },
+  {
+    "company": "Ritz Construções",
+    "email": "comercial@ritzconstrucoes.com",
+    "city": "Betim",
+    "segment": "Indústria de postes em fibra de vidro",
+    "sourceUrl": "http://www.ritzconstrucoes.com/",
+    "hook": "Fabrica em Betim postes em PRFV de até 20 metros, com ISO 9001 e conformidade com a ABNT NBR 16989.",
+    "priority": 8
+  },
+  {
+    "company": "QuadrosDecorativos.com (Grupo Konor)",
+    "email": "suporte@quadrosdecorativos.com",
+    "city": "Betim",
+    "segment": "E-commerce e fábrica de quadros decorativos",
+    "sourceUrl": "https://www.quadrosdecorativos.com",
+    "hook": "Produz em fábrica própria quadros exclusivos esticados à mão, em tamanhos de até 5 metros de largura.",
+    "priority": 8
+  },
+  {
+    "company": "Mepe Engenharia",
+    "email": "vendas@mepesoldas.com.br",
+    "city": "Betim",
+    "segment": "Caldeiraria, estruturas metálicas e soldas especiais",
+    "sourceUrl": "http://www.mepesoldas.com.br",
+    "hook": "Desde 2011 no Jardim Piemont Norte, com capacidade produtiva de 120 toneladas por mês.",
+    "priority": 8
+  },
+  {
+    "company": "CDL Betim",
+    "email": "atendimento@cdlbetim.com.br",
+    "city": "Betim",
+    "segment": "Entidade representativa do comércio varejista",
+    "sourceUrl": "http://cdlbetim.com.br",
+    "hook": "Há mais de 50 anos representa e capacita o varejo de Betim, com serviços para associados e suas equipes.",
+    "priority": 8
+  },
+  {
+    "company": "Master HidroElétrica",
+    "email": "contato@masterhidroeletrica.com.br",
+    "city": "Ibirité",
+    "segment": "Comércio hidroelétrico",
+    "sourceUrl": "https://masterhidroeletrica.com.br/contato/",
+    "hook": "Loja na Praça Nossa Senhora das Graças, no Centro de Ibirité.",
+    "priority": 8
+  },
+  {
+    "company": "Pinkiê",
+    "email": "contato@vistapinkie.com.br",
+    "city": "Ibirité",
+    "segment": "Comércio e loja online",
+    "sourceUrl": "https://www.vistapinkie.com.br/politica-de-privacidade/",
+    "hook": "Sede na Praça Zulmira Campos, em Durval de Barros, Ibirité.",
+    "priority": 8
+  },
+  {
+    "company": "Escola Villa Amabile",
+    "email": "secretaria@escolavillaamabile.com.br",
+    "city": "Ibirité",
+    "segment": "Educação infantil e fundamental",
+    "sourceUrl": "http://www.escolavillaamabile.com.br/",
+    "hook": "Atende crianças de 2 a 11 anos em turmas pequenas, com sistema Bernoulli e psicóloga na escola.",
+    "priority": 8
+  },
+  {
+    "company": "RBS Engenharia",
+    "email": "engenharia@rbsengenharia.eng.br",
+    "city": "Ibirité",
+    "segment": "Montagem industrial e andaimes",
+    "sourceUrl": "https://www.rbsengenhariamg.com.br",
+    "hook": "Faz montagem eletromecânica, estruturas metálicas e andaimes, com apoio a paradas de manutenção.",
+    "priority": 8
+  },
+  {
+    "company": "Iune Cosméticos",
+    "email": "comercial@iunecosmeticos.com",
+    "city": "Ibirité",
+    "segment": "Indústria e terceirização de cosméticos",
+    "sourceUrl": "https://www.iunecosmeticos.com/",
+    "hook": "Desenvolve e fabrica cosméticos para marca própria, com laboratório de P&D e notificações junto à Anvisa.",
+    "priority": 8
+  },
+  {
+    "company": "Clínica Reabilitar Saúde",
+    "email": "saudereabilitar@gmail.com",
+    "city": "Ibirité",
+    "segment": "Clínica multidisciplinar de saúde",
+    "sourceUrl": "http://www.reabilitarsaude.com.br/",
+    "hook": "Inaugurada em 2006 em Ibirité, reúne fisioterapia, pilates, psicologia e outras especialidades.",
+    "priority": 8
+  },
+  {
+    "company": "FVN Consultores Associados",
+    "email": "contato@fvnconsultores.com.br",
+    "city": "Ibirité",
+    "segment": "Consultoria econômica, orçamentária e financeira",
+    "sourceUrl": "https://www.fvnconsultores.com.br",
+    "hook": "Consultoria especializada para instituições públicas e empresariais, sediada no Parque Afonso de Matos.",
+    "priority": 8
+  },
+  {
+    "company": "Grupo Star (Paral Indústria e Comércio)",
+    "email": "contato@grupostar.com.br",
+    "city": "Ibirité",
+    "segment": "Indústria de eletrodos, abrasivos e máquinas de solda",
+    "sourceUrl": "https://eletrostar.com.br/",
+    "hook": "No distrito industrial de Ibirité, fabrica eletrodos e abrasivos Star e máquinas de solda Dimaq, com ISO 9001.",
+    "priority": 8
+  },
+  {
+    "company": "XL Coils",
+    "email": "xlcoils@xlcoils.com.br",
+    "city": "Sarzedo",
+    "segment": "Indústria de bobinas magnéticas",
+    "sourceUrl": "https://xlcoils.com.br/",
+    "hook": "Especialista em bobinas para separadores magnéticos usados por grandes empresas de mineração.",
+    "priority": 8
+  },
+  {
+    "company": "LEDD Comunicação Visual",
+    "email": "comercial@ledd.ind.br",
+    "city": "Sarzedo",
+    "segment": "Comunicação visual, letreiros e fachadas",
+    "sourceUrl": "https://www.ledd.ind.br/",
+    "hook": "Na Av. Palmeiras, em Sarzedo, fabrica letreiros, fachadas, totens e projetos especiais de comunicação visual.",
+    "priority": 8
+  },
+  {
+    "company": "Zenith Odontologia Hospitalar",
+    "email": "contato@zenithodontohospitalar.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Odontologia",
+    "sourceUrl": "https://www.zenithodontohospitalar.com.br/",
+    "hook": "Odontologia hospitalar dentro do Hospital SOCOR, no Barro Preto, voltada a pacientes de alto risco.",
+    "priority": 9
+  },
+  {
+    "company": "MELIORI Fisioterapia Regenerativa",
+    "email": "melioribh@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia",
+    "sourceUrl": "https://www.meliori.com.br/",
+    "hook": "Clínica na Savassi especializada em dor e artrose, com mais de 20 anos de experiência e uso de termografia.",
+    "priority": 9
+  },
+  {
+    "company": "ClinBelo",
+    "email": "contato@clinbelo.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Odontologia",
+    "sourceUrl": "https://clinbelo.com.br/",
+    "hook": "Clínica odontológica no Centro, na Rua dos Caetés, com equipe de mais de 30 anos de experiência.",
+    "priority": 9
+  },
+  {
+    "company": "Dupla Odontologia",
+    "email": "duplaodontologia@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Odontologia",
+    "sourceUrl": "https://www.duplaodontologia.com.br/",
+    "hook": "Clínica no Prado inaugurada em 2017, com equipe de cinco dentistas.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica Keola",
+    "email": "keola@keola.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Estética",
+    "sourceUrl": "https://keola.com.br/luz-intensa-pulsada-bh.html",
+    "hook": "Clínica de estética com duas unidades em BH, no Jaraguá e em Lourdes.",
+    "priority": 9
+  },
+  {
+    "company": "UNITO Dermatologia",
+    "email": "contato@unitodermatologia.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Dermatologia e estética",
+    "sourceUrl": "https://unitodermatologia.com.br/contato/",
+    "hook": "Clínica de dermatologia no bairro Funcionários.",
+    "priority": 9
+  },
+  {
+    "company": "Zoovet Clínica e Consultoria",
+    "email": "info@zoovetconsultoria.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "https://zoovetconsultoria.com.br/",
+    "hook": "Clínica veterinária 24h para animais silvestres e exóticos desde 2016, com mais de 20 profissionais no Santo Agostinho.",
+    "priority": 9
+  },
+  {
+    "company": "FLUX Body & Mind",
+    "email": "contato@clinicaflux.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia e Pilates",
+    "sourceUrl": "https://www.clinicaflux.com.br/fisioterapia-pelvica",
+    "hook": "Clínica no Buritis com equipe 100% feminina e fisioterapia pélvica.",
+    "priority": 9
+  },
+  {
+    "company": "CECG (Centro de Estudos)",
+    "email": "centroepedagogicocecg@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Cursos e reforço escolar",
+    "sourceUrl": "https://www.aulaparticularembh.com.br",
+    "hook": "Aulas particulares para ensino fundamental, médio, preparatórios e idiomas em BH.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica Rafael Raso",
+    "email": "contato@rafaelrasopilates.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia e Pilates",
+    "sourceUrl": "https://www.clinicarafaelraso.com.br/",
+    "hook": "Clínica nos Funcionários com 20 anos de prática e método próprio de Pilates e fisioterapia.",
+    "priority": 9
+  },
+  {
+    "company": "Colégio Batista Mineiro",
+    "email": "atendimento@redebatista.edu.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação",
+    "sourceUrl": "https://colegiobatistamineiro.com.br/",
+    "hook": "Unidades em BH na Floresta, Buritis e Castelo, com programa socioemocional.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica Odontológica Regina Bregalda",
+    "email": "contato@reginabregalda.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Odontologia",
+    "sourceUrl": "https://reginabregalda.com.br/zirconia-na-odontologia-implante-sem-metal/",
+    "hook": "Clínica nos Funcionários, na Av. Afonso Pena, focada em reabilitação oral e implantes.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica Dra. Laíze Oliveira",
+    "email": "contato@dralaizeoliveira.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Estética e harmonização facial",
+    "sourceUrl": "https://dralaizeoliveira.com.br/",
+    "hook": "Clínica de harmonização facial no Prado.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica da Pele",
+    "email": "contato@clinicadapele.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Dermatologia e estética",
+    "sourceUrl": "https://clinicadapele.com.br/",
+    "hook": "Clínica no Belvedere com quase 50 anos e equipe multidisciplinar de dermatologistas, nutrólogo, fisioterapeutas e enfermeiras.",
+    "priority": 9
+  },
+  {
+    "company": "Medicina Bem Estar (Clínica Bem Estar)",
+    "email": "contato@medicinabemestar.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Estética e medicina estética",
+    "sourceUrl": "https://www.medicinabemestar.com.br/estetica-facial/tratamentos",
+    "hook": "Clínica de medicina estética que atende em BH e Mariana.",
+    "priority": 9
+  },
+  {
+    "company": "Bela Pele Dermato",
+    "email": "atendimento@belapeledermato.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Estética",
+    "sourceUrl": "https://www.belapeledermato.com.br/",
+    "hook": "Clínica no Barreiro/Santa Helena conhecida pelo protocolo Redefine 3X.",
+    "priority": 9
+  },
+  {
+    "company": "School of Rock Buritis",
+    "email": "buritis@schoolofrock.com",
+    "city": "Belo Horizonte",
+    "segment": "Escola de música e cursos",
+    "sourceUrl": "https://www.schoolofrock.com.br/unidades/buritis/our-school",
+    "hook": "Unidade local de escola de música no Buritis, com aulas individuais e ensaios em grupo.",
+    "priority": 9
+  },
+  {
+    "company": "Widemuzik",
+    "email": "widemuzik@widemuzik.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Escola de DJ e produção musical",
+    "sourceUrl": "https://widemuzik.com.br/",
+    "hook": "Escola em BH com cursos de DJ, Ableton e produção musical.",
+    "priority": 9
+  },
+  {
+    "company": "Escola Terra do Saber",
+    "email": "contato@escolaterradosaber.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação infantil",
+    "sourceUrl": "https://visiteterradosaber.com.br/lp01meta",
+    "hook": "Escola na Cidade Jardim desde 2003, com berçário a partir de 4 meses em abordagem Pikler até os 5 anos.",
+    "priority": 9
+  },
+  {
+    "company": "Escola da Serra",
+    "email": "secretaria@escoladaserra.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Educação",
+    "sourceUrl": "https://www.escoladaserra.com/pdf/Edital-de-Admissao-de-Estudantes-2027-Escola-da-Serra.pdf",
+    "hook": "Escola da Educação Infantil ao Ensino Médio em BH, organizada por ciclos de aprendizagem.",
+    "priority": 9
+  },
+  {
+    "company": "FisiX Belo Horizonte",
+    "email": "contato@fisix.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia domiciliar",
+    "sourceUrl": "http://www.fisix.com.br/belo-horizonte",
+    "hook": "Fisioterapia exclusivamente domiciliar em BH e Nova Lima para pacientes acamados, pós-UTI e AVC.",
+    "priority": 9
+  },
+  {
+    "company": "Pilates Center",
+    "email": "contato@pilatescenterbh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Pilates e fisioterapia",
+    "sourceUrl": "https://pilatescenterbh.com.br/politica-de-privacidade/",
+    "hook": "Estúdio na Rua Pernambuco, na Savassi, com avaliação fisioterapêutica e protocolos personalizados.",
+    "priority": 9
+  },
+  {
+    "company": "EME - Espaço Mulher Especializado",
+    "email": "contato@ememulher.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Clínica de saúde da mulher",
+    "sourceUrl": "https://ememulher.com.br/",
+    "hook": "Clínica no Santo Agostinho com equipe multidisciplinar e mais de 1.400 assistências, incluindo pré-natal de alto risco.",
+    "priority": 9
+  },
+  {
+    "company": "Núcleo Pedagógico Crescer",
+    "email": "nucleopedagogicocrescer@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Educação infantil",
+    "sourceUrl": "https://www.npcrescer.com.br/termos-uso",
+    "hook": "Escola no Boa Vista, perto do Minas Shopping, com pedagogia Freinet e 30 anos de experiência.",
+    "priority": 9
+  },
+  {
+    "company": "Reabilitar Qualidade de Vida",
+    "email": "reabilitar@reabilitarqv.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Fisioterapia",
+    "sourceUrl": "http://reabilitarqv.com.br/",
+    "hook": "Clínica nos Funcionários focada em distúrbios da coluna, com RPG, Pilates, psicologia e nutrição no mesmo espaço.",
+    "priority": 9
+  },
+  {
+    "company": "Academia Body Energy",
+    "email": "financeiro2@academiabodyenergy.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Academia",
+    "sourceUrl": "https://www.academiabodyenergy.com.br/uploads/contracts/academia-body-energy-caicara_1750197866.pdf",
+    "hook": "Academia no Caiçara Adelaide com planos de musculação, spinning e ginástica coletiva e acesso a outras unidades no plano premium.",
+    "priority": 9
+  },
+  {
+    "company": "Clínica Dra. Valéria Alves",
+    "email": "contato@dravaleriaalves.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Harmonização orofacial",
+    "sourceUrl": "https://www.dravaleriaalves.com.br/atendimento/belo-horizonte",
+    "hook": "Consultório no Barro Preto de harmonização orofacial com avaliação presencial antes de qualquer procedimento.",
+    "priority": 9
+  },
+  {
+    "company": "Dog's Company Clínica Veterinária",
+    "email": "contato.dogscompanybh@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "http://dogscompanybh.com.br/",
+    "hook": "Clínica veterinária 24h com 30 anos de história e mais de 80 mil pets atendidos.",
+    "priority": 9
+  },
+  {
+    "company": "Pet Vida Clínica Veterinária",
+    "email": "contato@petvida.vet.br",
+    "city": "Belo Horizonte",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "http://petvida.vet.br/",
+    "hook": "Clínica veterinária 24h no São Lucas com especialidades como oncologia, cardiologia e oftalmologia.",
+    "priority": 9
+  },
+  {
+    "company": "Animal Care Clínica Veterinária",
+    "email": "animalcarebh@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Clínica veterinária",
+    "sourceUrl": "https://animalcarebh.com.br/",
+    "hook": "Clínica e petshop há 11 anos no bairro Glória, com farmácia e transporte pet.",
+    "priority": 9
+  },
+  {
+    "company": "Rodrigues e Siqueira Advogados Associados",
+    "email": "contato@rodriguesesiqueira.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://previdenciarioadvogado.com.br/advogado-previdenciario-belo-horizonte/",
+    "hook": "Escritório na Savassi com atuação previdenciária, de trânsito e tributária e mais de 3.000 clientes atendidos.",
+    "priority": 10
+  },
+  {
+    "company": "Freitas Ferraz Advogados",
+    "email": "contato@freitasferraz.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://www.freitasferraz.com.br/en/people/olivia-utaka/",
+    "hook": "Escritório com unidade na Savassi, em Belo Horizonte, e atuação em direito imobiliário.",
+    "priority": 10
+  },
+  {
+    "company": "AEM Contabilidade",
+    "email": "contato@aemcontabilidade.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://aaemcontabilidade.com.br/portfolio/",
+    "hook": "Escritório de contabilidade no bairro Floresta, em Belo Horizonte.",
+    "priority": 10
+  },
+  {
+    "company": "Hofbräuhaus Belo Horizonte",
+    "email": "contato@hofbraubh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Restaurante e cervejaria",
+    "sourceUrl": "https://hofbraubh.com.br/blog/eventos-corporativos-em-bh-cervejaria-propria/",
+    "hook": "Primeira Hofbräuhaus da América Latina, em Lourdes desde 2015, com chope próprio e espaços para até 350 pessoas.",
+    "priority": 10
+  },
+  {
+    "company": "Hotel Nacional Inn Belo Horizonte",
+    "email": "reservas@nacionalinnbh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://www.nacionalinn.com.br/hoteis/nacional-inn-belo-horizonte-lazer-e-turismo",
+    "hook": "Hotel no Centro de Belo Horizonte, na Rua Espírito Santo, com equipe de reservas e hospitalidade em turnos.",
+    "priority": 10
+  },
+  {
+    "company": "Fox Imobiliária",
+    "email": "fox@foximobiliaria.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.foximobiliaria.com.br/venda/belo-horizonte/cidade-jardim/casa-7-quartos-130805",
+    "hook": "Imobiliária no Luxemburgo com foco na Região Centro-Sul, imóveis prontos, lançamentos e locação.",
+    "priority": 10
+  },
+  {
+    "company": "Pousada Vilarejo",
+    "email": "pousadavilarejomacacos@gmail.com",
+    "city": "Nova Lima",
+    "segment": "Pousada",
+    "sourceUrl": "https://pousadavilarejo.com.br/a-pousada/",
+    "hook": "Pousada em Macacos desde 2002, com central de reservas interna, restaurante e piscina aquecida.",
+    "priority": 10
+  },
+  {
+    "company": "Eloah Consultoria & Contabilidade",
+    "email": "contato@eloah.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://www.eloah.com.br/abertura/empresa-em-nova-lima",
+    "hook": "Escritório no Centro de BH com mais de 30 anos, contabilidade consultiva, BPO e atendimento a Nova Lima.",
+    "priority": 10
+  },
+  {
+    "company": "Lavô Tá Novo",
+    "email": "contato@lavotanovobh.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Serviços de limpeza e higienização",
+    "sourceUrl": "https://lavotanovobh.com.br/regioes/contagem/",
+    "hook": "Loja no Buritis de limpeza de sofás, estofados e tapetes, atendendo BH, Nova Lima e Grande BH.",
+    "priority": 10
+  },
+  {
+    "company": "Lava Tudo VIP",
+    "email": "contato@lavatudovip.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Serviços de limpeza",
+    "sourceUrl": "https://limpezadesofanovalima.com.br/blog/como-escolher-empresa-de-limpeza-de-sofa/",
+    "hook": "Empresa de limpeza com sede em BH, mais de 2.700 avaliações no Google e atendimento a empresas fora do expediente.",
+    "priority": 10
+  },
+  {
+    "company": "SegPrime MG",
+    "email": "contato@segprimemg.com.br",
+    "city": "Nova Lima",
+    "segment": "Serviços - corretora de seguros",
+    "sourceUrl": "https://www.segprimemg.com.br/",
+    "hook": "Corretora na Vila da Serra com mais de 10 anos, 40+ seguradoras parceiras e benefícios corporativos.",
+    "priority": 10
+  },
+  {
+    "company": "Espaço Vila da Serra",
+    "email": "contato@espacoviladaserra.com.br",
+    "city": "Nova Lima",
+    "segment": "Eventos e buffet",
+    "sourceUrl": "https://espacoviladaserra.com.br/o-espaco.html",
+    "hook": "Espaço de eventos em meio à Mata do Jambreiro, em Nova Lima, com gastronomia premium e equipe especializada.",
+    "priority": 10
+  },
+  {
+    "company": "INTS.DIGITAL",
+    "email": "contato@ints.digital",
+    "city": "Belo Horizonte",
+    "segment": "Agência de marketing digital",
+    "sourceUrl": "https://ints.digital/benza-ints-digital/",
+    "hook": "Agência na Savassi que trabalha com planejamento, redes sociais, tráfego pago, conteúdo e sites.",
+    "priority": 10
+  },
+  {
+    "company": "Hotel Samba Belo Horizonte Centro",
+    "email": "reservas@sambahospitality.com",
+    "city": "Belo Horizonte",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://sambahospitality.com/en/destinos/hotel-samba-belo-horizonte-centro/",
+    "hook": "Hotel na Avenida Afonso Pena, no Centro de BH, voltado a viagens de trabalho e lazer.",
+    "priority": 10
+  },
+  {
+    "company": "Mangerona & Guimarães Sociedade de Advogados",
+    "email": "contato@mangeronaeguimaraes.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://mangeronaeguimaraes.com.br/en/areas/direito-societario/",
+    "hook": "Escritório full service com sede na Savassi e unidades em São Paulo e Brasília, atuando em mais de 11 áreas do direito empresarial.",
+    "priority": 10
+  },
+  {
+    "company": "GNA Advogados",
+    "email": "contato@gnaadv.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://gnaadv.com.br/appointment/",
+    "hook": "Escritório em Lourdes, na Rua da Bahia, com atuação em direito empresarial, imobiliário, civil e contratos.",
+    "priority": 10
+  },
+  {
+    "company": "André Mansur Advogados Associados",
+    "email": "contato@andremansur.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://www.andremansur.com.br/o-escritorio/",
+    "hook": "Escritório full service no Santo Agostinho, fundado em 2000, com cerca de 45 profissionais e 13 áreas de atuação.",
+    "priority": 10
+  },
+  {
+    "company": "GGS ADV - Geraldo Gonçalves Sociedade de Advogados",
+    "email": "atendimento@ggsadv.com",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://www.ggsadv.com/",
+    "hook": "Escritório no Santo Agostinho especializado em holding, governança familiar, negócios imobiliários e compliance trabalhista.",
+    "priority": 10
+  },
+  {
+    "company": "TM Associados",
+    "email": "tm@tmassociados.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "https://tmassociados.com.br/digital-law/",
+    "hook": "Escritório com unidade em Lourdes e atuação em direito digital, LGPD e contratos de tecnologia.",
+    "priority": 10
+  },
+  {
+    "company": "Total Clean Belo Horizonte",
+    "email": "contato.bh@totalcleanbrasil.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Serviços de limpeza",
+    "sourceUrl": "https://belo-horizonte.lptotalclean.com/",
+    "hook": "Unidade em BH de limpeza e impermeabilização de estofados, colchões, tapetes e carpetes.",
+    "priority": 10
+  },
+  {
+    "company": "Mercure Belo Horizonte Vila da Serra",
+    "email": "reservas.mercureviladaserra@accor.com.br",
+    "city": "Nova Lima",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://all.accor.com/booking/en/accor/hotel/3625",
+    "hook": "Hotel na Vila da Serra, em Nova Lima, com 7 salas de reunião para 10 a 230 pessoas e equipe de eventos.",
+    "priority": 10
+  },
+  {
+    "company": "Presteza Contábil",
+    "email": "comercial@presteza.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Contabilidade",
+    "sourceUrl": "https://www.presteza.com.br/",
+    "hook": "Escritório na Savassi desde 2018, com mais de 550 clientes e atendimento digital em todo o Brasil.",
+    "priority": 10
+  },
+  {
+    "company": "Barcelos & Dias Sociedade de Advogados",
+    "email": "contato@barcelosdias.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Advocacia",
+    "sourceUrl": "http://www.barcelosdias.com.br",
+    "hook": "Escritório fundado em Minas Gerais em 2011, com equipe multidisciplinar e atuação em direito tributário, trabalhista e bancário.",
+    "priority": 10
+  },
+  {
+    "company": "Favaretto Araújo Abreu Advogados",
+    "email": "contato@favarettoadv.com.br",
+    "city": "Nova Lima",
+    "segment": "Advocacia",
+    "sourceUrl": "https://favarettoadv.com.br/advocacia-em-belo-horizonte",
+    "hook": "Escritório com sede na Vila da Serra, em Nova Lima, atendendo pessoas e empresas online e presencialmente.",
+    "priority": 10
+  },
+  {
+    "company": "Cícera Gontijo Design de Interiores",
+    "email": "escritorio@ciceragontijo.com.br",
+    "city": "Belo Horizonte",
+    "segment": "Arquitetura e design de interiores",
+    "sourceUrl": "https://www.ciceragontijo.com.br",
+    "hook": "Escritório com mais de 40 anos de experiência e mais de 2.000 projetos residenciais, comerciais e de incorporações.",
+    "priority": 10
+  },
+  {
+    "company": "Sê Comunicação",
+    "email": "se@secomunicacao.com.br",
+    "city": "Nova Lima",
+    "segment": "Agência de marketing",
+    "sourceUrl": "http://secomunicacao.com.br/",
+    "hook": "Agência na Vila da Serra com mais de 14 anos, mais de 200 marcas atendidas e equipe integrada de estratégia, branding e tráfego.",
+    "priority": 10
+  },
+  {
+    "company": "Links Experts",
+    "email": "contato@linksexperts.com.br",
+    "city": "Nova Lima",
+    "segment": "Agência de mídia paga e performance",
+    "sourceUrl": "http://www.linksexperts.com.br/",
+    "hook": "Agência fundada em 2013, Google Partner Premier e Meta Business Partner, com mais de 600 empresas atendidas.",
+    "priority": 10
+  },
+  {
+    "company": "Garimpo Industrial",
+    "email": "vendas@garimpoindustrial.com.br",
+    "city": "Nova Lima",
+    "segment": "Serviços e equipamentos industriais",
+    "sourceUrl": "https://garimpoindustrial.com.br/categoria-produto/equipamentos/industriais/page/3/",
+    "hook": "Empresa no Jardim Canadá, em Nova Lima, de equipamentos industriais novos e usados.",
+    "priority": 10
+  },
+  {
+    "company": "LSJ Imóveis",
+    "email": "lsjimoveis01@gmail.com",
+    "city": "Belo Horizonte",
+    "segment": "Imobiliária",
+    "sourceUrl": "https://www.lsjimoveis.com.br/",
+    "hook": "Imobiliária familiar no Buritis com 68 imóveis disponíveis no site e atendimento em BH e região.",
+    "priority": 10
+  },
+  {
+    "company": "Holiday Inn Belo Horizonte Savassi",
+    "email": "reservas.bhz@ihg.com",
+    "city": "Belo Horizonte",
+    "segment": "Hotelaria",
+    "sourceUrl": "https://www.ihg.com/holidayinn/hotels/us/en/belo-horizonte/bhzbh/hoteldetail",
+    "hook": "Hotel na Savassi com restaurante Drummond, quatro salas de reunião e equipe de recepção e reservas.",
+    "priority": 10
   }
 ]
