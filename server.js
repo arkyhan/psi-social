@@ -142,10 +142,22 @@ const PAYMENT_WAIT_MINUTES = 10; // espera do pagamento: não pagou, operação 
 const PAYMENT_WAIT_MS = PAYMENT_WAIT_MINUTES * 60e3;
 const paymentWaitExpiresAt = (from = Date.now()) => new Date(from + PAYMENT_WAIT_MS).toISOString();
 const PRICES = { first: 100, follow: 160, deposit: 80 };
+// v130 (aprovado por Willian/Bruna em 2026-12-26): pacote quinzenal de
+// 2 consultas por R$ 200 pagos de uma vez. As duas datas nascem na compra
+// (segunda = primeira + 15 dias, mesmo horário); cada consulta vale
+// R$ 100 para remarcação/cancelamento/reembolso, sem quebrar a outra.
+const BIWEEKLY_PACKAGE = { id: 'quinzenal-2', name: 'Pacote quinzenal', appointments: 2, price: 200, perAppointment: 100, intervalDays: 15 };
+const isBiweeklyPackagePayment = (payment) => Boolean(payment && payment.type === 'biweekly_package');
+const paymentAppointmentIds = (payment) => [...new Set([
+  ...(Array.isArray(payment?.appointmentIds) ? payment.appointmentIds : []),
+  ...(payment?.appointmentId ? [payment.appointmentId] : []),
+].filter(Boolean))];
+const paymentCoversAppointment = (payment, appointmentId) => paymentAppointmentIds(payment).includes(appointmentId);
+const biweeklyPackageSlots = (first) => [first, new Date(first.getTime() + BIWEEKLY_PACKAGE.intervalDays * 86400e3)];
 // Versão vigente dos Termos e da política de privacidade exibidos no site.
 // Gravada junto do aceite (termsAcceptedAt) para prova do texto aceito;
 // ao alterar os termos, subir esta versão.
-const TERMS_VERSION = '1.3';
+const TERMS_VERSION = '1.4';
 const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de teste interno — PSI Social' };
 // Produção real: produto de teste DESLIGADO por padrão. Só religar de forma
 // temporária e interna com TEST_PRODUCT_ENABLED=true; histórico financeiro
@@ -979,8 +991,9 @@ async function availabilityContext(psychologistId = null, excludeAppointmentId =
   const now = new Date();
   // Intervalos ocupados (sessão de 50 min): consulta manual em horário
   // quebrado (ex.: 8h30) também bloqueia os horários públicos sobrepostos.
+  const excludeIds = new Set([].concat(excludeAppointmentId || []).filter(Boolean));
   const busy = appointments
-    .filter(a => a.id !== excludeAppointmentId)
+    .filter(a => !excludeIds.has(a.id))
     .filter(a => a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > now))
     .filter(a => psych && a.psychologistId === psych.id)
     .map(a => {
@@ -1327,7 +1340,7 @@ app.get('/api/public/abandoned-checkout/opt-out', wrap(async (req, res) => {
   res.type('html').send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>PSI Social</title><body style="font-family:system-ui;padding:2rem"><h1>Pronto.</h1><p>Você não receberá mais avisos de agendamento não concluído da PSI Social.</p></body></html>');
 }));
 async function reconcileAppointmentPaymentsForCancel(apptId) {
-  const pays=(await store.all('payments')).filter(p=>p.appointmentId===apptId && p.status==='pending' && !p.manual && paymentReachedCheckout(p));
+  const pays=(await store.all('payments')).filter(p=>paymentCoversAppointment(p, apptId) && p.status==='pending' && !p.manual && paymentReachedCheckout(p));
   if (!pays.length) return true;
   if (!MP_TOKEN) return false;
   for (const payment of pays) {
@@ -1377,12 +1390,21 @@ async function expireUnpaidOperations() {
     // 10 minutos de verdade. Legado sem o campo cai para createdAt+10.
     const holdDeadline = a.holdExpiresAt ? new Date(a.holdExpiresAt).getTime() : createdDeadline(a);
     if (unpaidHeld && holdDeadline > nowMs) continue;
-    const pays = (await store.all('payments')).filter(x => x.appointmentId === a.id && x.status !== 'paid');
+    const pays = (await store.all('payments')).filter(x => paymentCoversAppointment(x, a.id) && x.status !== 'paid');
     if (await reconcilePaymentsBeforeExpire(pays) !== 'clear') continue;
-    await deleteRelatedOperational([a.id, ...pays.map(x => x.id)]);
+    // Relê: a reconciliação pode ter confirmado o pacote (as duas consultas).
+    const fresh = await store.get('appointments', a.id).catch(() => null);
+    if (!fresh || fresh.status === 'confirmed' || Number(fresh.paidAmount) > 0) continue;
+    // Pacote quinzenal não pago expira inteiro: as duas reservas e o
+    // pagamento único somem juntos, sem deixar a segunda travada.
+    const groupIds = a.packageId
+      ? (await store.all('appointments')).filter(x => x.packageId === a.packageId && x.status === 'held' && !(Number(x.paidAmount) > 0)).map(x => x.id)
+      : [a.id];
+    const idsToDelete = [...new Set([a.id, ...groupIds])];
+    await deleteRelatedOperational([...idsToDelete, ...pays.map(x => x.id)]);
     for (const pay of pays) await store.remove('payments', pay.id);
-    await store.remove('appointments', a.id);
-    await audit(null, 'hold_expired', a.id);
+    for (const id of idsToDelete) await store.remove('appointments', id);
+    await audit(null, 'hold_expired', idsToDelete.join(','));
   }
   // Planos aguardando pagamento: 10 min da criação do pedido/checkout.
   for (const up of await store.all('user_plans')) {
@@ -1436,9 +1458,9 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
   const mpPaymentId = mpInfo && mpInfo.mpPaymentId ? String(mpInfo.mpPaymentId) : '';
   if (payment.status === 'paid') {
     // Reparo de confirmação parcial: pago mas consulta/plano não ativou.
-    const apptRepair = payment.appointmentId ? await store.get('appointments', payment.appointmentId).catch(() => null) : null;
+    const apptsRepair = await Promise.all(paymentAppointmentIds(payment).map(id => store.get('appointments', id).catch(() => null)));
     const planRepair = payment.userPlanId ? await store.get('user_plans', payment.userPlanId).catch(() => null) : null;
-    const needsRepair = (apptRepair && apptRepair.status === 'held') || (planRepair && planRepair.status === 'pending') || payment.confirmationState === 'processing';
+    const needsRepair = apptsRepair.some(a => a && a.status === 'held') || (planRepair && planRepair.status === 'pending') || payment.confirmationState === 'processing';
     if (!needsRepair) {
     if (mpPaymentId && payment.mpPaymentId && String(payment.mpPaymentId) !== mpPaymentId) {
       // Segundo pagamento aprovado no mesmo registro = duplicidade real.
@@ -1480,12 +1502,17 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
   if (payment.status !== 'pending') {
     await audit(null, 'payment_confirm_blocked_status', `${payment.id}:${payment.status}`);
     if (mpPaymentId) await notifyAdmin('Pagamento aprovado sem destino (órfão)', 'Pagamento órfão', [`Pagamento ${payment.id} está ${payment.status}, mas o Mercado Pago aprovou ${mpPaymentId}. Reembolse ou reaproveite manualmente.`]).catch(() => null);
-    if (mpPaymentId && payment.appointmentId) {
-      const cancelledAppt = await store.get('appointments', payment.appointmentId).catch(() => null);
-      if (cancelledAppt && cancelledAppt.status === 'cancelled' && !(cancelledAppt.refundHistory || []).some(h => h.mpPaymentId === mpPaymentId)) {
-        const add = roundMoney(mpInfo.mpAmount ?? payment.amount);
-        await store.update('appointments', cancelledAppt.id, { refundAmount: roundMoney((cancelledAppt.refundAmount || 0) + add), refundStatus: 'pending',
-          refundHistory: [...(cancelledAppt.refundHistory || []), { id: uid('rfd'), amount: 0, requestedAmount: add, status: 'due', mpPaymentId, createdAt: nowIso() }] });
+    if (mpPaymentId && paymentAppointmentIds(payment).length) {
+      // Pacote: o reembolso devido se divide R$ 100/R$ 100 entre as duas.
+      const totalAdd = roundMoney(mpInfo.mpAmount ?? payment.amount);
+      const ids = paymentAppointmentIds(payment);
+      for (const id of ids) {
+        const cancelledAppt = await store.get('appointments', id).catch(() => null);
+        if (cancelledAppt && cancelledAppt.status === 'cancelled' && !(cancelledAppt.refundHistory || []).some(h => h.mpPaymentId === mpPaymentId)) {
+          const add = isBiweeklyPackagePayment(payment) ? BIWEEKLY_PACKAGE.perAppointment : totalAdd;
+          await store.update('appointments', cancelledAppt.id, { refundAmount: roundMoney((cancelledAppt.refundAmount || 0) + add), refundStatus: 'pending',
+            refundHistory: [...(cancelledAppt.refundHistory || []), { id: uid('rfd'), amount: 0, requestedAmount: add, status: 'due', mpPaymentId, createdAt: nowIso() }] });
+        }
       }
     }
     return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
@@ -1503,15 +1530,22 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
     }
   }
-  if (payment.appointmentId && payment.status !== 'paid') {
-    const destAppt = await store.get('appointments', payment.appointmentId).catch(() => null);
-    if (!destAppt || !['held', 'confirmed'].includes(destAppt.status)) {
-      await audit(null, 'payment_confirm_blocked_appointment', `${payment.id}:${destAppt ? destAppt.status : 'missing'}`);
-      await notifyAdmin('Pagamento aprovado sem consulta ativa', 'Pagamento para revisão', [`Pagamento ${payment.id} foi aprovado, mas a consulta está ${destAppt ? destAppt.status : 'inexistente'}. Verifique reembolso/aproveitamento.`]).catch(() => null);
+  if (paymentAppointmentIds(payment).length && payment.status !== 'paid') {
+    const destAppts = await Promise.all(paymentAppointmentIds(payment).map(id => store.get('appointments', id).catch(() => null)));
+    const badDest = destAppts.find(a => !a || !['held', 'confirmed'].includes(a.status));
+    if (badDest !== undefined && (destAppts.some(a => !a) || badDest)) {
+      await audit(null, 'payment_confirm_blocked_appointment', `${payment.id}:${badDest ? badDest.status : 'missing'}`);
+      await notifyAdmin('Pagamento aprovado sem consulta ativa', 'Pagamento para revisão', [`Pagamento ${payment.id} foi aprovado, mas uma consulta do pagamento está ${badDest ? badDest.status : 'inexistente'}. Verifique reembolso/aproveitamento.`]).catch(() => null);
+      return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
+    }
+    if (isBiweeklyPackagePayment(payment)
+      && (destAppts.length !== BIWEEKLY_PACKAGE.appointments || Math.abs(roundMoney(payment.amount) - BIWEEKLY_PACKAGE.price) > 0.01)) {
+      await audit(null, 'biweekly_package_confirm_blocked', `${payment.id}:appts=${destAppts.length}:amount=${payment.amount}`);
+      await notifyAdmin('Pacote quinzenal para revisão', 'Pagamento para revisão', [`Pagamento ${payment.id} do pacote quinzenal está divergente (consultas/valor). Verifique antes de confirmar.`]).catch(() => null);
       return store.update('payments', payment.id, { needsRefundReview: true, ...(mpPaymentId ? { mpOrphanId: mpPaymentId } : {}) });
     }
   }
-  if (payment.status === 'pending' && payment.appointmentId && !payment.appliedToAppointmentAt) {
+  if (payment.status === 'pending' && payment.appointmentId && !isBiweeklyPackagePayment(payment) && !payment.appliedToAppointmentAt) {
     const apptDue = await store.get('appointments', payment.appointmentId).catch(() => null);
     if (apptDue) {
       const dueTotal = apptDue.corporate ? Number(apptDue.corporate.employeeAmount || 0) : Number(apptDue.price || 0);
@@ -1533,32 +1567,46 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
     } : {}),
   });
   if (!paid) return confirmPayment(paymentInput, source, mpInfo);
-  let confirmedAppt = null; let activatedPlan = null; let activatedUserPlan = null;
-  if (payment.appointmentId) {
-    const appt = await store.get('appointments', payment.appointmentId);
+  let confirmedAppt = null; const confirmedAppts = []; let activatedPlan = null; let activatedUserPlan = null;
+  for (const appointmentId of paymentAppointmentIds(payment)) {
+    const appt = await store.get('appointments', appointmentId);
     if (appt && ['held', 'confirmed'].includes(appt.status)) {
-      const alreadyApplied = Boolean(payment.appliedToAppointmentAt) || (Array.isArray(appt.paymentHistory) && appt.paymentHistory.some(h => h.paymentId === payment.id && h.action === 'paid_via_mercadopago'));
+      // Pacote quinzenal: R$ 200 de uma vez, R$ 100 alocados em cada consulta.
+      const allocation = isBiweeklyPackagePayment(payment) ? BIWEEKLY_PACKAGE.perAppointment : roundMoney(payment.amount);
+      const appliedIds = Array.isArray(payment.appliedAppointmentIds) ? payment.appliedAppointmentIds : [];
+      const alreadyApplied = appliedIds.includes(appt.id)
+        || (!isBiweeklyPackagePayment(payment) && Boolean(payment.appliedToAppointmentAt))
+        || (Array.isArray(appt.paymentHistory) && appt.paymentHistory.some(h => h.paymentId === payment.id && h.action === 'paid_via_mercadopago'));
       const clientDueTotal = appt.corporate ? Number(appt.corporate.employeeAmount || 0) : (appt.price || 0);
-      const nextPaidAmount = roundMoney((appt.paidAmount || 0) + (alreadyApplied ? 0 : payment.amount));
+      const nextPaidAmount = roundMoney(Math.min(clientDueTotal || Infinity, (appt.paidAmount || 0) + (alreadyApplied ? 0 : allocation)));
       const remaining = roundMoney(Math.max(0, clientDueTotal - nextPaidAmount));
-      confirmedAppt = await store.update('appointments', appt.id, {
+      const updatedAppt = await store.update('appointments', appt.id, {
         status: 'confirmed',
         paidAmount: nextPaidAmount,
         remainingDue: remaining,
+        ...(isBiweeklyPackagePayment(payment) ? { packagePaymentId: payment.id } : {}),
         // Consulta manual paga pelo link do MP entra no mesmo fluxo financeiro.
-        ...(appt.manual ? {
+        // No pacote, o histórico por consulta é a trava de idempotência da alocação.
+        ...((appt.manual || isBiweeklyPackagePayment(payment)) ? {
           paymentStatus: remaining <= 0 ? 'paid' : 'partially_paid',
           paymentMethod: 'mercadopago',
           paidAt: remaining <= 0 ? nowIso() : (appt.paidAt || null),
           paymentHistory: alreadyApplied ? (appt.paymentHistory || []) : [...(Array.isArray(appt.paymentHistory) ? appt.paymentHistory : []), {
-            action: 'paid_via_mercadopago', amount: roundMoney(payment.amount),
+            action: 'paid_via_mercadopago', amount: allocation,
             date: nowIso(), method: 'mercadopago', paymentId: payment.id, at: nowIso(),
           }],
         } : {}),
       });
-      if (!alreadyApplied) await store.update('payments', payment.id, { appliedToAppointmentAt: nowIso() }).catch(() => null);
+      confirmedAppts.push(updatedAppt);
+      if (!alreadyApplied) {
+        payment.appliedAppointmentIds = [...new Set([...appliedIds, appt.id])];
+        await store.update('payments', payment.id, {
+          appliedToAppointmentAt: nowIso(), appliedAppointmentIds: payment.appliedAppointmentIds,
+        }).catch(() => null);
+      }
     }
   }
+  confirmedAppt = confirmedAppts[0] || null;
   if (payment.userPlanId) {
     const up = await store.get('user_plans', payment.userPlanId);
     if (up && up.status === 'pending') {
@@ -1571,10 +1619,12 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
       await insertLedgerOnce(`crd_plan_${payment.id}`, { userId: up.userId, userPlanId: up.id, paymentId: payment.id, delta: plan.credits, reason: `Plano ${plan.name} ativado` });
     }
   }
-  if (confirmedAppt && typeof syncAppointmentReceivable === 'function') await syncAppointmentReceivable(confirmedAppt, null);
-  if (confirmedAppt && confirmedAppt.psychologistId && !confirmedAppt.psychNotifiedAt) {
-    await store.update('appointments', confirmedAppt.id, { psychNotifiedAt: nowIso(), psychologistDecision: confirmedAppt.psychologistDecision || 'pending' }).catch(() => null);
-    await createInternalNotifications({ userIds: [confirmedAppt.psychologistId], type: 'novo_agendamento', title: 'Novo agendamento', body: `${confirmedAppt.clientName || 'Paciente'} · ${confirmedAppt.service || 'Consulta'} · ${fmtDateTimeBr(confirmedAppt.slot)}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: confirmedAppt.id }).catch(() => null);
+  for (const apptConfirmed of confirmedAppts) {
+    if (typeof syncAppointmentReceivable === 'function') await syncAppointmentReceivable(apptConfirmed, null);
+    if (apptConfirmed.psychologistId && !apptConfirmed.psychNotifiedAt) {
+      await store.update('appointments', apptConfirmed.id, { psychNotifiedAt: nowIso(), psychologistDecision: apptConfirmed.psychologistDecision || 'pending' }).catch(() => null);
+      await createInternalNotifications({ userIds: [apptConfirmed.psychologistId], type: 'novo_agendamento', title: 'Novo agendamento', body: `${apptConfirmed.clientName || 'Paciente'} · ${apptConfirmed.service || 'Consulta'} · ${fmtDateTimeBr(apptConfirmed.slot)}${isBiweeklyPackagePayment(payment) ? ` · pacote quinzenal (${apptConfirmed.packageIndex || ''}/2)` : ''}. Já está na sua agenda/lista; Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: apptConfirmed.id }).catch(() => null);
+    }
   }
   await audit(null, isTestPayment(payment) ? 'test_payment_confirmed' : 'payment_confirmed', `${payment.id} via ${source}`);
   if (funnelEligiblePayment(payment) && source !== 'manual-admin') await recordFunnelEvent('paid', `payment:${payment.id}`).catch(() => null);
@@ -1613,11 +1663,16 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
         ...activationLines,
       ], 'plan_activated', payment.id);
     } else {
-      await sendTemplateEmail(payer.email, confirmedAppt ? 'Consulta confirmada — PSI Social' : 'Pagamento confirmado — PSI Social', confirmedAppt ? 'Sua consulta está confirmada' : 'Pagamento confirmado', [
+      const isPackage = isBiweeklyPackagePayment(payment) && confirmedAppts.length > 1;
+      await sendTemplateEmail(payer.email, isPackage ? 'Consultas confirmadas — PSI Social' : confirmedAppt ? 'Consulta confirmada — PSI Social' : 'Pagamento confirmado — PSI Social', isPackage ? 'Suas duas consultas estão confirmadas' : confirmedAppt ? 'Sua consulta está confirmada' : 'Pagamento confirmado', [
         `Olá, ${payer.name.split(' ')[0]}.`,
         'Recebemos a confirmação do seu pagamento.',
-        ...(confirmedAppt ? appointmentLines(confirmedAppt, ['Sua consulta está confirmada. O link da sessão será enviado entre 24h e 2h antes.']) : []),
-        confirmedAppt && confirmedAppt.remainingDue > 0 ? 'Ainda há saldo restante a pagar antes da consulta, conforme mostrado na sua área do cliente.' : '',
+        ...(isPackage
+          ? [`Pacote quinzenal: 2 consultas por ${fmtBRL(BIWEEKLY_PACKAGE.price)}, pagas de uma vez (${fmtBRL(BIWEEKLY_PACKAGE.perAppointment)} por consulta).`,
+            ...confirmedAppts.flatMap((a, i) => appointmentLines(a, [`Consulta ${i + 1} de 2 do pacote quinzenal.`])),
+            'O link de cada sessão será enviado entre 24h e 2h antes. Remarcar ou cancelar uma consulta segue a regra normal, sem alterar a outra.']
+          : confirmedAppt ? appointmentLines(confirmedAppt, ['Sua consulta está confirmada. O link da sessão será enviado entre 24h e 2h antes.']) : []),
+        !isPackage && confirmedAppt && confirmedAppt.remainingDue > 0 ? 'Ainda há saldo restante a pagar antes da consulta, conforme mostrado na sua área do cliente.' : '',
         ...activationLines,
       ], 'payment_confirmed', payment.id);
     }
@@ -1634,9 +1689,9 @@ async function confirmPayment(paymentInput, source, mpInfo = {}) {
     paid.paidAt ? `Confirmado em: ${fmtDateTimeBr(paid.paidAt)}.` : '',
     ...(isTestPayment(payment) ? ['Teste interno; não libera consulta nem créditos.'] : []),
     activatedPlan ? `Plano ativado: ${activatedPlan.name} (${activatedPlan.credits} créditos).` : '',
-    ...(confirmedAppt ? appointmentLines(confirmedAppt, [
-      confirmedAppt.remainingDue > 0 ? `Saldo restante: ${fmtBRL(confirmedAppt.remainingDue)}.` : 'Sem saldo restante nesta consulta.',
-    ]) : []),
+    ...confirmedAppts.flatMap(a => appointmentLines(a, [
+      a.remainingDue > 0 ? `Saldo restante: ${fmtBRL(a.remainingDue)}.` : 'Sem saldo restante nesta consulta.',
+    ])),
   ], 'admin_payment_confirmed', payment.id);
   return store.update('payments', payment.id, { confirmationState: 'completed', confirmationCompletedAt: nowIso() }) || paid;
 }
@@ -1792,6 +1847,7 @@ app.get('/api/public', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('publi
   const nextSlots = [...new Set(slotSets.flatMap(([, v]) => v))].sort().slice(0, 60);
   res.json({
     psychologist: PSYCHOLOGIST, psychologists: publicPsychologists, services: SERVICES, plans: PLANS,
+    biweeklyPackage: BIWEEKLY_PACKAGE,
     prices: PRICES, termsVersion: TERMS_VERSION, sessionMinutes: 50, hours: 'Dias úteis, das 8h às 19h, horário de Brasília',
     nextSlots, slotsByPsychologist, supportWhatsapp: settings.supportWhatsapp || '+55 31 98396-9223', bookingOpen: settings.acceptNewBookings !== false, bookingWindow: bookingWindow(),
   });
@@ -2128,6 +2184,8 @@ function clientAppointment(a) {
     refundAmount: a.refundAmount ?? null, refundStatus: a.refundStatus || null,
     userPlanId: a.userPlanId || null, createdAt: a.createdAt || null,
     bookingChannel: a.bookingChannel || (a.corporate ? 'corporate' : a.familyBenefit ? 'family' : null),
+    packageId: a.packageId || null, packageType: a.packageType || null,
+    packageIndex: a.packageIndex || null, packageOccurrences: a.packageOccurrences || null,
     corporate: a.corporate ? { companyName: a.corporate.companyName || '', employeeAmount: a.corporate.employeeAmount, companyAmount: a.corporate.companyAmount, total: a.corporate.total } : null,
     familyBenefit: a.familyBenefit ? { price: a.familyBenefit.price } : null,
   };
@@ -2135,7 +2193,9 @@ function clientAppointment(a) {
 function clientPayment(pay) {
   const current = paymentWithCurrentCheckout(pay);
   return {
-    id: pay.id, userId: pay.userId, appointmentId: pay.appointmentId || null, userPlanId: pay.userPlanId || null,
+    id: pay.id, userId: pay.userId, appointmentId: pay.appointmentId || null,
+    appointmentIds: paymentAppointmentIds(pay), packageId: pay.packageId || null, type: pay.type || null,
+    userPlanId: pay.userPlanId || null,
     amount: pay.amount, status: pay.status, description: pay.description || '', manual: Boolean(pay.manual),
     initPoint: current.initPoint || null, checkoutCreatedAt: pay.checkoutCreatedAt || null, preferenceExpiresAt: pay.preferenceExpiresAt || null,
     createdAt: pay.createdAt || null, paidAt: pay.paidAt || null,
@@ -3505,26 +3565,46 @@ async function resolveGuestBooking(body) {
         error: body.verificationCode ? 'Código inválido ou expirado. Confira o e-mail e tente novamente.' : 'Enviamos um código de verificação para este e-mail. Informe o código para continuar.' };
     }
   }
+  const packageRequested = cleanText(body.bookingPackage || body.packageType || '', 40);
+  if (packageRequested && packageRequested !== BIWEEKLY_PACKAGE.id) {
+    return { status: 400, error: 'Pacote inválido.' };
+  }
+  const isPackage = packageRequested === BIWEEKLY_PACKAGE.id;
   const appointments = await store.all('appointments');
   const hasHistory = existing
     ? appointments.some(a => a.clientId === existing.id && ['confirmed', 'completed'].includes(a.status))
     : false;
   const isFirst = !hasHistory;
-  const price = isFirst ? PRICES.first : PRICES.follow;
-  const dueNow = isFirst ? PRICES.first : PRICES.deposit;
-  return { name, email, phone, service, slotDate, psychologist, existing, isFirst, price, dueNow };
+  const price = isPackage ? BIWEEKLY_PACKAGE.price : isFirst ? PRICES.first : PRICES.follow;
+  const dueNow = isPackage ? BIWEEKLY_PACKAGE.price : isFirst ? PRICES.first : PRICES.deposit;
+  const slotDates = isPackage ? biweeklyPackageSlots(slotDate) : [slotDate];
+  return { name, email, phone, service, slotDate, slotDates, psychologist, existing, isFirst, price, dueNow, isPackage };
 }
 function guestBookingSummary(resolved) {
+  const apptSummary = (slotDate, index) => ({
+    service: resolved.service, slot: slotDate.toISOString(), status: 'held',
+    psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
+    price: resolved.isPackage ? BIWEEKLY_PACKAGE.perAppointment : resolved.price,
+    remainingDue: resolved.isPackage ? 0 : resolved.price - resolved.dueNow,
+    holdExpiresAt: null, // cotação não trava: trava nasce no Continuar pagamento
+    ...(resolved.isPackage ? { packageIndex: index + 1, packageOccurrences: BIWEEKLY_PACKAGE.appointments } : {}),
+  });
   return {
-    title: resolved.isFirst ? 'Primeira consulta PSI Social' : 'Consulta PSI Social',
+    kind: resolved.isPackage ? 'biweekly_package' : 'appointment',
+    title: resolved.isPackage ? 'Pacote quinzenal PSI Social (2 consultas)' : resolved.isFirst ? 'Primeira consulta PSI Social' : 'Consulta PSI Social',
     amount: resolved.dueNow,
-    appointment: {
-      service: resolved.service, slot: resolved.slotDate.toISOString(), status: 'held',
-      psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
-      price: resolved.price, remainingDue: resolved.price - resolved.dueNow,
-      holdExpiresAt: null, // cotação não trava: trava nasce no Continuar pagamento
-    },
+    appointment: apptSummary(resolved.slotDate, 0),
+    ...(resolved.isPackage ? {
+      appointments: resolved.slotDates.map(apptSummary),
+      package: { ...BIWEEKLY_PACKAGE },
+    } : {}),
   };
+}
+async function guestSlotsAvailable(resolved) {
+  for (const slotDate of resolved.slotDates) {
+    if (!(await isSlotAvailable(slotDate, resolved.psychologist.id))) return slotDate;
+  }
+  return null;
 }
 app.post('/api/public/booking/quote',
   rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('guest-quote') }),
@@ -3535,8 +3615,14 @@ app.post('/api/public/booking/quote',
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
   const resolved = await resolveGuestBooking(req.body || {});
   if (resolved.error) return res.status(resolved.status || 400).json({ error: resolved.error, code: resolved.code || null });
-  if (!(await isSlotAvailable(resolved.slotDate, resolved.psychologist.id))) {
-    return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.', code: 'SLOT_UNAVAILABLE' });
+  const unavailableSlot = await guestSlotsAvailable(resolved);
+  if (unavailableSlot) {
+    return res.status(409).json({
+      error: resolved.isPackage
+        ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Escolha outro dia ou horário; nada foi reservado.`
+        : 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.',
+      code: 'SLOT_UNAVAILABLE',
+    });
   }
   res.json({ summary: guestBookingSummary(resolved), price: resolved.price, dueNow: resolved.dueNow, remainingDue: resolved.price - resolved.dueNow });
 }));
@@ -3553,13 +3639,26 @@ app.post('/api/public/booking/checkout',
   // não deixa cadastro órfão nem aceite de termos gravado à toa.
   const appointments = await store.all('appointments');
   const payments = await store.all('payments');
-  const held = resolved.existing ? appointments
+  const heldList = resolved.existing ? appointments
     .filter(a => a.clientId === resolved.existing.id && a.status === 'held' && new Date(a.holdExpiresAt) > new Date())
-    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] : null;
-  const sameHeld = held && held.slot === resolved.slotDate.toISOString()
-    && held.service === resolved.service && held.psychologistId === resolved.psychologist.id;
-  if (!sameHeld && !(await isSlotAvailable(resolved.slotDate, resolved.psychologist.id))) {
-    return res.status(409).json({ error: 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.', code: 'SLOT_UNAVAILABLE' });
+    .sort((a, b) => String(a.slot).localeCompare(String(b.slot))) : [];
+  const held = heldList[0] || null;
+  const heldSlots = heldList.map(a => a.slot).sort();
+  const wantedSlots = resolved.slotDates.map(d => d.toISOString()).sort();
+  const sameHeld = held && heldSlots.length === wantedSlots.length
+    && heldSlots.every((slot, i) => slot === wantedSlots[i])
+    && heldList.every(a => a.service === resolved.service && a.psychologistId === resolved.psychologist.id)
+    && Boolean(held.packageId) === resolved.isPackage;
+  if (!sameHeld) {
+    const unavailableSlot = await guestSlotsAvailable(resolved);
+    if (unavailableSlot) {
+      return res.status(409).json({
+        error: resolved.isPackage
+          ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Escolha outro dia ou horário; nada foi reservado.`
+          : 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.',
+        code: 'SLOT_UNAVAILABLE',
+      });
+    }
   }
   let user = resolved.existing;
   if (!user) {
@@ -3574,8 +3673,8 @@ app.post('/api/public/booking/checkout',
     user = await store.update('users', user.id, { termsAcceptedAt: nowIso(), termsVersion: TERMS_VERSION });
   }
   if (held) {
-    const heldPayment = payments.find(p => p.appointmentId === held.id && p.status === 'pending');
-    if (held.slot !== resolved.slotDate.toISOString() || held.service !== resolved.service || held.psychologistId !== resolved.psychologist.id) {
+    const heldPayment = payments.find(p => paymentCoversAppointment(p, held.id) && p.status === 'pending');
+    if (!sameHeld) {
       return res.status(409).json({
         error: `Você já tem um horário reservado até ${fmtDateTimeBr(held.holdExpiresAt)}. Conclua esse pagamento ou aguarde a reserva expirar para escolher outro horário.`,
         code: 'EXISTING_HOLD',
@@ -3583,38 +3682,65 @@ app.post('/api/public/booking/checkout',
     }
     if (heldPayment) {
       const checkout = await createMpCheckoutForPayment(user, heldPayment);
-      if (!checkout.ok) return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(held), payment: clientPayment(heldPayment), reused: true });
-      return res.json({ appointment: clientAppointment(held), payment: clientPayment(checkout.payment || heldPayment), initPoint: checkout.initPoint, reused: true, summary: await paymentCheckoutSummary(checkout.payment || heldPayment) });
+      if (!checkout.ok) return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(held), appointments: heldList.map(clientAppointment), payment: clientPayment(heldPayment), reused: true });
+      return res.json({ appointment: clientAppointment(held), appointments: heldList.map(clientAppointment), payment: clientPayment(checkout.payment || heldPayment), initPoint: checkout.initPoint, reused: true, summary: await paymentCheckoutSummary(checkout.payment || heldPayment) });
     }
   }
-  const appt = await store.insert('appointments', {
-    id: uid('apt'), clientId: user.id, clientName: user.name, psychologistId: resolved.psychologist.id,
-    psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
-    service: resolved.service, slot: resolved.slotDate.toISOString(), status: 'held',
-    holdExpiresAt: paymentWaitExpiresAt(), psychologistDecision: 'pending', needsReassignment: false,
-    paymentMethod: 'mercadopago', isFirst: resolved.isFirst, price: resolved.price, paidAmount: 0,
-    remainingDue: resolved.price - resolved.dueNow, sessionLink: '', guestBooking: true, createdAt: nowIso(),
-  });
+  const packageId = resolved.isPackage ? uid('pkg') : null;
+  const holdExpiresAt = paymentWaitExpiresAt();
+  const createdAppts = [];
+  try {
+    for (let index = 0; index < resolved.slotDates.length; index++) {
+      createdAppts.push(await store.insert('appointments', {
+        id: uid('apt'), clientId: user.id, clientName: user.name, psychologistId: resolved.psychologist.id,
+        psychologistName: resolved.psychologist.name, psychologistCrp: resolved.psychologist.crp || '',
+        service: resolved.service, slot: resolved.slotDates[index].toISOString(), status: 'held',
+        holdExpiresAt, psychologistDecision: 'pending', needsReassignment: false,
+        paymentMethod: 'mercadopago', isFirst: resolved.isFirst && index === 0,
+        price: resolved.isPackage ? BIWEEKLY_PACKAGE.perAppointment : resolved.price, paidAmount: 0,
+        remainingDue: resolved.isPackage ? BIWEEKLY_PACKAGE.perAppointment : resolved.price - resolved.dueNow,
+        sessionLink: '', guestBooking: true, createdAt: nowIso(),
+        ...(resolved.isPackage ? {
+          packageId, packageType: BIWEEKLY_PACKAGE.id, packageIndex: index + 1,
+          packageOccurrences: BIWEEKLY_PACKAGE.appointments, packagePrice: BIWEEKLY_PACKAGE.price,
+        } : {}),
+      }));
+    }
+  } catch (err) {
+    for (const created of createdAppts) await store.remove('appointments', created.id).catch(() => null);
+    throw err;
+  }
+  const appt = createdAppts[0];
   const payment = await store.insert('payments', {
-    id: uid('pay'), userId: user.id, appointmentId: appt.id, amount: resolved.dueNow, status: 'pending',
-    description: resolved.isFirst ? 'Primeira consulta PSI Social' : 'Entrada de consulta PSI Social',
+    id: uid('pay'), userId: user.id, appointmentId: appt.id,
+    ...(resolved.isPackage ? {
+      appointmentIds: createdAppts.map(a => a.id), packageId, type: 'biweekly_package',
+      allocations: createdAppts.map(a => ({ appointmentId: a.id, amount: BIWEEKLY_PACKAGE.perAppointment })),
+    } : {}),
+    amount: resolved.dueNow, status: 'pending',
+    description: resolved.isPackage ? 'Pacote quinzenal PSI Social (2 consultas)' : resolved.isFirst ? 'Primeira consulta PSI Social' : 'Entrada de consulta PSI Social',
     externalReference: appt.id, createdAt: nowIso(),
   });
-  await audit(user, 'guest_appointment_held', appt.id);
+  await audit(user, 'guest_appointment_held', createdAppts.map(a => a.id).join(','));
   await queueAbandonedCheckoutEmail({ name: user.name, email: user.email }).catch(() => null);
-  await sendTemplateEmail(user.email, 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
+  await sendTemplateEmail(user.email, resolved.isPackage ? 'Horários reservados — PSI Social' : 'Horário reservado — PSI Social', 'Pré-marcação recebida', [
     `Olá, ${user.name.split(' ')[0]}.`,
-    ...appointmentLines(appt, [
-      'Seu horário ficou reservado por 10 minutos enquanto o pagamento é concluído.',
-      'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
-      'Após o pagamento confirmado, você recebe por e-mail o link para definir sua senha e acessar sua consulta.',
-    ]),
+    ...(resolved.isPackage
+      ? [`Pacote quinzenal: 2 consultas por ${fmtBRL(BIWEEKLY_PACKAGE.price)}, pagas de uma vez.`,
+        ...createdAppts.flatMap((a, i) => appointmentLines(a, [`Consulta ${i + 1} de 2 do pacote quinzenal.`])),
+        'Os dois horários ficaram reservados por 10 minutos enquanto o pagamento é concluído. As consultas só são confirmadas após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
+        'Após o pagamento confirmado, você recebe por e-mail o link para definir sua senha e acessar suas consultas.']
+      : appointmentLines(appt, [
+        'Seu horário ficou reservado por 10 minutos enquanto o pagamento é concluído.',
+        'A consulta só é confirmada após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
+        'Após o pagamento confirmado, você recebe por e-mail o link para definir sua senha e acessar sua consulta.',
+      ])),
   ], 'appointment_held', appt.id);
   const checkout = await createMpCheckoutForPayment(user, payment);
   if (!checkout.ok) {
-    return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(appt), payment: clientPayment(payment), summary: guestBookingSummary(resolved) });
+    return res.status(checkout.status || 502).json({ error: checkout.error, appointment: clientAppointment(appt), appointments: createdAppts.map(clientAppointment), payment: clientPayment(payment), summary: guestBookingSummary(resolved) });
   }
-  res.status(201).json({ appointment: clientAppointment(appt), payment: clientPayment(checkout.payment || payment), initPoint: checkout.initPoint, summary: await paymentCheckoutSummary(checkout.payment || payment) });
+  res.status(201).json({ appointment: clientAppointment(appt), appointments: createdAppts.map(clientAppointment), payment: clientPayment(checkout.payment || payment), initPoint: checkout.initPoint, summary: await paymentCheckoutSummary(checkout.payment || payment) });
 }));
 
 app.post('/api/appointments', requireAuth(['cliente']),
@@ -3623,11 +3749,15 @@ app.post('/api/appointments', requireAuth(['cliente']),
   await expireHolds();
   const { service, slot, useCredit, psychologistId } = req.body || {};
   const bookingChannel = cleanText((req.body || {}).bookingChannel || '', 30).toLowerCase();
+  const packageRequested = cleanText((req.body || {}).bookingPackage || (req.body || {}).packageType || '', 40);
+  if (packageRequested && packageRequested !== BIWEEKLY_PACKAGE.id) return res.status(400).json({ error: 'Pacote inválido.' });
+  const isPackage = packageRequested === BIWEEKLY_PACKAGE.id;
   const recurrence = parseBiweeklyRecurrence(req.body || {});
   if (recurrence.error) return res.status(400).json({ error: recurrence.error });
   if (bookingChannel && !['corporate','family'].includes(bookingChannel)) return res.status(400).json({ error: 'Forma de agendamento inválida.' });
   if (bookingChannel && useCredit === true) return res.status(400).json({ error: 'Escolha uma forma de agendamento: crédito de plano ou convênio/familiar.' });
-  if (recurrence.occurrences > 1 && useCredit !== true) return res.status(400).json({ error: 'Repetir a cada 15 dias pelo site usa créditos do plano (1 crédito por consulta). Para consulta avulsa, agende uma por vez ou fale com a clínica.' });
+  if (isPackage && (bookingChannel || useCredit === true || recurrence.occurrences > 1)) return res.status(400).json({ error: 'Escolha uma forma de agendamento: pacote quinzenal, crédito de plano ou convênio/familiar.' });
+  if (recurrence.occurrences > 1 && useCredit !== true) return res.status(400).json({ error: 'Repetir a cada 15 dias pelo site usa créditos do plano (1 crédito por consulta), ou escolha o pacote quinzenal de 2 consultas.' });
   const settings = await getSettings();
   if (settings.acceptNewBookings === false) return res.status(403).json({ error: 'Novos agendamentos estão temporariamente fechados pela clínica.' });
   const psychologists = await psychologistProfiles();
@@ -3637,9 +3767,11 @@ app.post('/api/appointments', requireAuth(['cliente']),
   if (!SERVICES.includes(service)) return res.status(400).json({ error: 'Escolha um atendimento válido.' });
   const slotDate = new Date(slot);
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um horário futuro.' });
-  const seriesSlots = biweeklySlots(slotDate, recurrence.occurrences);
+  const seriesSlots = isPackage ? biweeklyPackageSlots(slotDate) : biweeklySlots(slotDate, recurrence.occurrences);
   for (const seriesSlot of seriesSlots) {
-    if (!(await isSlotAvailable(seriesSlot, psychologist.id))) return res.status(409).json({ error: `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível. Nenhuma consulta da série foi criada; escolha outro dia ou horário.` });
+    if (!(await isSlotAvailable(seriesSlot, psychologist.id))) return res.status(409).json({ error: isPackage
+      ? `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Nenhuma consulta foi criada; escolha outro dia ou horário.`
+      : `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível. Nenhuma consulta da série foi criada; escolha outro dia ou horário.` });
   }
 
   const appointments = await store.all('appointments');
@@ -3659,6 +3791,51 @@ app.post('/api/appointments', requireAuth(['cliente']),
   const hasHistory = appointments.some(a => a.clientId === req.user.id && ['confirmed', 'completed'].includes(a.status));
   const isFirst = !hasHistory;
   const price = isFirst ? PRICES.first : PRICES.follow;
+
+  if (isPackage) {
+    const packageId = uid('pkg');
+    const holdExpiresAt = paymentWaitExpiresAt();
+    const createdAppts = [];
+    try {
+      for (let index = 0; index < seriesSlots.length; index++) {
+        createdAppts.push(await store.insert('appointments', {
+          id: uid('apt'), clientId: req.user.id, clientName: req.user.name,
+          psychologistId: psychologist.id, psychologistName: psychologist.name, psychologistCrp: psychologist.crp || '',
+          service, slot: seriesSlots[index].toISOString(), status: 'held', holdExpiresAt,
+          psychologistDecision: 'pending', needsReassignment: false,
+          paymentMethod: 'mercadopago', isFirst: isFirst && index === 0,
+          price: BIWEEKLY_PACKAGE.perAppointment, paidAmount: 0,
+          remainingDue: BIWEEKLY_PACKAGE.perAppointment, sessionLink: '', createdAt: nowIso(),
+          packageId, packageType: BIWEEKLY_PACKAGE.id, packageIndex: index + 1,
+          packageOccurrences: BIWEEKLY_PACKAGE.appointments, packagePrice: BIWEEKLY_PACKAGE.price,
+        }));
+      }
+    } catch (err) {
+      for (const created of createdAppts) await store.remove('appointments', created.id).catch(() => null);
+      throw err;
+    }
+    const payment = await store.insert('payments', {
+      id: uid('pay'), userId: req.user.id, appointmentId: createdAppts[0].id,
+      appointmentIds: createdAppts.map(a => a.id), packageId, type: 'biweekly_package',
+      allocations: createdAppts.map(a => ({ appointmentId: a.id, amount: BIWEEKLY_PACKAGE.perAppointment })),
+      amount: BIWEEKLY_PACKAGE.price, status: 'pending',
+      description: 'Pacote quinzenal PSI Social (2 consultas)',
+      externalReference: createdAppts[0].id, createdAt: nowIso(),
+    });
+    await audit(req.user, 'biweekly_package_held', createdAppts.map(a => a.id).join(','));
+    await queueAbandonedCheckoutEmail({ name: req.user.name, email: req.user.email }).catch(() => null);
+    await sendTemplateEmail(req.user.email, 'Horários reservados — PSI Social', 'Pré-marcação recebida', [
+      `Olá, ${req.user.name.split(' ')[0]}.`,
+      `Pacote quinzenal: 2 consultas por ${fmtBRL(BIWEEKLY_PACKAGE.price)}, pagas de uma vez.`,
+      ...createdAppts.flatMap((a, i) => appointmentLines(a, [`Consulta ${i + 1} de 2 do pacote quinzenal.`])),
+      'Os dois horários ficaram reservados por 10 minutos enquanto o pagamento é concluído. As consultas só são confirmadas após a confirmação do pagamento. Não pague duas vezes; em caso de dúvida, fale com a clínica.',
+    ], 'appointment_held', createdAppts[0].id);
+    return res.status(201).json({
+      appointment: clientAppointment(createdAppts[0]), appointments: createdAppts.map(clientAppointment),
+      payment: clientPayment(payment),
+      message: 'Pacote quinzenal reservado por 10 minutos. Conclua o pagamento de R$ 200 para confirmar as duas consultas.',
+    });
+  }
 
   if (bookingChannel) {
     let corporate = null; let familyBenefit = null; let channelPrice = 0; let dueNowChannel = 0;
@@ -3881,7 +4058,9 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   } else if (clinicInitiated && appt.paidAmount > 0) {
     refund = appt.paidAmount; policy = 'Cancelamento pela clínica: reembolso integral do valor pago.';
   } else if (appt.status === 'held' && !(appt.paidAmount > 0)) {
-    policy = 'Reserva cancelada e horário liberado. Nenhum pagamento tinha sido confirmado.';
+    policy = appt.packageId
+      ? 'Reserva do pacote quinzenal cancelada e os dois horários liberados. Nenhum pagamento tinha sido confirmado.'
+      : 'Reserva cancelada e horário liberado. Nenhum pagamento tinha sido confirmado.';
   } else if (appt.paymentMethod === 'credit') {
     if (hoursUntil >= 24) {
       const returned = await returnCreditToPlan(appt, 'Crédito devolvido por cancelamento com antecedência');
@@ -3898,6 +4077,9 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
   } else {
     refund = 0; policy = 'Cancelamento com menos de 24h ou falta: sem reembolso do valor já pago.';
   }
+  if (appt.packageId && appt.status === 'confirmed') {
+    policy += ' Pacote quinzenal: o cancelamento vale só para esta consulta (valor de R$ 100); a outra consulta do pacote continua confirmada.';
+  }
   const updated = await store.update('appointments', appt.id, {
     status: 'cancelled', remainingDue: 0, cancelledAt: nowIso(), cancelledBy: req.user.id, cancelledByRole: req.user.role,
     refundAmount: refund, cancelPolicy: policy,
@@ -3905,9 +4087,22 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
     refundStatus: refund > 0 ? (roundMoney(appt.refundExecutedAmount || 0) >= refund ? 'refunded' : 'pending') : 'none',
     ...(corporatePatch ? { corporate: corporatePatch } : {}),
   });
+  // Pacote ainda não pago: cancelar uma reserva cancela o pacote inteiro
+  // (as duas reservas + pagamento único). Depois de pago, só esta consulta.
+  const cancelledPackageAppts = [updated];
+  if (appt.packageId && appt.status === 'held' && !(appt.paidAmount > 0)) {
+    const mates = (await store.all('appointments'))
+      .filter(a => a.packageId === appt.packageId && a.id !== appt.id && a.status === 'held');
+    for (const mate of mates) {
+      cancelledPackageAppts.push(await store.update('appointments', mate.id, {
+        status: 'cancelled', remainingDue: 0, cancelledAt: nowIso(), cancelledBy: req.user.id,
+        cancelledByRole: req.user.role, refundAmount: 0, refundStatus: 'none', cancelPolicy: policy,
+      }));
+    }
+  }
   // Pagamento pendente da reserva também é cancelado: não sobra checkout nem
   // cobrança pendente depois que o horário foi liberado.
-  const linkedPayments = (await store.all('payments')).filter(p => p.appointmentId === appt.id && p.status === 'pending');
+  const linkedPayments = (await store.all('payments')).filter(p => paymentCoversAppointment(p, appt.id) && p.status === 'pending');
   for (const payment of linkedPayments) {
     await store.update('payments', payment.id, { status: 'cancelled', remainingDue: 0, cancelledAt: nowIso(), cancelReason: 'appointment_cancelled' });
   }
@@ -3925,7 +4120,7 @@ app.post('/api/appointments/:id/cancel', requireAuth(['cliente', 'administrador_
     client ? `Cliente: ${client.name} (${client.email}).` : '',
     ...appointmentLines(updated, [`Política aplicada: ${policy}`]),
   ], 'admin_appointment_cancelled', appt.id);
-  res.json({ appointment: clientAppointment(updated), refund, policy });
+  res.json({ appointment: clientAppointment(updated), appointments: cancelledPackageAppts.map(clientAppointment), refund, policy });
 }));
 app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administrador_geral', 'recepcao']), wrap(async (req, res) => {
   await expireHolds();
@@ -3939,10 +4134,27 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um novo horário futuro.' });
   if (slotDate.toISOString() === new Date(appt.slot).toISOString()) return res.status(400).json({ error: 'Escolha um horário diferente do atual.' });
   if (!appt.psychologistId) return res.status(409).json({ error: 'Esta consulta está sem profissional atribuída. Fale com a clínica para reatribuir antes de remarcar.', code: 'NEEDS_REASSIGNMENT' });
-  if (!(await isSlotAvailable(slotDate, appt.psychologistId, appt.id))) return res.status(409).json({ error: 'Este horário não está disponível. Escolha outro dia ou horário no calendário.' });
-  const ownOverlap = (await store.all('appointments')).some(a => a.id !== appt.id && a.clientId === appt.clientId
+  // Pacote quinzenal ainda não pago: remarcar desloca as duas consultas
+  // juntas, mantendo os 15 dias. Depois de pago, remarcação é por consulta.
+  const packageMates = appt.packageId && appt.status === 'held'
+    ? (await store.all('appointments')).filter(a => a.packageId === appt.packageId && a.status === 'held')
+      .sort((a, b) => String(a.slot).localeCompare(String(b.slot)))
+    : [appt];
+  const rescheduleDeltaMs = slotDate.getTime() - new Date(appt.slot).getTime();
+  const rescheduleTargets = packageMates.map(a => ({
+    appt: a, slotDate: new Date(new Date(a.slot).getTime() + rescheduleDeltaMs),
+  }));
+  const excludeIds = packageMates.map(a => a.id);
+  for (const target of rescheduleTargets) {
+    if (!(await isSlotAvailable(target.slotDate, appt.psychologistId, excludeIds))) {
+      return res.status(409).json({ error: packageMates.length > 1
+        ? `O horário de ${fmtDateTimeBr(target.slotDate.toISOString())} não está disponível para remarcar o pacote quinzenal (as duas consultas se deslocam juntas, mantendo 15 dias). Escolha outro dia ou horário; nada foi remarcado.`
+        : 'Este horário não está disponível. Escolha outro dia ou horário no calendário.' });
+    }
+  }
+  const ownOverlap = (await store.all('appointments')).some(a => !excludeIds.includes(a.id) && a.clientId === appt.clientId
     && (a.status === 'confirmed' || (a.status === 'held' && new Date(a.holdExpiresAt) > new Date()))
-    && Math.abs(new Date(a.slot).getTime() - slotDate.getTime()) < 50*60e3);
+    && rescheduleTargets.some(t => Math.abs(new Date(a.slot).getTime() - t.slotDate.getTime()) < 50*60e3));
   if (ownOverlap) return res.status(409).json({ error: 'Este cliente já tem uma consulta neste horário. Escolha outro horário.' });
   if (appt.corporate) {
     const allAppts = await store.all('appointments');
@@ -3961,17 +4173,27 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
   }
   if (appt.status === 'held' && (appt.holdRenewals || 0) >= 2) return res.status(400).json({ error: 'Esta reserva já foi remarcada 2 vezes. Conclua o pagamento ou fale com a clínica.' });
   const oldSlot = appt.slot;
-  const updated = await store.update('appointments', appt.id, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, holdRenewals: appt.status === 'held' ? (appt.holdRenewals || 0) + 1 : (appt.holdRenewals || 0),
-    slot: slotDate.toISOString(), sessionLink: '', rescheduledAt: nowIso(), previousSlot: oldSlot, rescheduleCount: (appt.rescheduleCount || 0) + 1, rescheduleHistory: [...(appt.rescheduleHistory || []), { from: oldSlot, to: slotDate.toISOString(), at: nowIso(), by: req.user.id }], holdExpiresAt: appt.status === 'held' ? paymentWaitExpiresAt() : appt.holdExpiresAt,
-  });
+  const newHoldExpiresAt = appt.status === 'held' ? paymentWaitExpiresAt() : appt.holdExpiresAt;
+  const updatedList = [];
+  for (const target of rescheduleTargets) {
+    updatedList.push(await store.update('appointments', target.appt.id, { psychologistDecision: 'pending', psychologistDecisionAt: null, psychologistDecisionBy: null, needsReassignment: false, holdRenewals: target.appt.status === 'held' ? (target.appt.holdRenewals || 0) + 1 : (target.appt.holdRenewals || 0),
+      slot: target.slotDate.toISOString(), sessionLink: '', rescheduledAt: nowIso(), previousSlot: target.appt.slot, rescheduleCount: (target.appt.rescheduleCount || 0) + 1, rescheduleHistory: [...(target.appt.rescheduleHistory || []), { from: target.appt.slot, to: target.slotDate.toISOString(), at: nowIso(), by: req.user.id }], holdExpiresAt: newHoldExpiresAt,
+    }));
+  }
+  const updated = updatedList.find(a => a.id === appt.id) || updatedList[0];
   if (updated.manual) await syncAppointmentReceivable(updated, req.user);
   await audit(req.user, 'appointment_rescheduled', appt.id);
   const client = await store.get('users', appt.clientId).catch(() => null);
   if (client && client.email) {
-    await sendTemplateEmail(client.email, 'Consulta remarcada — PSI Social', 'Remarcação confirmada', [
+    await sendTemplateEmail(client.email, updatedList.length > 1 ? 'Consultas remarcadas — PSI Social' : 'Consulta remarcada — PSI Social', 'Remarcação confirmada', [
       `Olá, ${client.name.split(' ')[0]}.`,
       `Horário anterior: ${fmtDateTimeBr(oldSlot)}.`,
-      ...appointmentLines(updated, ['Novo horário registrado. O link da sessão será enviado entre 24h e 2h antes.']),
+      ...(updatedList.length > 1
+        ? ['Pacote quinzenal ainda não pago: as duas consultas foram deslocadas juntas, mantendo 15 dias entre elas.',
+          ...updatedList.flatMap((a, i) => appointmentLines(a, [`Consulta ${i + 1} de 2 do pacote quinzenal.`]))]
+        : appointmentLines(updated, [appt.packageId
+          ? 'Novo horário registrado só para esta consulta do pacote quinzenal; a outra não muda. O link da sessão será enviado entre 24h e 2h antes.'
+          : 'Novo horário registrado. O link da sessão será enviado entre 24h e 2h antes.'])),
     ], 'appointment_rescheduled', appt.id);
   }
   if (updated.psychologistId && updated.psychologistId !== req.user.id) await createInternalNotifications({ userIds: [updated.psychologistId], type: 'novo_agendamento', title: 'Consulta remarcada', body: `${client?.name || 'Paciente'} · novo horário ${fmtDateTimeBr(updated.slot)}. Aceitar confirma que você viu.`, tab: 'psychAgenda', relatedId: updated.id, sender: req.user }).catch(() => null);
@@ -3980,7 +4202,7 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
     `Horário anterior: ${fmtDateTimeBr(oldSlot)}.`,
     ...appointmentLines(updated),
   ], 'admin_appointment_rescheduled', appt.id);
-  res.json({ appointment: clientAppointment(updated), message: 'Consulta remarcada.' });
+  res.json({ appointment: clientAppointment(updated), appointments: updatedList.map(clientAppointment), message: updatedList.length > 1 ? 'Pacote quinzenal remarcado: as duas consultas foram deslocadas juntas.' : 'Consulta remarcada.' });
 }));
 /* ---------- Produto de teste interno (desligado por padrão) ---------- */
 const requireTestProductEnabled = (req, res, next) => TEST_PRODUCT_ENABLED
@@ -4066,7 +4288,7 @@ app.post('/api/plans/purchase', requireAuth(['cliente']), rateLimit({ windowMs: 
 
 async function paymentCheckoutSummary(payment) {
   const summary = {
-    kind: payment.userPlanId ? 'plan' : payment.appointmentId ? 'appointment' : isTestPayment(payment) ? 'test' : 'payment',
+    kind: isBiweeklyPackagePayment(payment) ? 'biweekly_package' : payment.userPlanId ? 'plan' : payment.appointmentId ? 'appointment' : isTestPayment(payment) ? 'test' : 'payment',
     title: payment.description || 'Pagamento PSI Social',
     amount: roundMoney(payment.amount),
     currency: 'BRL',
@@ -4075,19 +4297,30 @@ async function paymentCheckoutSummary(payment) {
     installmentNote: 'No cartão de crédito, o parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão, por conta do cliente. Confira o total final antes de confirmar.',
     returnNote: 'Após pagar, você retorna automaticamente para a PSI Social e a confirmação também é verificada pelo sistema.',
   };
-  if (payment.appointmentId) {
-    const appt = await store.get('appointments', payment.appointmentId).catch(() => null);
+  if (paymentAppointmentIds(payment).length) {
+    const appts = (await Promise.all(paymentAppointmentIds(payment)
+      .map(id => store.get('appointments', id).catch(() => null)))).filter(Boolean)
+      .sort((a, b) => String(a.slot).localeCompare(String(b.slot)));
+    const appt = appts[0] || null;
     if (appt) {
-      summary.appointment = {
-        service: appt.service || '', slot: appt.slot || null, status: appt.status || '',
-        psychologistName: appt.psychologistName || PSYCHOLOGIST.name,
-        psychologistCrp: appt.psychologistCrp || PSYCHOLOGIST.crp,
-        price: roundMoney(appt.price), remainingDue: roundMoney(appt.remainingDue),
-        holdExpiresAt: appt.status === 'held' ? (appt.holdExpiresAt || null) : null,
-      };
-      summary.holdNote = appt.status === 'held'
-        ? 'Seu horário está travado por 10 minutos enquanto o pagamento é concluído. A consulta só é confirmada após a confirmação do pagamento.'
-        : 'Consulta já reservada na PSI Social. Conclua o saldo para deixar tudo certo antes da sessão.';
+      const apptSummary = (a) => ({
+        service: a.service || '', slot: a.slot || null, status: a.status || '',
+        psychologistName: a.psychologistName || PSYCHOLOGIST.name,
+        psychologistCrp: a.psychologistCrp || PSYCHOLOGIST.crp,
+        price: roundMoney(a.price), remainingDue: roundMoney(a.remainingDue),
+        holdExpiresAt: a.status === 'held' ? (a.holdExpiresAt || null) : null,
+        packageIndex: a.packageIndex || null, packageOccurrences: a.packageOccurrences || null,
+      });
+      summary.appointment = apptSummary(appt);
+      if (isBiweeklyPackagePayment(payment)) {
+        summary.appointments = appts.map(apptSummary);
+        summary.package = { ...BIWEEKLY_PACKAGE };
+        summary.holdNote = 'Os dois horários estão travados por 10 minutos enquanto o pagamento é concluído. As duas consultas só são confirmadas após a confirmação do pagamento de R$ 200.';
+      } else {
+        summary.holdNote = appt.status === 'held'
+          ? 'Seu horário está travado por 10 minutos enquanto o pagamento é concluído. A consulta só é confirmada após a confirmação do pagamento.'
+          : 'Consulta já reservada na PSI Social. Conclua o saldo para deixar tudo certo antes da sessão.';
+      }
     }
   }
   if (payment.userPlanId) {
@@ -4139,7 +4372,13 @@ async function createMpCheckoutForPayment(actor, payment) {
       return { ok: false, status: 409, error: 'Valor do plano divergente do catálogo atual. Fale com a clínica antes de pagar.' };
     }
   }
-  if (payment.appointmentId) {
+  if (isBiweeklyPackagePayment(payment)) {
+    const appts = await Promise.all(paymentAppointmentIds(payment).map(id => store.get('appointments', id).catch(() => null)));
+    if (appts.length !== BIWEEKLY_PACKAGE.appointments || appts.some(a => !a || !['held', 'confirmed'].includes(a.status))
+      || Math.abs(amount - BIWEEKLY_PACKAGE.price) > 0.01) {
+      return { ok: false, status: 409, error: 'Pacote quinzenal divergente (consultas/valor). Fale com a clínica antes de pagar.' };
+    }
+  } else if (payment.appointmentId) {
     const appt = await store.get('appointments', payment.appointmentId).catch(() => null);
     if (appt && appt.status === 'confirmed' && amount > roundMoney(appt.remainingDue || 0) + 0.01) {
       return { ok: false, status: 409, error: 'Valor maior que o saldo restante desta consulta. Fale com a clínica antes de pagar.' };
@@ -4271,10 +4510,10 @@ app.post('/api/payments/:id/checkout', requireAuth(['cliente', 'administrador_ge
   if (payment.status === 'paid') return res.json({ alreadyPaid: true });
   if (isTestPayment(payment) && !TEST_PRODUCT_ENABLED) return res.status(404).json({ error: 'Produto de teste desativado.', code: 'TEST_PRODUCT_DISABLED' });
   if (payment.status !== 'pending') return res.status(409).json({ error: 'Este pagamento não está mais pendente e não pode ser pago. Fale com a clínica.' });
-  if (payment.appointmentId) {
+  if (paymentAppointmentIds(payment).length) {
     await expireHolds();
-    const appt = await store.get('appointments', payment.appointmentId);
-    if (!appt || ['cancelled','expired','completed','no_show'].includes(appt.status)) return res.status(409).json({ error: 'Esta consulta não está mais ativa; o pagamento foi bloqueado. Fale com a clínica.' });
+    const appts = await Promise.all(paymentAppointmentIds(payment).map(id => store.get('appointments', id).catch(() => null)));
+    if (appts.some(a => !a || ['cancelled','expired','completed','no_show'].includes(a.status))) return res.status(409).json({ error: 'Esta consulta não está mais ativa; o pagamento foi bloqueado. Fale com a clínica.' });
   }
   if (payment.userPlanId) {
     const up = await store.get('user_plans', payment.userPlanId);
@@ -5481,7 +5720,7 @@ function teamPlanSummary(plan, usersById = null) {
 }
 function unifiedAppointmentSummary(appt, patient = null, payments = [], actor = null) {
   if (appt.manual) return manualAppointmentSummary(appt, patient, payments, actor);
-  const linkedPayments = payments.filter(pay => pay.appointmentId === appt.id)
+  const linkedPayments = payments.filter(pay => paymentCoversAppointment(pay, appt.id))
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   const paidPayment = linkedPayments.filter(pay => pay.status === 'paid').slice(-1)[0] || null;
   const remaining = roundMoney(appt.remainingDue || 0);
@@ -5499,6 +5738,8 @@ function unifiedAppointmentSummary(appt, patient = null, payments = [], actor = 
     paymentMethod: paidPayment ? (paidPayment.method || paidPayment.paymentMethod || 'mercadopago') : null,
     paidAt: paidPayment ? (paidPayment.paidAt || null) : null,
     sessionLink: appt.sessionLink || '',
+    packageId: appt.packageId || null, packageType: appt.packageType || null,
+    packageIndex: appt.packageIndex || null, packageOccurrences: appt.packageOccurrences || null,
     refundAmount: roundMoney(appt.refundAmount || 0), refundStatus: appt.refundStatus || null,
     payments: linkedPayments.map(manualPaymentSummary),
     createdAt: appt.createdAt, updatedAt: appt.updatedAt || null,
@@ -9548,7 +9789,7 @@ function refundSummary(appt, payments = [], users = []) {
     cancelPolicy: appt.cancelPolicy || appt.refundPolicy || '',
     refundReason: appt.refundReason || null,
     cancelledAt: appt.cancelledAt || null,
-    payments: payments.filter(p => p.appointmentId === appt.id).map(p => ({
+    payments: payments.filter(p => paymentCoversAppointment(p, appt.id)).map(p => ({
       id: p.id, amount: roundMoney(p.amount), status: p.status,
       paidAt: p.paidAt || null, source: p.source || null,
       mpPaymentId: p.mpPaymentId || null,
@@ -9715,7 +9956,7 @@ app.post('/api/admin/appointments/:id/refund', requireAuth(['administrador_geral
   const note = cleanText(body.note || '', 500);
   const manualReference = cleanText(body.manualReference || body.reference || '', 160);
   const linkedPaid = paymentsAll
-    .filter(p => p.appointmentId === appt.id && p.status === 'paid')
+    .filter(p => paymentCoversAppointment(p, appt.id) && p.status === 'paid')
     .sort((a, b) => String(a.paidAt || a.createdAt).localeCompare(String(b.paidAt || b.createdAt)));
   const entryId = uid('rfd');
 
@@ -9959,8 +10200,8 @@ function sanitizeForBackup(value) {
    salário/repasse de funcionário, link de sessão e arquivos. */
 const BACKUP_ALLOWLIST = {
   users: ['id','name','email','phone','cpf','birthDate','address','addressParts','role','roles','status','active','manual','manualOrigin','assignedPsychologistId','assignedPsychologistName','crp','bookable','availability','admissionDate','startDate','terminationDate','hasPassword','mustChangePassword','createdAt','updatedAt','lastLoginAt','archivedAt','linkedAt'],
-  appointments: ['id','clientId','clientName','clientEmail','clientPhone','manual','psychologistId','psychologistName','psychologistCrp','service','slot','status','psychologistDecision','price','paidAmount','remainingDue','paymentStatus','paymentMethod','paidAt','userPlanId','refundAmount','refundExecutedAmount','refundStatus','refundedAt','cancelledAt','cancelPolicy','rescheduleCount','bookingChannel','corporate','familyBenefit','createdBy','createdAt','updatedAt'],
-  payments: ['id','userId','appointmentId','userPlanId','planId','type','amount','status','description','source','method','paymentMethod','manual','mpPaymentId','mpStatus','mpDateApproved','mpFeeAmount','mpNetAmount','refundedAmount','refundStatus','convertedFromPending','originalAmount','needsRefundReview','mpDuplicateIds','markedBy','markedAt','paidAt','createdAt','updatedAt'],
+  appointments: ['id','clientId','clientName','clientEmail','clientPhone','manual','psychologistId','psychologistName','psychologistCrp','service','slot','status','psychologistDecision','price','paidAmount','remainingDue','paymentStatus','paymentMethod','paidAt','userPlanId','refundAmount','refundExecutedAmount','refundStatus','refundedAt','cancelledAt','cancelPolicy','rescheduleCount','bookingChannel','corporate','familyBenefit','packageId','packageType','packageIndex','packageOccurrences','packagePrice','packagePaymentId','createdBy','createdAt','updatedAt'],
+  payments: ['id','userId','appointmentId','appointmentIds','packageId','allocations','appliedAppointmentIds','userPlanId','planId','type','amount','status','description','source','method','paymentMethod','manual','mpPaymentId','mpStatus','mpDateApproved','mpFeeAmount','mpNetAmount','refundedAmount','refundStatus','convertedFromPending','originalAmount','needsRefundReview','mpDuplicateIds','markedBy','markedAt','paidAt','createdAt','updatedAt'],
   user_plans: ['id','userId','planId','planName','status','creditsTotal','creditsRemaining','price','activatedAt','expiresAt','cancelledAt','cancelRefundAmount','createdAt','updatedAt'],
   credit_ledger: ['id','userId','userPlanId','paymentId','appointmentId','delta','reason','createdAt'],
   finance_entries: ['id','type','description','category','amount','date','dueDate','status','settledAt','paymentMethod','method','appointmentId','clientId','userPlanId','source','companyId','companyInvoiceId','receiptFilename','receiptMimeType','receiptSize','receiptUploadedAt','cancelledAt','createdBy','createdAt','updatedAt'],
