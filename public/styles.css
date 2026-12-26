@@ -4516,3 +4516,8 @@ body:not(.panel-mode) .hero-photo figcaption span{color:#f3d7e3}
 .who-photo img{box-shadow:0 0 0 4px var(--rose-soft)}
 /* Painel: só eyebrow/filete, sem trocar a identidade */
 body.panel-mode .ux-page-head .eyebrow{color:var(--rose-ink)}
+
+/* v126 acessibilidade: foco visível, contraste e alvos de toque */
+:focus-visible{outline:3px solid #0b4f4a!important;outline-offset:2px}
+.whatsapp-btn,.btn.whatsapp-btn{background:#0e6b38!important}
+footer a,.link-btn{min-height:44px}

@@ -1757,7 +1757,7 @@ async function payButton(payment) {
 }
 window.payBalance = (id) => guarded('payBalance'+id, async () => { try { const out=await api(`/api/appointments/${id}/balance-payment`,{method:'POST'}); await checkout(out.payment.id); } catch(err){ toast(err.message); } });
 function showPaymentTransition(summary, initPoint, options = {}) {
-  document.getElementById('paymentTransition')?.remove();
+  { const old=document.getElementById('paymentTransition'); if(old) unmountModal(old); }
   const appt = summary?.appointment; const plan = summary?.plan;
   const when = appt?.slot ? `${fmtDayLong(appt.slot)} às ${fmtTime(appt.slot)}` : '';
   const holdUntil = appt?.holdExpiresAt ? fmtDate(appt.holdExpiresAt) : '';
@@ -2818,8 +2818,7 @@ window.buyPlan = (planId) => {
       if (!me) {
         try { sessionStorage.setItem('psi_pending_plan', planId); } catch (_) {}
         toast('Crie sua conta ou entre para contratar o plano. Nenhum pedido foi criado. Voltaremos ao plano escolhido.');
-        document.getElementById('paymentTransition')?.remove();
-        document.body.classList.remove('modal-open');
+        { const ov=document.getElementById('paymentTransition'); if(ov) unmountModal(ov); }
         navigateToView('register');
         return;
       }
@@ -2834,8 +2833,7 @@ window.buyPlan = (planId) => {
       const checkoutOut = await api(`/api/payments/${createdPaymentId}/checkout`, { method: 'POST' });
       if (!checkoutOut.initPoint) {
         toast('Pagamento já confirmado.');
-        document.getElementById('paymentTransition')?.remove();
-        document.body.classList.remove('modal-open');
+        { const ov=document.getElementById('paymentTransition'); if(ov) unmountModal(ov); }
         if (isPureClientUi()) views.clientArea();
         return;
       }
@@ -6914,7 +6912,7 @@ views.companies = () => {
   <section class="companies-public">
     <div class="page-head">
       <p class="eyebrow">Para empresas</p>
-      <h1>Psicologia online para a sua equipe, com sigilo absoluto.</h1>
+      <h1>Psicologia online para a sua equipe, com sigilo clínico.</h1>
       <p class="lead">A PSI Social oferece convênio para empresas que querem apoiar a saúde mental dos funcionários sem acessar qualquer informação clínica.</p>
       <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · sessões online de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
       <div class="row-actions">
@@ -6939,8 +6937,8 @@ views.companies = () => {
         <p class="muted small">As condições comerciais são apresentadas na proposta para a empresa e definidas em contrato. Teto mensal de subsídio pode ser definido em contrato. Familiares indicados pelo funcionário têm conta própria, sem subsídio e sem relatório à empresa.</p></article>
       <article class="card"><h2>Relatório e fatura</h2>
         <ul class="company-list">
-          <li>Relatório semanal ao RH somente com nome, quantidade de sessões e valor do subsídio.</li>
-          <li>Fatura do subsídio a cada 15 dias, com vencimento 15 dias após a emissão.</li>
+          <li>Toda segunda-feira, quando houve utilização na semana anterior, o RH recebe relatório somente com nome, quantidade de sessões e valor do subsídio.</li>
+          <li>O boleto do subsídio vai junto, com vencimento em 7 dias. Sem utilização, nenhum relatório é enviado.</li>
           <li>Falta e cancelamento com menos de 24h contam no limite e geram a cobrança prevista.</li>
         </ul></article>
       <article class="card company-privacy-card"><h2>Privacidade clínica</h2>
@@ -7402,7 +7400,7 @@ window.openCompanyDetail = async (id) => {
         .then(out => { toast(out.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'); if (me && isPureClientUi()) views.clientArea(); })
         .catch(err => toast(err.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'));
     } else {
-      toast(q === 'sucesso' ? 'Pagamento retornou como aprovado. Confira seu e-mail; não pague duas vezes.' : 'Retorno do pagamento recebido. Não pague novamente sem conferir seu e-mail ou falar com a clínica.');
+      toast('Retorno do pagamento recebido. Estamos conferindo a confirmação; confira seu e-mail e não pague novamente sem falar com a clínica.');
     }
   }
   const activationToken = new URLSearchParams(location.search).get('ativar');

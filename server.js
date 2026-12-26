@@ -2371,7 +2371,7 @@ async function sendCompanyReport(company, periodStart, periodEnd, actor = null, 
     });
   const reportData = {
     companyId: company.id, periodStart, periodEnd, rows, totalSessions, totalSubsidy,
-    emailId: email?.id || null, sentTo: company.hrEmail, sentAt: nowIso(), createdBy: actor?.id || null,
+    emailId: email?.id || null, sentTo: company.hrEmail, emailStatus: email?.status || 'pending', sentAt: email?.status === 'sent' ? nowIso() : null, queuedAt: nowIso(), createdBy: actor?.id || null,
   };
   const report = existing
     ? await store.update('company_reports', existing.id, { ...reportData, resentAt: nowIso() })
@@ -3251,7 +3251,7 @@ app.post('/api/admin/companies/:id/invoice', requireAuth(['administrador_geral',
     periodEnd = today;
   }
   if (!parseDateKey(periodStart) || !parseDateKey(periodEnd) || periodStart > periodEnd) return res.status(400).json({ error: 'Informe um período válido.' });
-  const out = await generateCompanyInvoice(company, periodStart, periodEnd, req.user, { dueDays: 15, kind: 'manual' });
+  const out = await generateCompanyInvoice(company, periodStart, periodEnd, req.user, { dueDays: 7, kind: 'manual' });
   if (!out.invoice) return res.json({ ...out, message: 'Nenhum subsídio faturável no período. Nenhuma fatura foi criada.' });
   res.status(out.reused ? 200 : 201).json({ ...out, invoice: publicCompanyInvoice(out.invoice), message: out.reused ? 'Fatura deste período já existia; nada foi duplicado.' : `Fatura de ${fmtBRL(out.invoice.amount)} gerada, com vencimento em ${fmtDayKeyBr(out.invoice.dueDate)}, e enviada ao RH.` });
 }));
@@ -9217,6 +9217,7 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   await audit(actor, 'company_outreach_attempt', `company=${updated.company};status=${updated.status};batch=${updated.batch}`);
   return { seeded: seedResult, recovery, attempted: 1, sent: sent ? 1 : 0, company: updated.company, status: updated.status, summary: companyOutreach.summary(await store.all('company_outreach')) };
 }
+async function cancelQueuedOutreach(email){ for(const q of await store.all('email_queue')){ if(q.type==='company_partnership_outreach' && cleanEmail(q.to)===email && ['pending','error','sending'].includes(q.status)) await store.update('email_queue',q.id,{status:'expired',payloadCipher:null,error:'opt_out'}).catch(()=>null); } }
 app.get('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('company-optout') }), wrap(async (req, res) => {
   const email = cleanEmail(req.query.email || (req.body || {}).email || '');
   const token = cleanText(req.query.token || (req.body || {}).token || '', 200);
@@ -9225,6 +9226,7 @@ app.get('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, 
   for (const row of rows.filter(r => cleanEmail(r.email) === email)) {
     await store.update('company_outreach', row.id, { status: row.status === 'sent' ? 'sent' : 'opted_out', optedOutAt: nowIso(), error: '' });
   }
+  await cancelQueuedOutreach(email);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>PSI Social</title><body style="font-family:Arial,sans-serif;max-width:560px;margin:40px auto;padding:24px;color:#173f3a"><h1>Pronto.</h1><p>Você não receberá novas mensagens de parceria da PSI Social neste e-mail.</p><p>Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p></body></html>');
 }));
@@ -9234,6 +9236,7 @@ app.post('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30,
   if (!isEmail(email) || !companyOutreach.verifyOptOutToken(email, token, sessionSecret())) return res.status(400).json({ error: 'Link inválido.' });
   const rows = await store.all('company_outreach');
   for (const row of rows.filter(r => cleanEmail(r.email) === email)) await store.update('company_outreach', row.id, { status: row.status === 'sent' ? 'sent' : 'opted_out', optedOutAt: nowIso(), error: '' });
+  await cancelQueuedOutreach(email);
   res.json({ ok: true });
 }));
 app.get('/api/admin/company-outreach', requireAuth(['administrador_geral']), wrap(async (req, res) => {
