@@ -4,7 +4,18 @@ Clínica de psicologia online. Quem atende: **Bruna Rafaela Vieira Rocha, psicó
 Atendimentos: terapia, ansiedade, depressão e infantil (sem terapia de casal), somente online,
 sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.
 
-## v126 — revisão geral (sem deploy nesta entrega)
+## v127 — pendentes da revisão (sem deploy nesta entrega)
+
+- CPF de paciente ignorado na API (legado preservado; funcionário/empresa mantém), sem busca-oráculo nem máscara em listas; backup sem identidade de cliente.
+- Portal da empresa: só semana anterior fechada, serializadores mínimos, sem contato atual/CPF/IDs; reativação só com novo convite e novo consentimento; relatório manual fixo na semana anterior.
+- Guest booking: cadastro existente exige código de verificação por e-mail antes de preço/hold; sem CPF e sem `isFirst` público.
+- Arquivo clínico: categoria explícita, acesso só responsável atual/consulta confirmada-realizada-falta, sem autoatribuição do admin, arquivamento com motivo; notas/presença só em estados válidos.
+- Concorrência: mutex não libera no disconnect, scheduler/GETs mutantes na fila, CAS na campanha, ledger determinístico, reparo de pagamento sem duplicar `paidAmount`, reembolso com chave estável.
+- PDF de parceria fora de `public/`, servido por link assinado por destinatário (30 dias); URL antiga não serve mais o arquivo.
+- Produto de teste somente administrador geral e sem flag pública.
+- UX: escolhas do visitante restauradas após login, Termos em modal empilhado sem destruir formulário, corridas de calendário visitante/cliente/manual corrigidas.
+
+## v126 — revisão geral
 
 - Docs internas corrigidas: repositório público por decisão do Willian, paciente sem CPF, boleto só empresas/teste.
 - Modal de plano fecha sem travar rolagem; retorno de pagamento sem afirmar aprovação sem verificação.

@@ -252,8 +252,9 @@ function mountModalInner(overlay) {
   // ficha), o anterior fecha de verdade — nada fica sobreposto atrás.
   // O nó anterior volta ao lugar original "segurado" (não reabre pelo
   // observador enquanto o novo estiver aberto) e reabre ao fechar o novo.
+  if (overlay.dataset.stackModal === '1') overlay.style.zIndex = '3000';
   modalOverlays().forEach(prev => {
-    if (prev === overlay) return;
+    if (prev === overlay || overlay.dataset.stackModal === '1') return;
     const node = prev._modalNode;
     const placeholder = prev._modalPlaceholder;
     if (node) {
@@ -265,7 +266,7 @@ function mountModalInner(overlay) {
     prev._modalCloseAction = null;
     unmountModal(prev);
   });
-  if (!modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
+  if (overlay.dataset.stackModal !== '1' && !modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
   enhanceModal(overlay);
   document.body.appendChild(overlay);
   if (overlay.dataset.historyModal === '1') registerModalHistory(overlay);
@@ -804,7 +805,7 @@ document.addEventListener('click', (e) => {
   }
   navigateToView(v, { focusHeading: true });
 });
-async function logout() { await api('/api/auth/logout', { method: 'POST' }); me = null; setPanelMode(false); renderNav(); navigateToView('home'); toast('Você saiu da conta.'); }
+async function logout() { await api('/api/auth/logout', { method: 'POST' }); try { sessionStorage.removeItem('psiGuestBooking'); sessionStorage.removeItem('psi_pending_booking'); sessionStorage.removeItem('psi_pending_plan'); } catch(_){} pendingBookingRestore = null; me = null; setPanelMode(false); renderNav(); navigateToView('home'); toast('Você saiu da conta.'); }
 
 /* ---------- Repaginação UX v15: áreas com navegação própria ----------
    Desktop: menu lateral fixo. Celular: barra inferior fixa rolável.
@@ -932,6 +933,38 @@ function planCardsHtml() {
   <details class="faq-item"><summary>Cancelamento</summary><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois, retenção de 20% com mais de 72h, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Detalhes nos <button type="button" class="link-btn" data-nav="terms">Termos</button>.</p></details>`;
 }
 
+function termsHtml() {
+    // Valores vindos da API pública (mesma fonte do agendamento); o
+    // fallback é o factual vigente, caso a API não traga os campos.
+    const prices = { first: 100, follow: 160, deposit: 80, ...(pub && pub.prices ? pub.prices : {}) };
+    const plans = (pub && Array.isArray(pub.plans) && pub.plans.length) ? pub.plans : [
+      { name: 'Essencial', credits: 4, price: 610, validityLabel: '60 dias' },
+      { name: 'Continuidade', credits: 8, price: 1150, validityLabel: '90 dias' },
+      { name: 'Semestral', credits: 24, price: 3260, validityLabel: '6 meses' },
+      { name: 'Anual', credits: 48, price: 6140, validityLabel: '12 meses' },
+    ];
+    const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
+    return `<div class="card terms-card">
+    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
+    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
+    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
+    <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
+    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
+    <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
+    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
+    <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
+    <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.3')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
+    </div>`;
+  }
+function openTermsModal() {
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay action-modal-overlay terms-modal-overlay'; overlay.dataset.stackModal='1';
+  overlay.innerHTML=`<div class="modal-card action-modal-card terms-modal-card" role="dialog" aria-modal="true" aria-label="Termos e privacidade"><h2>Termos e privacidade</h2>${termsHtml()}<div class="modal-actions"><button type="button" class="btn primary" data-close-terms>Voltar</button></div></div>`;
+  overlay.querySelector('[data-close-terms]').addEventListener('click',()=>unmountModal(overlay));
+  mountModal(overlay);
+}
+document.addEventListener('click',(e)=>{ if(e.target.closest('[data-open-terms]')){ e.preventDefault(); openTermsModal(); } });
 const views = {
   home() {
     app.innerHTML = `
@@ -1045,30 +1078,7 @@ const views = {
     if (location.hash !== '#agendar') history.replaceState(null, '', '#agendar');
     return views.booking();
   },
-  terms() {
-    // Valores vindos da API pública (mesma fonte do agendamento); o
-    // fallback é o factual vigente, caso a API não traga os campos.
-    const prices = { first: 100, follow: 160, deposit: 80, ...(pub && pub.prices ? pub.prices : {}) };
-    const plans = (pub && Array.isArray(pub.plans) && pub.plans.length) ? pub.plans : [
-      { name: 'Essencial', credits: 4, price: 610, validityLabel: '60 dias' },
-      { name: 'Continuidade', credits: 8, price: 1150, validityLabel: '90 dias' },
-      { name: 'Semestral', credits: 24, price: 3260, validityLabel: '6 meses' },
-      { name: 'Anual', credits: 48, price: 6140, validityLabel: '12 meses' },
-    ];
-    const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
-    app.innerHTML = `<h1>Termos e privacidade</h1><div class="card terms-card">
-    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
-    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
-    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
-    <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
-    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
-    <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
-    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
-    <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
-    <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.3')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
-    </div>`;
-  },
+  terms() { app.innerHTML = `<h1>Termos e privacidade</h1>${termsHtml()}`; },
   booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return navigateToView('dashboard', { replaceHash: true }); return guestBooking(); },
   login() { authForm(false); },
   forgot() { forgotForm(); },
@@ -1209,6 +1219,17 @@ function saveGuestBookingChoices() {
     }));
   } catch (_) {}
 }
+function rememberPendingBooking() {
+  saveGuestBookingChoices();
+  try { sessionStorage.setItem('psi_pending_booking', JSON.stringify({
+    service: guestBookingState.service, psychologistId: guestBookingState.psychologistId,
+    date: guestBookingState.date, slot: guestBookingState.slot, month: guestBookingState.month,
+  })); } catch (_) {}
+}
+function consumePendingBooking() {
+  try { const v=JSON.parse(sessionStorage.getItem('psi_pending_booking')||'null'); sessionStorage.removeItem('psi_pending_booking'); return v; } catch(_){ return null; }
+}
+let pendingBookingRestore = null;
 function validCpfClient(value) {
   const cpf = String(value || '').replace(/\D/g, '');
   if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
@@ -1327,7 +1348,7 @@ async function guestBooking() {
   const showTimesBtn = document.getElementById('guestShowTimes');
   const timesCard = document.getElementById('guestTimesCard');
   let timesOpen = Boolean(guestBookingState.slot);
-  let guestSeq = 0;
+  let guestMonthSeq = 0; let guestDaySeq = 0;
   const longDate = (key) => { const [y, m, d] = key.split('-').map(Number); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })); };
   const renderDayBar = () => {
     const inMonth = guestBookingState.date && guestBookingState.date.slice(0, 7) === guestBookingState.month;
@@ -1360,12 +1381,12 @@ async function guestBooking() {
     timesCard.hidden = false;
     document.getElementById('guestTimesTitle').textContent = `3. Horários de ${longDate(guestBookingState.date)}`;
     timesEl.innerHTML = '<p class="muted">Carregando horários…</p>';
-    const seq = ++guestSeq; const reqDate = guestBookingState.date;
+    const seq = ++guestDaySeq; const reqDate = guestBookingState.date; const reqPsych = guestBookingState.psychologistId;
     try {
       const out = await api(`/api/availability/day?date=${encodeURIComponent(reqDate)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
-      if (seq !== guestSeq || reqDate !== guestBookingState.date) return; // resposta fora de ordem não sobrescreve
+      if (seq !== guestDaySeq || reqDate !== guestBookingState.date || reqPsych !== guestBookingState.psychologistId || !timesEl.isConnected) return;
       const slots = out.slots || [];
-      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) guestBookingState.slot = '';
+      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) { guestBookingState.slot = ''; saveGuestBookingChoices(); }
       const schedule = (out.schedule && out.schedule.length)
         ? out.schedule
         : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
@@ -1390,6 +1411,7 @@ async function guestBooking() {
         renderSummary();
       }));
     } catch (err) {
+      if (seq !== guestDaySeq || !timesEl.isConnected) return;
       timesEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetryTimes">Tentar novamente</button>`;
       document.getElementById('guestRetryTimes')?.addEventListener('click', renderTimes);
     }
@@ -1401,12 +1423,13 @@ async function guestBooking() {
     document.getElementById('guestNextMonth').disabled = guestBookingState.month >= bookingWindow.maxDate.slice(0, 7);
     calendarEl.innerHTML = '<p class="muted calendar-note">Carregando calendário…</p>';
     let days = {};
-    const seq = ++guestSeq; const reqMonth = guestBookingState.month;
+    const seq = ++guestMonthSeq; const reqMonth = guestBookingState.month; const reqPsych = guestBookingState.psychologistId;
     try {
       const out = await api(`/api/availability/month?month=${encodeURIComponent(reqMonth)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
-      if (seq !== guestSeq || reqMonth !== guestBookingState.month) return;
+      if (seq !== guestMonthSeq || reqMonth !== guestBookingState.month || reqPsych !== guestBookingState.psychologistId || !calendarEl.isConnected) return;
       days = out.days || {};
     } catch (err) {
+      if (seq !== guestMonthSeq || !calendarEl.isConnected) return;
       calendarEl.innerHTML = `<p class="error calendar-note" role="alert">${esc(err.message)}</p><button type="button" class="btn calendar-note" id="guestRetryCalendar">Tentar novamente</button>`;
       document.getElementById('guestRetryCalendar')?.addEventListener('click', renderCalendar);
       return;
@@ -1474,6 +1497,7 @@ function guestBookingPayload() {
     name: guestBookingState.name.trim(),
     email: guestBookingState.email.trim(), phone: guestBookingState.phone.replace(/\D/g, ''),
     termsAccepted: guestBookingState.termsAccepted === true,
+    verificationCode: guestBookingState.verificationCode || undefined,
   };
 }
 function openGuestQuickRegisterModal() {
@@ -1515,12 +1539,7 @@ function openGuestQuickRegisterModal() {
     syncState();
   });
   overlay.querySelectorAll('[data-guest-close]').forEach(btn => btn.addEventListener('click', () => { syncState(); unmountModal(overlay); }));
-  overlay.querySelector('[data-guest-terms]').addEventListener('click', () => {
-    syncState();
-    unmountModal(overlay);
-    navigateToView('terms', { focusHeading: true });
-    toast('Suas escolhas ficaram guardadas. Volte em Agendar para continuar de onde parou.');
-  });
+  overlay.querySelector('[data-guest-terms]').addEventListener('click', () => { syncState(); openTermsModal(); });
   overlay._modalCloseAction = () => { syncState(); unmountModal(overlay); };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1540,9 +1559,14 @@ function openGuestQuickRegisterModal() {
       showGuestPrepayment(quote);
     } catch (err) {
       errorEl.textContent = err.message;
-      if (err.code === 'ACCOUNT_EXISTS') {
-        actionsEl.innerHTML = '<button type="button" class="btn primary btn-block" data-guest-login>Entrar na minha conta</button><p class="muted small">Suas escolhas de tipo, dia e hora ficam guardadas nesta tela.</p>';
-        actionsEl.querySelector('[data-guest-login]').addEventListener('click', () => { syncState(); unmountModal(overlay); navigateToView('login'); });
+      if (err.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        actionsEl.innerHTML = '<label>Código enviado ao seu e-mail<input name="verificationCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label><p class="muted small">Confira também spam/lixo eletrônico. O código vale por 15 minutos.</p>';
+        actionsEl.querySelector('[name="verificationCode"]').addEventListener('input', (ev) => { guestBookingState.verificationCode = ev.target.value.replace(/\D/g,'').slice(0,6); });
+        submitBtn.textContent = 'Confirmar código e continuar';
+        actionsEl.querySelector('[name="verificationCode"]').focus();
+      } else if (err.code === 'ACCOUNT_EXISTS' || err.code === 'ACCOUNT_REVIEW') {
+        actionsEl.innerHTML = '<button type="button" class="btn primary btn-block" data-guest-login>Entrar na minha conta</button><p class="muted small">Suas escolhas de tipo, dia e hora ficam guardadas.</p>';
+        actionsEl.querySelector('[data-guest-login]').addEventListener('click', () => { syncState(); rememberPendingBooking(); unmountModal(overlay); navigateToView('login'); });
       } else if (err.code === 'SLOT_UNAVAILABLE') {
         actionsEl.innerHTML = '<button type="button" class="btn btn-block" data-guest-change-slot>Escolher outro horário</button>';
         actionsEl.querySelector('[data-guest-change-slot]').addEventListener('click', () => { syncState(); guestBookingState.slot = ''; saveGuestBookingChoices(); unmountModal(overlay); guestBooking(); });
@@ -1590,7 +1614,7 @@ function authForm(isRegister) {
     ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
     <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
     <label>Senha<input name="password" type="password" required minlength="10" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 10 caracteres, com letra e número. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
-    ${isRegister ? '<label class="small check"><input type="checkbox" name="termsAccepted" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
+    ${isRegister ? '<label class="small check"><input type="checkbox" name="termsAccepted" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-open-terms>Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
     <p class="error" id="authError" role="alert"></p>
     <button class="btn primary btn-block" id="authSubmit">${isRegister ? 'Criar conta' : 'Entrar'}</button>
     ${isRegister ? '' : '<p><button type="button" class="link-btn" data-nav="forgot">Esqueci minha senha</button></p>'}
@@ -1608,6 +1632,11 @@ function authForm(isRegister) {
       me = out.user; renderNav(); toast(`Olá, ${me.name.split(' ')[0]}!`); navigateToView(me.mustChangePassword ? 'profile' : isCompanyUi() ? 'companyArea' : isStaff() ? 'dashboard' : 'clientArea');
       const pendingPlan = (() => { try { const v = sessionStorage.getItem('psi_pending_plan'); sessionStorage.removeItem('psi_pending_plan'); return v; } catch (_) { return null; } })();
       if (pendingPlan && !isStaff()) setTimeout(() => buyPlan(pendingPlan), 350);
+      const pendingBooking = consumePendingBooking();
+      if (pendingBooking && !isStaff() && !isCompanyUi()) {
+        pendingBookingRestore = pendingBooking; bookingEntryMode = 'avulsa'; bookingEntryRequested = true;
+        navigateToView('clientArea');
+      }
     } catch (err) {
       document.getElementById('authError').textContent = err.message;
       submitBtn.disabled = false; submitBtn.textContent = isRegister ? 'Criar conta' : 'Entrar';
@@ -1696,7 +1725,7 @@ async function activateForm(token = '') {
   });
 }
 function testProductCardHtml() {
-  if (!pub || pub.testProductEnabled !== true || !me || !(!isStaff() || hasRoleUi('administrador_geral'))) return '';
+  if (!me || !hasRoleUi('administrador_geral')) return '';
   return `<section class="card test-product-card" aria-label="Produto de teste interno">
     <div>
       <p class="eyebrow">Teste interno temporário</p>
@@ -1708,7 +1737,7 @@ function testProductCardHtml() {
   </section>`;
 }
 async function hydrateTestProductCards(autoCheck = true) {
-  if (!pub || pub.testProductEnabled !== true) return;
+  if (!me || !hasRoleUi('administrador_geral')) return;
   const cards = document.querySelectorAll('.test-product-card');
   if (!cards.length || !me) return;
   let latest = null;
@@ -1718,7 +1747,7 @@ async function hydrateTestProductCards(autoCheck = true) {
       const out = await api(`/api/payments/${latest.id}/check`, { method: 'POST' }).catch(() => null);
       if (out && out.confirmed) latest = (await api('/api/test-product/status')).latest;
     }
-  } catch (_) { /* status é complementar; card continua utilizável */ }
+  } catch (_) { document.querySelectorAll('.test-product-card').forEach(c => c.remove()); return; }
   cards.forEach(card => {
     const statusEl = card.querySelector('[data-test-status]');
     const actionsEl = card.querySelector('[data-test-actions]');
@@ -2158,7 +2187,7 @@ function openRescheduleModal({ id, service = '', slot = '', status = '', clientN
     }
     if (seq !== dayRequestSeq || !overlay.isConnected) return;
     const slots = (out.slots || []).filter(x => !slot || new Date(x).getTime() !== new Date(slot).getTime());
-    if (chosenSlot && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
+    if (chosenSlot && !$('mpSpecificToggle')?.checked && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
     if (!slots.length) {
       const next = out.nextAvailableDate;
       if (autoAdvance && next && next !== selectedDay && next >= bookingWindow.minDate && next <= bookingWindow.maxDate) {
@@ -2486,6 +2515,18 @@ async function clientDashboard() {
 
   // ---- Agendamento: calendário mensal -> horários do dia (sob demanda) ----
   selectedSlot = null;
+  const restore = pendingBookingRestore; pendingBookingRestore = null;
+  if (restore) {
+    if (pub.services.includes(restore.service)) selectedService = restore.service;
+    if (restore.psychologistId) selectedPsychologist = restore.psychologistId;
+    if (restore.slot && new Date(restore.slot) > new Date()) selectedSlot = restore.slot;
+    bookingEntryMode = 'avulsa'; bookingEntryRequested = true;
+    document.querySelectorAll('[data-service-choice]').forEach(x => {
+      const on = x.dataset.serviceChoice === selectedService;
+      x.classList.toggle('selected', on); x.setAttribute('aria-pressed', String(on));
+    });
+    const psychSel = document.getElementById('psicologo'); if (psychSel) psychSel.value = selectedPsychologist;
+  }
   if (!pub.services.includes(selectedService)) selectedService = pub.services[0];
   const psychs = data.psychologists || [];
   if (!psychs.some(x => x.id === selectedPsychologist)) selectedPsychologist = psychs[0] && psychs[0].id;
@@ -2512,7 +2553,7 @@ async function clientDashboard() {
 
   // Começa no primeiro dia com horário (ou hoje), já com o calendário aberto nele.
   const firstSlot = ((data.slotsByPsychologist && data.slotsByPsychologist[selectedPsychologist]) || data.slots || [])[0];
-  let selectedDay = firstSlot ? dayKey(firstSlot) : todayKey;
+  let selectedDay = (restore && restore.date) || (selectedSlot ? dayKey(selectedSlot) : firstSlot ? dayKey(firstSlot) : todayKey);
   if (selectedDay < bookingWindow.minDate) selectedDay = bookingWindow.minDate;
   let calYear = parseKey(selectedDay).y;
   let calMonth = parseKey(selectedDay).m;
@@ -2605,7 +2646,12 @@ async function clientDashboard() {
       if (seq !== monthRequestSeq) return;
       monthAvailability = out.days || {};
       renderCalendar();
-    } catch (_) { /* calendário continua utilizável pelas regras locais */ }
+    } catch (_) {
+      if (seq !== monthRequestSeq) return;
+      const grid = $('calendarGrid');
+      if (grid) grid.innerHTML = '<p class="error calendar-note" role="alert">Não foi possível carregar o calendário.</p><button type="button" class="btn" id="retryMonth">Tentar novamente</button>';
+      $('retryMonth')?.addEventListener('click', loadMonthAvailability);
+    }
   }
 
   function setCalendarMonth(y, m, focusKey = null) {
@@ -2634,6 +2680,7 @@ async function clientDashboard() {
     if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
   }
   function hideDayTimes() {
+    dayRequestSeq++;
     timesOpen = false;
     $('timesTitle').textContent = '2. Horários do dia';
     $('timeGroups').innerHTML = '<p class="muted">Toque em “Ver horários do dia” para abrir a grade deste dia.</p>';
@@ -2752,6 +2799,10 @@ async function clientDashboard() {
   });
   $('bookRecurrence')?.addEventListener('change', updateSummary);
   renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
+  if (restore && selectedSlot) {
+    const panel0 = $('bookingPanel'); if (panel0) panel0.hidden = false;
+    loadDayTimes();
+  }
   const panel = $('bookingPanel');
   const openBtn = $('openBooking');
   openBtn.addEventListener('click', () => {
@@ -4134,25 +4185,30 @@ function openManualScheduleModal(patient) {
     renderCalendar(focusKey);
     loadMonthAvailability();
   }
+  let manualMonthSeq = 0; let manualDaySeq = 0;
   async function loadMonthAvailability() {
     if (fallback || !psychologistId) return;
+    const seq = ++manualMonthSeq; const reqMonth = `${calYear}-${pad2(calMonth)}`; const reqPsych = psychologistId;
     try {
-      const out = await api(`/api/availability/month?month=${calYear}-${pad2(calMonth)}&psychologistId=${encodeURIComponent(psychologistId)}`);
+      const out = await api(`/api/availability/month?month=${reqMonth}&psychologistId=${encodeURIComponent(reqPsych)}`);
+      if (seq !== manualMonthSeq || reqPsych !== psychologistId || !overlay.isConnected) return;
       monthAvailability = out.days || {};
       renderCalendar();
-    } catch (e) { showFallback(e.message); }
+    } catch (e) { if (seq === manualMonthSeq && overlay.isConnected) showFallback(e.message); }
   }
   async function loadDayTimes() {
     if (fallback) return;
     const box = $('mpTimes');
     if (!psychologistId) { box.innerHTML = '<p class="muted">Nenhuma profissional disponível para agendar.</p>'; return; }
+    const seq = ++manualDaySeq; const reqDay = selectedDay; const reqPsych = psychologistId;
     box.innerHTML = '<p class="muted">Carregando horários…</p>';
     let out;
     try {
-      out = await api(`/api/availability/day?date=${selectedDay}&psychologistId=${encodeURIComponent(psychologistId)}`);
-    } catch (e) { showFallback(e.message); return; }
+      out = await api(`/api/availability/day?date=${reqDay}&psychologistId=${encodeURIComponent(reqPsych)}`);
+    } catch (e) { if (seq === manualDaySeq && overlay.isConnected) showFallback(e.message); return; }
+    if (seq !== manualDaySeq || reqDay !== selectedDay || reqPsych !== psychologistId || !overlay.isConnected) return;
     const slots = out.slots || [];
-    if (chosenSlot && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
+    if (chosenSlot && !$('mpSpecificToggle')?.checked && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
     timesOpen = true;
     const showBtn = $('mpShowTimes');
     if (showBtn) showBtn.textContent = 'Atualizar horários do dia';
@@ -4204,6 +4260,7 @@ function openManualScheduleModal(patient) {
     updateSummary();
   }
   function resetTimes() {
+    manualDaySeq++;
     chosenSlot = null;
     timesOpen = false;
     const box = $('mpTimes');
@@ -6506,7 +6563,8 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
     <button type="button" class="btn" id="pfClose" data-modal-own-close>Fechar</button></div>
     <div id="pfList"><p class="muted">Carregando arquivos…</p></div>
     <form id="pfForm" class="form-grid form-panel">
-      <label>Tipo<select name="category">
+      <label>Tipo<select name="category" required>
+        <option value="">Selecione o tipo</option>
         <option value="administrative">Administrativo</option>
         ${hasRoleUi('psicologo') ? '<option value="clinical">Clínico (só psicóloga/o atribuída/o)</option>' : ''}
       </select></label>
@@ -6526,11 +6584,14 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
         <div class="psych-row-main"><strong>${esc(f.filename)}</strong>
         <span class="muted small">${f.category === 'clinical' ? 'Clínico' : 'Administrativo'} · ${Math.ceil((f.size || 0) / 1024)} KB · ${fmtDate(f.createdAt)}${f.description ? ' · ' + esc(f.description) : ''}</span></div>
         <div class="row-actions"><a class="btn" href="/api/patient-files/${encodeURIComponent(f.id)}/download" download>Baixar</a>
-        <button type="button" class="btn danger-outline" data-pf-delete="${esc(f.id)}">Excluir</button></div></article>`).join('')
+        <button type="button" class="btn danger-outline" data-pf-delete="${esc(f.id)}" data-pf-category="${esc(f.category)}">${f.category === 'clinical' ? 'Arquivar' : 'Excluir'}</button></div></article>`).join('')
         : emptyState('Nenhum arquivo visível', 'Envie pelo formulário abaixo, conforme seu perfil.');
       overlay.querySelectorAll('[data-pf-delete]').forEach(btn => btn.addEventListener('click', async () => {
-        if (!await confirmModal('Excluir este arquivo do paciente?')) return;
-        try { await api(`/api/patient-files/${btn.dataset.pfDelete}`, { method: 'DELETE' }); toast('Arquivo excluído.'); load(); }
+        const clinical = btn.dataset.pfCategory === 'clinical';
+        const reason = clinical ? window.prompt('Motivo para arquivar o arquivo clínico:') : '';
+        if (clinical && (!reason || reason.trim().length < 5)) return;
+        if (!clinical && !await confirmModal('Excluir este arquivo do paciente?')) return;
+        try { const out = await api(`/api/patient-files/${btn.dataset.pfDelete}`, { method: 'DELETE', body: JSON.stringify({ reason: reason || '' }) }); toast(out.message || 'Arquivo excluído.'); load(); }
         catch (e) { toast(e.message); }
       }));
     } catch (e) { overlay.querySelector('#pfList').innerHTML = emptyState('Sem acesso aos arquivos', e.message); }
@@ -6979,22 +7040,22 @@ async function companyPortal() {
     </div>
     <div class="grid ux-quick-grid company-kpis">
       <article class="card"><span class="muted small">Funcionários ativos</span><strong class="stat">${active}</strong><small class="muted">${pending} aguardando aceite</small></article>
-      <article class="card"><span class="muted small">Sessões nesta semana</span><strong class="stat">${data.usage.totalSessions}</strong><small class="muted">subsídio ${money(data.usage.totalSubsidy)}</small></article>
+      <article class="card"><span class="muted small">Sessões na semana anterior</span><strong class="stat">${data.usage.totalSessions}</strong><small class="muted">subsídio ${money(data.usage.totalSubsidy)}</small></article>
       <article class="card"><span class="muted small">Subsídio do mês</span><strong class="stat">${money(c.monthSubsidy || 0)}</strong><small class="muted">${c.monthlyCap !== null && c.monthlyCap !== undefined ? `teto ${money(c.monthlyCap)}` : 'sem teto definido'}</small></article>
       <article class="card"><span class="muted small">Faturas pendentes</span><strong class="stat">${c.pendingInvoices || 0}</strong><small class="muted">${money(c.pendingInvoiceAmount || 0)}</small></article>
     </div>
     <section class="card ux-list-card">
       <div class="section-head"><h2>Funcionários cadastrados</h2><span class="muted small">${data.employees.length} registro(s)</span></div>
-      <label class="company-search">Buscar funcionário<input id="companyEmployeeSearch" type="search" placeholder="Nome, e-mail ou CPF mascarado" autocomplete="off"></label>
+      <label class="company-search">Buscar funcionário<input id="companyEmployeeSearch" type="search" placeholder="Nome do funcionário" autocomplete="off"></label>
       <div class="list-rows" id="companyEmployeeRows"></div>
     </section>
     <section class="card ux-list-card">
-      <div class="section-head"><h2>Utilização desta semana</h2>
+      <div class="section-head"><h2>Utilização da semana anterior</h2>
       <button type="button" class="btn" onclick="companySendReport()">Enviar relatório da semana anterior</button></div>
       <p class="muted small">Somente nome, quantidade de sessões e valor do subsídio. Sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.</p>
       ${data.usage.rows.length ? `<div class="table-wrap"><table class="responsive-table"><thead><tr><th>Funcionário</th><th>Sessões</th><th>Subsídio</th></tr></thead><tbody>
         ${data.usage.rows.map(r => `<tr><td data-label="Funcionário"><strong>${esc(r.name)}</strong></td><td data-label="Sessões">${r.sessions}</td><td data-label="Subsídio">${money(r.subsidy)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">Nenhuma sessão faturável nesta semana até agora.</p>'}
+      </tbody></table></div>` : '<p class="muted">Nenhuma sessão faturável na semana anterior.</p>'}
     </section>
     <section class="card ux-list-card">
       <h2>Relatórios enviados</h2>
@@ -7009,16 +7070,15 @@ async function companyPortal() {
   const rowsEl = document.getElementById('companyEmployeeRows');
   const renderRows = (q = '') => {
     const term = q.trim().toLowerCase();
-    const rows = data.employees.filter(e => !term || `${e.name} ${e.email} ${e.cpfMasked}`.toLowerCase().includes(term)).slice(0, 100);
+    const rows = data.employees.filter(e => !term || `${e.name}`.toLowerCase().includes(term)).slice(0, 100);
     rowsEl.innerHTML = rows.length ? rows.map(e => `
       <div class="list-row company-employee-row">
         <div><strong>${esc(e.name)}</strong> ${badge(statusLabel(e.status), e.status)}
-        <span class="muted small">${esc(e.email)} · ${esc(fmtPhone(e.phone))} · CPF ${esc(e.cpfMasked)}</span>
-        <span class="muted small">Uso: ${e.usageWeek}/1 nesta semana · ${e.usageMonth}/4 neste mês${e.status === 'pending_invite' ? ` · convite até ${fmtDateOnly(e.inviteExpiresAt)}` : ''}</span></div>
+        <span class="muted small">${e.status === 'pending_invite' ? `Convite aguardando aceite${e.inviteExpiresAt ? ` até ${fmtDateOnly(e.inviteExpiresAt)}` : ''}` : 'Dados de contato não são exibidos neste painel.'}</span></div>
         <div class="row-actions">
           ${e.status === 'pending_invite' ? `<button type="button" class="btn" onclick="companyResendInvite('${e.id}')">Reenviar convite</button>` : ''}
           ${e.status === 'active' ? `<button type="button" class="btn danger-outline" onclick="companyEmployeeStatus('${e.id}','inactive')">Desligar do convênio</button>` : ''}
-          ${e.status === 'inactive' && e.consentAt ? `<button type="button" class="btn" onclick="companyEmployeeStatus('${e.id}','active')">Reativar</button>` : ''}
+          ${e.status === 'inactive' ? `<button type="button" class="btn" onclick="companyEmployeeStatus('${e.id}','active')">Reenviar convite</button>` : ''}
         </div>
       </div>`).join('') : '<div class="empty-state"><strong>Nenhum funcionário encontrado</strong><p class="muted">Cadastre o primeiro funcionário para enviar o convite individual.</p></div>';
   };
@@ -7036,7 +7096,7 @@ window.openCompanyEmployeeForm = () => {
       <label>CPF<input name="cpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
       <label>Telefone / WhatsApp<input name="phone" required inputmode="tel" maxlength="20" placeholder="(31) 99999-9999"></label>
       <label class="span-2">E-mail do funcionário<input name="email" type="email" required maxlength="160" autocomplete="email" placeholder="funcionario@empresa.com.br"></label>
-      <p class="muted small span-2">O CPF é usado para evitar duplicidade e aparece mascarado no painel. A empresa não recebe conteúdo clínico.</p>
+      <p class="muted small span-2">O CPF é usado para evitar duplicidade e não aparece no painel. A empresa não recebe conteúdo clínico.</p>
       <p class="error small span-2" id="companyEmployeeError" role="alert"></p>
       <div class="modal-actions span-2"><button type="button" class="btn" onclick="closeCompanyModal()">Cancelar</button>
       <button type="submit" class="btn primary">Cadastrar e enviar convite</button></div>
@@ -7063,14 +7123,14 @@ window.companyResendInvite = async (id) => {
 window.companyEmployeeStatus = async (id, status) => {
   const ok = await confirmModal(status === 'inactive'
     ? 'Desligar este funcionário do convênio? Novos agendamentos pelo convênio e o benefício de familiares ficam inativos. Consultas já confirmadas continuam valendo.'
-    : 'Reativar este funcionário no convênio?', { danger: status === 'inactive', confirmLabel: status === 'inactive' ? 'Desligar' : 'Reativar' });
+    : 'Enviar novo convite? O benefício só reativa após o funcionário aceitar novamente o consentimento.', { danger: status === 'inactive', confirmLabel: status === 'inactive' ? 'Desligar' : 'Enviar convite' });
   if (!ok) return;
   try { const out = await api(`/api/company/employees/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }); toast(out.message); await companyPortal(); }
   catch (e) { toast(e.message); }
 };
 window.companySendReport = async () => {
   if (!await confirmModal('Enviar agora o relatório da semana anterior para o e-mail do RH? Ele contém somente nome, quantidade de sessões e valor do subsídio.')) return;
-  try { const out = await api('/api/company/report', { method: 'POST', body: JSON.stringify({ force: true }) }); toast(out.message); await companyPortal(); }
+  try { const out = await api('/api/company/report', { method: 'POST', body: JSON.stringify({}) }); toast(out.message); await companyPortal(); }
   catch (e) { toast(e.message); }
 };
 
@@ -7096,7 +7156,7 @@ async function companyInviteForm(token) {
         : `<label>Crie sua senha<input name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="Mínimo 10 caracteres, com letra e número"></label>
            <label>Confirmar senha<input name="confirmPassword" type="password" required minlength="10" autocomplete="new-password"></label>`}
       <label class="check"><input type="checkbox" name="consent" required><span>${esc(invite.consentText)}</span></label>
-      <label class="check"><input type="checkbox" name="termsAccepted" required><span>Li e aceito os <button type="button" class="link-btn" data-nav="terms">Termos e a política de privacidade</button>.</span></label>
+      <label class="check"><input type="checkbox" name="termsAccepted" required><span>Li e aceito os <button type="button" class="link-btn" data-open-terms>Termos e a política de privacidade</button>.</span></label>
       <p class="error small" id="companyInviteError" role="alert"></p>
       <button type="submit" class="btn primary btn-block" id="companyInviteSubmit">Aceitar e ativar benefício</button>
       <p class="muted small">Link pessoal, de uso único, válido até ${fmtDateOnly(invite.expiresAt)}. Não compartilhe.</p>
