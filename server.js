@@ -2662,6 +2662,7 @@ async function settleCompanyInvoice(invoice, mpBody, source) {
   invoice = await store.get('company_invoices', invoice.id).catch(() => invoice) || invoice;
   if (invoice.status === 'paid') {
     if (String(invoice.mpPaymentId||'') !== String(mpBody.id)) {
+      if ((invoice.mpDuplicateIds||[]).includes(String(mpBody.id))) return invoice;
       const dup=[...new Set([...(invoice.mpDuplicateIds||[]),String(mpBody.id)])];
       await audit(null,'company_invoice_duplicate_mp',`${invoice.id}:${mpBody.id}`);
       await notifyAdmin('Fatura de empresa paga em duplicidade — PSI Social','Duplicidade empresa',[`Fatura ${invoice.id} já paga e recebeu outro pagamento aprovado (${mpBody.id}), possivelmente boleto+Pix. Verifique reembolso.`]).catch(()=>null);
@@ -2715,7 +2716,8 @@ async function generateCompanyInvoice(company, periodStart, periodEnd, actor = n
     .sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)))[0] || null;
   const rows = corporateReportRows(appointments, users, company.id, periodStart, periodEnd, now);
   const eligibleIds = new Set(rows.flatMap(r => r.appointmentIds));
-  const eligible = appointments.filter(a => eligibleIds.has(a.id) && !a.corporate.invoiceId && Number(a.corporate.companyAmount || 0) > 0);
+  const cancelledInvoiceIds=new Set(invoices.filter(i=>i.status==='cancelled').map(i=>i.id));
+  const eligible = appointments.filter(a => eligibleIds.has(a.id) && (!a.corporate.invoiceId || cancelledInvoiceIds.has(a.corporate.invoiceId)) && Number(a.corporate.companyAmount || 0) > 0);
   const amount = roundMoney(eligible.reduce((s,a)=>s+Number(a.corporate.companyAmount || 0),0));
   if (!(amount > 0)) {
     if (!existing) return { invoice: null, reused: false, amount: 0, rows };
@@ -8351,6 +8353,7 @@ app.post('/api/admin/finance-entries/bulk-status', requireAuth(['administrador_g
     if (!entry) return res.status(404).json({ error: `Lançamento não encontrado: ${id}` });
     if (type && entry.type !== type) return res.status(400).json({ error: 'Todos os lançamentos selecionados devem ser do mesmo tipo.' });
     if (entry.status === 'cancelled') return res.status(409).json({ error: 'Lançamento cancelado não pode ser baixado.' });
+    if (entry.companyInvoiceId) return res.status(409).json({ error: 'Fatura de empresa só baixa pelo pagamento/reconciliação da fatura, não manualmente no financeiro.' });
     entries.push(entry);
   }
   const method = normalizePaymentMethod(body.paymentMethod || body.method || '');
@@ -8375,6 +8378,7 @@ app.post('/api/admin/finance-entries/bulk-status', requireAuth(['administrador_g
 app.patch('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
+  if (entry.companyInvoiceId) return res.status(409).json({ error: 'Lançamento de fatura de empresa não é editado manualmente; use a fatura/reconciliação.' });
   if (entry.status === 'cancelled') {
     return res.status(409).json({ error: 'Lançamento cancelado não pode ser editado nem ressuscitado. Crie um novo lançamento se necessário.', code: 'FINANCE_ENTRY_CANCELLED' });
   }
@@ -8452,6 +8456,7 @@ app.delete('/api/admin/finance-entries/:id', requireAuth(['administrador_geral',
   const entry = await store.get('finance_entries', req.params.id);
   if (!entry) return res.status(404).json({ error: 'Lançamento não encontrado.' });
   if (entry.appointmentId) return res.status(409).json({ error: 'Conta a receber automática da consulta não é excluída; cancele/ajuste o agendamento.' });
+  if (entry.companyInvoiceId) return res.status(409).json({ error: 'Lançamento de fatura de empresa não é excluído manualmente.' });
   if (entry.status === 'cancelled') return res.json({ ok: true, idempotent: true, message: 'Lançamento já estava cancelado.' });
   // Exclusão lógica auditada: sai das listas/relatórios, continua rastreável
   // pelo filtro de status "cancelados".
@@ -8562,7 +8567,11 @@ app.post('/api/admin/user-plans/:id/cancel', requireAuth(['administrador_geral',
   }
   const body = req.body || {};
   if (body.confirm !== true) return res.status(400).json({ error: 'Confirmação necessária: envie confirm=true após conferir cliente, créditos e valor de reembolso.', code: 'PLAN_CANCEL_CONFIRMATION_REQUIRED' });
-  const suggestion = planRefundSuggestion(plan);
+  const futureCreditAppts=(await store.all('appointments')).filter(a=>a.userPlanId===plan.id&&a.paymentMethod==='credit'&&['confirmed','held'].includes(a.status)&&new Date(a.slot)>new Date());
+  const effectiveRemaining=Number(plan.creditsRemaining||0)+futureCreditAppts.length;
+  const suggestion = effectiveRemaining>=Number(plan.creditsTotal||0)&&Number(plan.creditsTotal||0)>0
+    ? planRefundSuggestion(plan)
+    : { amount: roundMoney(Number(plan.price||0)*effectiveRemaining/Math.max(1,Number(plan.creditsTotal||1))), basis:`proporcional a ${effectiveRemaining} créditos não consumidos (inclui futuras canceladas)` };
   const refundAmount = body.refundAmount === undefined || body.refundAmount === null || body.refundAmount === ''
     ? suggestion.amount : roundMoney(body.refundAmount);
   if (!Number.isFinite(refundAmount) || refundAmount < 0) {
@@ -8571,7 +8580,8 @@ app.post('/api/admin/user-plans/:id/cancel', requireAuth(['administrador_geral',
   if (refundAmount > roundMoney(plan.price || 0) + 0.001) {
     return res.status(422).json({ error: `Reembolso maior que o valor do plano (${fmtBRL(plan.price || 0)}).` });
   }
-  if (Number(plan.creditsRemaining||0) < Number(plan.creditsTotal||0) && refundAmount > suggestion.amount + 0.001) {
+  if (plan.status==='review' && refundAmount>0) return res.status(409).json({ error:'Plano em revisão de estorno/contestação: resolva a revisão antes de registrar novo reembolso.' });
+  if (effectiveRemaining < Number(plan.creditsTotal||0) && refundAmount > suggestion.amount + 0.001) {
     return res.status(422).json({ error: `Crédito já usado: reembolso máximo proporcional é ${fmtBRL(suggestion.amount)}.` });
   }
   const note = cleanText(body.note || '', 500);
@@ -8581,7 +8591,6 @@ app.post('/api/admin/user-plans/:id/cancel', requireAuth(['administrador_geral',
     status: 'cancelled', creditsRemaining: 0, cancelledAt: nowIso(),
     cancelledBy: req.user.id, cancelRefundAmount: refundAmount, cancelNote: note,
   });
-  const futureCreditAppts=(await store.all('appointments')).filter(a=>a.userPlanId===plan.id&&a.paymentMethod==='credit'&&['confirmed','held'].includes(a.status)&&new Date(a.slot)>new Date());
   for (const fa of futureCreditAppts) {
     await store.update('appointments',fa.id,{status:'cancelled',remainingDue:0,cancelledAt:nowIso(),cancelledBy:req.user.id,cancelReason:'plan_cancelled',cancelPolicy:'Plano cancelado pela clínica: consulta futura com crédito cancelada.'});
     await audit(req.user,'appointment_cancelled_plan_cancel',`${fa.id}:plan=${plan.id}`);

@@ -87,7 +87,7 @@ async function main(){
   assert(refundPosts===1&&d.appointments.find(a=>a.id==='apptRefund').refundExecutedAmount===100,'refund pendente reconcilia sem novo POST');
   // plano: crédito usado, teto proporcional e cancela futura
   const pc=await req('POST','/api/admin/user-plans/plan1/cancel',{confirm:true,refundAmount:610},alogin.cookie);assert(pc.status===422,'plano com crédito usado não reembolsa integral');
-  const pc2=await req('POST','/api/admin/user-plans/plan1/cancel',{confirm:true,refundAmount:305},alogin.cookie);d=db();
+  const pc2=await req('POST','/api/admin/user-plans/plan1/cancel',{confirm:true,refundAmount:457.5},alogin.cookie);d=db();
   assert(pc2.status===200&&d.appointments.find(a=>a.id==='apptPlan').status==='cancelled','cancelar plano cancela consulta futura com crédito');
   console.log('TODOS OS TESTES PASSARAM');
  }catch(e){console.error(logs.slice(-4000));throw e;}
