@@ -41,3 +41,4 @@ Este repositório (`arkyhan/psi-social`) está **público por decisão expressa 
 - Campanha de parcerias: e-mails humanos em 8 variações, custo zero em destaque, consulta normal R$ 160, colaborador R$ 60 (60/0, 30/30 ou 0/60), até 2 dependentes a R$ 100 sem custeio da empresa, limite 1/semana e 4/mês, relatório semanal do RH. Sem mencionar laudo/conteúdo clínico nem teto de gastos no e-mail. Fila de 50/dia útil com opt-out; nunca reenviar para quem saiu.
 - Valor do convênio nunca aparece na página pública "Para empresas".
 - Dependências corrigidas na v121 (nodemailer 11.2.1, express 4.22.3, mysql2 3.27); Hostinger sem vulnerabilidades após a v125.
+- Apresentação de parcerias: link estável https://psisocialonline.com.br/apresentacao-parceria-empresas.pdf (DM e e-mail usam o mesmo; nunca trocar por link assinado, quebrou os links já enviados na v127). PDF sem "teto" nem "consentimento expresso"; valores R$ 160 normal, R$ 60 colaborador, dependentes até 2 a R$ 100.

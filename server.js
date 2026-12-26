@@ -9405,15 +9405,20 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   return { seeded: seedResult, recovery, attempted: 1, sent: sent ? 1 : 0, company: updated.company, status: updated.status, summary: companyOutreach.summary(await store.all('company_outreach')) };
 }
 async function cancelQueuedOutreach(email){ for(const q of await store.all('email_queue')){ if(q.type==='company_partnership_outreach' && cleanEmail(q.to)===email && ['pending','error','sending'].includes(q.status)) await store.update('email_queue',q.id,{status:'expired',payloadCipher:null,error:'opt_out'}).catch(()=>null); } }
-app.get('/api/company-outreach/presentation', rateLimit({ windowMs: 3600e3, max: 60, keyFn: ipKey('company-presentation') }), (req, res) => {
-  const email = cleanEmail(req.query.email || '');
-  if (!isEmail(email) || !companyOutreach.verifyPresentationToken(email, req.query.exp, req.query.token, sessionSecret())) {
-    return res.status(404).send('Apresentação não encontrada ou link expirado.');
-  }
-  res.setHeader('Cache-Control', 'private, no-store');
+// v129 (Willian, 26/12): o PDF precisa abrir pelo link ja enviado
+// nas DMs e nos e-mails. A v127 trocou a URL publica antiga por link
+// assinado e quebrou todos os links ja enviados (404). Restaurada a
+// URL antiga /apresentacao-parceria-empresas.pdf servindo o arquivo
+// de private/; a rota assinada continua aceita para e-mails da v127/v128.
+function sendCompanyPresentation(req, res) {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', 'inline; filename="PSI-Social-Parceria-Empresas.pdf"');
   return res.sendFile(path.join(__dirname, 'private', 'apresentacao-parceria-empresas.pdf'));
-});
+}
+app.get('/apresentacao-parceria-empresas.pdf', rateLimit({ windowMs: 3600e3, max: 120, keyFn: ipKey('company-presentation') }), sendCompanyPresentation);
+// Rota assinada da v127/v128: mesmo PDF, sem 404 por token vencido.
+app.get('/api/company-outreach/presentation', rateLimit({ windowMs: 3600e3, max: 120, keyFn: ipKey('company-presentation') }), sendCompanyPresentation);
 app.get('/api/company-outreach/opt-out', rateLimit({ windowMs: 3600e3, max: 30, keyFn: ipKey('company-optout') }), wrap(async (req, res) => {
   const email = cleanEmail(req.query.email || (req.body || {}).email || '');
   const token = cleanText(req.query.token || (req.body || {}).token || '', 200);
