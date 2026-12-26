@@ -6835,6 +6835,11 @@ async function openRefundModal(btn) {
         manualReference: String(data.manualReference || '').trim(),
         note: String(data.note || '').trim(), idempotencyKey: btn.dataset.idempotencyKey }),
     });
+    if (out.pending) {
+      submitBtn.disabled = false; submitBtn.textContent = 'Executar / registrar';
+      errorEl.textContent = out.error || 'Reembolso aguardando confirmação do Mercado Pago. Não repita: o sistema reconcilia automaticamente.';
+      return;
+    }
     unmountModal(overlay);
     toast(out.message || `Reembolso de ${money(value)} registrado.`);
     adminDashboard('finance');
