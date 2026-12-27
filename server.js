@@ -9636,11 +9636,18 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   if (attemptsToday >= companyOutreach.DAILY_LIMIT) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'limite_diario', summary: companyOutreach.summary(rows) };
   const lastAttempt = rows.filter(r => r.lastAttemptAt).map(r => new Date(r.lastAttemptAt).getTime()).sort((a,b)=>b-a)[0] || 0;
   if (!force && now.getTime() - lastAttempt < companyOutreach.SPACING_MS) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'espacamento', summary: companyOutreach.summary(rows) };
-  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error','uncertain'].includes(r.status) && Number(r.attempts || 0) < companyOutreach.MAX_ATTEMPTS && new Date(r.scheduledFor) <= now)
+  // v133: opt-out e e-mail ja enviado nunca entram na selecao (sem
+  // duplicar, sem enviar para quem saiu), mesmo se a linha estiver
+  // inconsistente na fila.
+  const blockedEmails = new Set(rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && (r.status === 'opted_out' || r.optedOutAt || ['sent','sending'].includes(r.status))).map(r => cleanEmail(r.email)));
+  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error','uncertain'].includes(r.status) && !r.optedOutAt && !blockedEmails.has(cleanEmail(r.email)) && Number(r.attempts || 0) < companyOutreach.MAX_ATTEMPTS && new Date(r.scheduledFor) <= now)
     .sort((a,b)=>String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || (a.priority-b.priority) || a.company.localeCompare(b.company,'pt-BR'))[0];
   if (!due) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'sem_pendentes', summary: companyOutreach.summary(rows) };
   const claimed = await store.updateIf('company_outreach', due.id, 'status', ['queued','error','uncertain'], { status: 'sending', sendingStartedAt: now.toISOString(), lastAttemptAt: now.toISOString(), attempts: Number(due.attempts || 0) + 1, error: '' });
-  if (!claimed || claimed.optedOutAt) return { seeded: seedResult, recovery, attempted: 0, sent: 0, skipped: 'claim_concorrente_ou_opt_out', summary: companyOutreach.summary(await store.all('company_outreach')) };
+  if (!claimed || claimed.optedOutAt) {
+    if (claimed && claimed.optedOutAt) await store.updateIf('company_outreach', claimed.id, 'status', ['sending'], { status: 'opted_out', sendingStartedAt: null, error: '' }).catch(() => null);
+    return { seeded: seedResult, recovery, attempted: 0, sent: 0, skipped: 'claim_concorrente_ou_opt_out', summary: companyOutreach.summary(await store.all('company_outreach')) };
+  }
   const msg = companyOutreach.outreachMessage(claimed, APP_URL, sessionSecret());
   let record = null; let timedOut = false;
   try {
