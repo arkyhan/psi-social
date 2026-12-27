@@ -1,7 +1,7 @@
 'use strict';
 const app = document.getElementById('app');
 const nav = document.getElementById('mainNav');
-let me = null, pub = null, panelMode = false, selectedSlot = null, selectedService = 'Terapia', selectedPsychologist = null;
+let me = null, pub = null, panelMode = false, selectedSlot = null, selectedSecondSlot = null, selectedService = 'Terapia', selectedPsychologist = null;
 const ROLE_LABELS_UI = { administrador_geral:'Administrador geral', administrativo:'Administrativo', rh:'RH', recepcao:'Recepção', psicologo:'Psicóloga/o', empresa:'Empresa parceira', cliente:'Cliente' };
 const PAYMENT_METHODS_UI = [['dinheiro','Dinheiro'],['pix','Pix'],['cartao_debito','Cartão de débito'],['cartao_credito','Cartão de crédito'],['transferencia','Transferência'],['boleto','Boleto'],['cheque','Cheque'],['outro','Outro']];
 const paymentMethodOptionsHtml = (selected = '', includeEmpty = true) => `${includeEmpty ? '<option value="">Não informar</option>' : ''}${PAYMENT_METHODS_UI.map(([v,l]) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${l}</option>`).join('')}`;
@@ -858,11 +858,12 @@ window.setClientBookingMode = (mode) => {
   if (planos) planos.hidden = mode !== 'planos';
   const head = document.getElementById('clientBookingSectionTitle');
   if (head) head.textContent = mode === 'corporate' ? 'Convênio da empresa: escolha dia e horário' : mode === 'family' ? 'Familiar vinculado: escolha dia e horário' : mode === 'quinzenal' ? 'Pacote quinzenal: escolha a primeira data e horário' : 'Consulta avulsa: escolha dia e horário';
+  document.dispatchEvent(new CustomEvent('psi-booking-mode', { detail: mode }));
   const note = document.getElementById('clientBookingChannelNote');
   if (note) {
     const co = window.__clientCompanyOverview || {};
     note.textContent = mode === 'quinzenal'
-      ? `Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. A segunda fica 15 dias depois da primeira, no mesmo horário.`
+      ? `Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. A segunda fica 15 dias depois da primeira, em horário livre que você escolhe naquele dia.`
       : mode === 'corporate' && co.membership
       ? `Valor do convênio: ${money(co.membership.price)}. Você paga ${money(co.membership.employeeAmount)}${co.membership.companyAmount ? ` e a empresa subsidia ${money(co.membership.companyAmount)}` : ''}. Limite: 1 por semana e 4 por mês. Uso atual: ${co.membership.usageWeek}/1 nesta semana e ${co.membership.usageMonth}/4 neste mês.`
       : mode === 'family' && co.familyBenefit
@@ -905,7 +906,20 @@ function paginationHtml(meta, handler, kind, label = 'registros') {
 /* Escolha inicial do Agendar: consulta avulsa ou plano de créditos.
    Preços factuais, sem promoção/chamariz; Bruna/CRP identificados. */
 const biweeklyPackageInfo = () => (pub && pub.biweeklyPackage) || { id: 'quinzenal-2', name: 'Pacote quinzenal', appointments: 2, price: 200, perAppointment: 100, intervalDays: 15 };
-const packageSecondSlot = (slot) => slot ? new Date(new Date(slot).getTime() + 15 * 864e5).toISOString() : '';
+const packageSecondDayKey = (slot) => { if (!slot) return ''; const [y, m, d] = dayKey(slot).split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + 15)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`; };
+const packageSecondDayLong = (slot) => slot ? fmtDayLong(new Date(new Date(slot).getTime() + 15 * 864e5).toISOString()) : '';
+// Grade de horários livres de um dia (reusada na 2ª consulta do pacote).
+function daySlotGridHtml(schedule, selected, attr) {
+  const label = { livre: 'Livre', ocupado: 'Ocupado', indisponivel: 'Indisponível' };
+  const cell = (item) => {
+    const free = item.status === 'livre';
+    const on = free && item.slot === selected;
+    return `<button type="button" class="day-slot ${item.status} ${on ? 'selected' : ''}" ${free ? `${attr}="${esc(item.slot)}"` : 'disabled'} aria-pressed="${on}" aria-label="${item.hour} horas, ${label[item.status]}"><strong>${esc(fmtTime(item.slot) || `${item.hour}:00`)}</strong><span>${label[item.status]}</span></button>`;
+  };
+  return `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
+    <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
+    <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>`;
+}
 const packageBadgeHtml = (a) => a && a.packageId ? `<span class="badge">Pacote quinzenal ${a.packageIndex || ''}/${a.packageOccurrences || 2}</span>` : '';
 function bookingChoiceHtml(selected = null, credits = 0, company = null) {
   const pkg = biweeklyPackageInfo();
@@ -917,7 +931,7 @@ function bookingChoiceHtml(selected = null, credits = 0, company = null) {
     </button>
     <button type="button" class="booking-choice ${selected === 'quinzenal' ? 'selected' : ''}" aria-pressed="${selected === 'quinzenal'}" data-booking-choice="quinzenal">
       <strong>Pacote quinzenal</strong>
-      <span>2 consultas por ${money(pkg.price)}, pagas de uma vez. Você escolhe a primeira data e a segunda fica 15 dias depois, no mesmo horário.</span>
+      <span>2 consultas por ${money(pkg.price)}, pagas de uma vez. Você escolhe a primeira data e o horário da segunda, 15 dias depois.</span>
       <span class="booking-choice-cta">Escolher dia e hora →</span>
     </button>
     <button type="button" class="booking-choice ${selected === 'planos' ? 'selected' : ''}" aria-pressed="${selected === 'planos'}" data-booking-choice="planos">
@@ -960,14 +974,14 @@ function termsHtml() {
     <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
     <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
     <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
-    <h2>Pacote quinzenal</h2><p>O pacote quinzenal reúne 2 consultas por ${money(pkg.price)}, pagas de uma vez na contratação. As duas datas são escolhidas na compra: a segunda consulta fica 15 dias depois da primeira, no mesmo horário. Para cancelamento e reembolso, cada consulta do pacote vale ${money(pkg.perAppointment)} e segue a escala de cancelamento destes Termos. Remarcar ou cancelar uma das consultas não altera a outra.</p>
+    <h2>Pacote quinzenal</h2><p>O pacote quinzenal reúne 2 consultas por ${money(pkg.price)}, pagas de uma vez na contratação. As duas datas são escolhidas na compra: a segunda consulta fica 15 dias depois da primeira, em horário livre escolhido na compra. Para cancelamento e reembolso, cada consulta do pacote vale ${money(pkg.perAppointment)} e segue a escala de cancelamento destes Termos. Remarcar ou cancelar uma das consultas não altera a outra.</p>
     <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
     <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
     <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
     <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
     <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
     <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.4')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.5')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
     </div>`;
   }
 function openTermsModal() {
@@ -1220,7 +1234,7 @@ const guestBookingState = (() => {
   return {
     service: saved.service || selectedService || 'Terapia',
     psychologistId: saved.psychologistId || '',
-    date: saved.date || '', slot: saved.slot || '',
+    date: saved.date || '', slot: saved.slot || '', secondSlot: saved.secondSlot || '',
     month: saved.month || '', mode: saved.mode || '', name: '', email: '', phone: '', termsAccepted: false,
   };
 })();
@@ -1228,7 +1242,7 @@ function saveGuestBookingChoices() {
   try {
     sessionStorage.setItem('psiGuestBooking', JSON.stringify({
       service: guestBookingState.service, psychologistId: guestBookingState.psychologistId,
-      date: guestBookingState.date, slot: guestBookingState.slot, month: guestBookingState.month, mode: guestBookingState.mode,
+      date: guestBookingState.date, slot: guestBookingState.slot, secondSlot: guestBookingState.secondSlot, month: guestBookingState.month, mode: guestBookingState.mode,
     }));
   } catch (_) {}
 }
@@ -1236,7 +1250,7 @@ function rememberPendingBooking() {
   saveGuestBookingChoices();
   try { sessionStorage.setItem('psi_pending_booking', JSON.stringify({
     service: guestBookingState.service, psychologistId: guestBookingState.psychologistId,
-    date: guestBookingState.date, slot: guestBookingState.slot, month: guestBookingState.month, mode: guestBookingState.mode,
+    date: guestBookingState.date, slot: guestBookingState.slot, secondSlot: guestBookingState.secondSlot, month: guestBookingState.month, mode: guestBookingState.mode,
   })); } catch (_) {}
 }
 function consumePendingBooking() {
@@ -1277,7 +1291,8 @@ async function guestBooking() {
   }
   const psychologists = pub.psychologists || [];
   if (!psychologists.some(x => x.id === guestBookingState.psychologistId)) guestBookingState.psychologistId = psychologists[0]?.id || '';
-  if (guestBookingState.slot && new Date(guestBookingState.slot) <= new Date()) guestBookingState.slot = '';
+  if (guestBookingState.slot && new Date(guestBookingState.slot) <= new Date()) { guestBookingState.slot = ''; guestBookingState.secondSlot = ''; }
+  if (guestBookingState.secondSlot && (!guestBookingState.slot || dayKey(guestBookingState.secondSlot) !== packageSecondDayKey(guestBookingState.slot))) guestBookingState.secondSlot = '';
   const psych = psychologists.find(x => x.id === guestBookingState.psychologistId) || psychologists[0] || pub.psychologist;
   const bookingWindow = pub.bookingWindow || { minDate: new Date().toISOString().slice(0, 10), maxDate: '9999-12-31' };
   if (!['avulsa', 'quinzenal'].includes(bookingEntryMode)) {
@@ -1329,7 +1344,7 @@ async function guestBooking() {
         ${(pub.services || []).map(service => `<button type="button" class="guest-choice ${guestBookingState.service === service ? 'selected' : ''}" aria-pressed="${guestBookingState.service === service}" data-guest-service="${esc(service)}"><strong>${esc(service)}</strong><span>${esc(SERVICE_INFO[service] || '')}</span></button>`).join('')}
       </div>
       ${bookingEntryMode === 'quinzenal'
-        ? `<p class="muted small">Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. Escolha a primeira data e horário; a segunda consulta fica 15 dias depois, no mesmo horário.</p>`
+        ? `<p class="muted small">Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. Escolha a primeira data e horário e depois o horário da segunda consulta, 15 dias depois.</p>`
         : `<p class="muted small">Consulta avulsa: primeira ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Plano de créditos é opcional: toque em “Trocar” acima para ver os planos.</p>`}
     </section>
     <section class="card guest-step-card">
@@ -1350,6 +1365,11 @@ async function guestBooking() {
       <h2 id="guestTimesTitle">3. Hora</h2>
       <p class="muted small">Horário de Brasília. Só horários <strong>livres</strong> podem ser marcados; ocupados e indisponíveis aparecem desativados. A pré-marcação segura o horário por 10 minutos enquanto o pagamento é concluído.</p>
       <div class="guest-times" id="guestTimes" aria-label="Horários do dia"></div>
+    </section>
+    <section class="card guest-step-card" id="guestSecondCard" hidden>
+      <h2 id="guestSecondTitle">4. Horário da segunda consulta</h2>
+      <p class="muted small">A segunda consulta do pacote é <strong>15 dias depois</strong> da primeira. Escolha um horário livre nesse dia — não precisa ser o mesmo horário.</p>
+      <div class="guest-times" id="guestSecondTimes" aria-label="Horários da segunda consulta"></div>
     </section>
     <div class="guest-booking-footer">
       <div class="guest-booking-summary" id="guestBookingSummary" role="status"></div>
@@ -1386,11 +1406,14 @@ async function guestBooking() {
     saveGuestBookingChoices();
   };
   const renderSummary = () => {
-    const ready = Boolean(guestBookingState.service && guestBookingState.date && guestBookingState.slot);
+    const packageReady = bookingEntryMode !== 'quinzenal' || Boolean(guestBookingState.secondSlot);
+    const ready = Boolean(guestBookingState.service && guestBookingState.date && guestBookingState.slot && packageReady);
     summaryEl.innerHTML = ready
       ? bookingEntryMode === 'quinzenal'
-        ? `<strong>Pacote quinzenal · ${esc(guestBookingState.service)}</strong><span>1ª: ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))} · 2ª: ${esc(fmtDayLong(packageSecondSlot(guestBookingState.slot)))} às ${esc(fmtTime(guestBookingState.slot))} · ${money(biweeklyPackageInfo().price)} de uma vez</span>`
+        ? `<strong>Pacote quinzenal · ${esc(guestBookingState.service)}</strong><span>1ª: ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))} · 2ª: ${esc(fmtDayLong(guestBookingState.secondSlot))} às ${esc(fmtTime(guestBookingState.secondSlot))} · ${money(biweeklyPackageInfo().price)} de uma vez</span>`
         : `<strong>${esc(guestBookingState.service)}</strong><span>${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</span>`
+      : bookingEntryMode === 'quinzenal' && guestBookingState.slot && !guestBookingState.secondSlot
+        ? `<strong>1ª consulta: ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</strong><span>Agora escolha o horário da 2ª consulta, em ${esc(packageSecondDayLong(guestBookingState.slot))}.</span>`
       : guestBookingState.date && !timesOpen
         ? `<strong>${esc(guestBookingState.service)} · ${esc(longDate(guestBookingState.date))}</strong><span>Toque em “Ver horários do dia”.</span>`
         : '<strong>Escolha tipo, dia e hora</strong><span>Depois toque em Finalizar.</span>';
@@ -1405,7 +1428,7 @@ async function guestBooking() {
       const out = await api(`/api/availability/day?date=${encodeURIComponent(reqDate)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
       if (seq !== guestDaySeq || reqDate !== guestBookingState.date || reqPsych !== guestBookingState.psychologistId || !timesEl.isConnected) return;
       const slots = out.slots || [];
-      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) { guestBookingState.slot = ''; saveGuestBookingChoices(); }
+      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) { guestBookingState.slot = ''; guestBookingState.secondSlot = ''; saveGuestBookingChoices(); }
       const schedule = (out.schedule && out.schedule.length)
         ? out.schedule
         : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
@@ -1421,6 +1444,7 @@ async function guestBooking() {
         <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
         ${freeCount ? '' : `<p class="muted">${out.reason === 'closed' || out.reason === 'holiday' ? 'A clínica está fechada neste dia.' : out.reason === 'weekend' ? 'Sem atendimento em fim de semana.' : 'Nenhum horário livre neste dia.'}${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
       timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
+        if (guestBookingState.slot !== btn.dataset.guestSlot) guestBookingState.secondSlot = '';
         guestBookingState.slot = btn.dataset.guestSlot;
         saveGuestBookingChoices();
         timesEl.querySelectorAll('[data-guest-slot]').forEach(x => {
@@ -1428,11 +1452,48 @@ async function guestBooking() {
           x.setAttribute('aria-pressed', String(x === btn));
         });
         renderSummary();
+        renderSecondTimes();
       }));
     } catch (err) {
       if (seq !== guestDaySeq || !timesEl.isConnected) return;
       timesEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetryTimes">Tentar novamente</button>`;
       document.getElementById('guestRetryTimes')?.addEventListener('click', renderTimes);
+    }
+    renderSummary();
+  }
+  let guestSecondSeq = 0;
+  async function renderSecondTimes() {
+    const card = document.getElementById('guestSecondCard');
+    const box = document.getElementById('guestSecondTimes');
+    if (!card || !box) return;
+    if (bookingEntryMode !== 'quinzenal' || !guestBookingState.slot) { card.hidden = true; return; }
+    card.hidden = false;
+    const secondDay = packageSecondDayKey(guestBookingState.slot);
+    document.getElementById('guestSecondTitle').textContent = `4. Segunda consulta — ${packageSecondDayLong(guestBookingState.slot)}`;
+    box.innerHTML = '<p class="muted">Carregando horários…</p>';
+    const seq = ++guestSecondSeq; const reqPsych = guestBookingState.psychologistId;
+    try {
+      const out = await api(`/api/availability/day?date=${encodeURIComponent(secondDay)}&psychologistId=${encodeURIComponent(reqPsych || '')}`);
+      if (seq !== guestSecondSeq || !box.isConnected || packageSecondDayKey(guestBookingState.slot) !== secondDay) return;
+      const slots = out.slots || [];
+      if (guestBookingState.secondSlot && !slots.includes(guestBookingState.secondSlot)) { guestBookingState.secondSlot = ''; saveGuestBookingChoices(); }
+      const schedule = (out.schedule && out.schedule.length) ? out.schedule
+        : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+      box.innerHTML = daySlotGridHtml(schedule, guestBookingState.secondSlot, 'data-guest-second-slot')
+        + (slots.length ? '' : `<p class="muted">Nenhum horário livre em ${esc(packageSecondDayLong(guestBookingState.slot))}. Escolha outra data para a primeira consulta.</p>`);
+      box.querySelectorAll('[data-guest-second-slot]').forEach(btn => btn.addEventListener('click', () => {
+        guestBookingState.secondSlot = btn.dataset.guestSecondSlot;
+        saveGuestBookingChoices();
+        box.querySelectorAll('[data-guest-second-slot]').forEach(x => {
+          x.classList.toggle('selected', x === btn);
+          x.setAttribute('aria-pressed', String(x === btn));
+        });
+        renderSummary();
+      }));
+    } catch (err) {
+      if (seq !== guestSecondSeq || !box.isConnected) return;
+      box.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetrySecond">Tentar novamente</button>`;
+      document.getElementById('guestRetrySecond')?.addEventListener('click', renderSecondTimes);
     }
     renderSummary();
   }
@@ -1471,6 +1532,7 @@ async function guestBooking() {
     calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', () => {
       guestBookingState.date = btn.dataset.guestDate;
       guestBookingState.slot = '';
+      guestBookingState.secondSlot = '';
       timesOpen = false;
       timesCard.hidden = true;
       saveGuestBookingChoices();
@@ -1508,6 +1570,7 @@ async function guestBooking() {
   renderDayBar();
   await renderCalendar();
   if (timesOpen) await renderTimes();
+  await renderSecondTimes();
 }
 function guestBookingPayload() {
   return {
@@ -1515,7 +1578,7 @@ function guestBookingPayload() {
     psychologistId: guestBookingState.psychologistId || undefined,
     name: guestBookingState.name.trim(),
     email: guestBookingState.email.trim(), phone: guestBookingState.phone.replace(/\D/g, ''),
-    ...(bookingEntryMode === 'quinzenal' || guestBookingState.mode === 'quinzenal' ? { bookingPackage: biweeklyPackageInfo().id } : {}),
+    ...(bookingEntryMode === 'quinzenal' || guestBookingState.mode === 'quinzenal' ? { bookingPackage: biweeklyPackageInfo().id, secondSlot: guestBookingState.secondSlot } : {}),
     termsAccepted: guestBookingState.termsAccepted === true,
     verificationCode: guestBookingState.verificationCode || undefined,
   };
@@ -1527,7 +1590,7 @@ function openGuestQuickRegisterModal() {
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
     </div>
-    <p class="guest-register-choice"><strong>${bookingEntryMode === 'quinzenal' ? `Pacote quinzenal · ${esc(guestBookingState.service)}` : esc(guestBookingState.service)}</strong><span>${bookingEntryMode === 'quinzenal' ? `1ª consulta: ${esc(fmtDate(guestBookingState.slot))} · 2ª consulta: ${esc(fmtDate(packageSecondSlot(guestBookingState.slot)))} · ${money(biweeklyPackageInfo().price)} de uma vez` : esc(fmtDate(guestBookingState.slot))}</span><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
+    <p class="guest-register-choice"><strong>${bookingEntryMode === 'quinzenal' ? `Pacote quinzenal · ${esc(guestBookingState.service)}` : esc(guestBookingState.service)}</strong><span>${bookingEntryMode === 'quinzenal' ? `1ª consulta: ${esc(fmtDate(guestBookingState.slot))} · 2ª consulta: ${esc(fmtDate(guestBookingState.secondSlot))} · ${money(biweeklyPackageInfo().price)} de uma vez` : esc(fmtDate(guestBookingState.slot))}</span><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
         <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
@@ -1589,7 +1652,7 @@ function openGuestQuickRegisterModal() {
         actionsEl.querySelector('[data-guest-login]').addEventListener('click', () => { syncState(); rememberPendingBooking(); unmountModal(overlay); navigateToView('login'); });
       } else if (err.code === 'SLOT_UNAVAILABLE') {
         actionsEl.innerHTML = '<button type="button" class="btn btn-block" data-guest-change-slot>Escolher outro horário</button>';
-        actionsEl.querySelector('[data-guest-change-slot]').addEventListener('click', () => { syncState(); guestBookingState.slot = ''; saveGuestBookingChoices(); unmountModal(overlay); guestBooking(); });
+        actionsEl.querySelector('[data-guest-change-slot]').addEventListener('click', () => { syncState(); guestBookingState.slot = ''; guestBookingState.secondSlot = ''; saveGuestBookingChoices(); unmountModal(overlay); guestBooking(); });
       }
       submitBtn.disabled = false;
       submitBtn.textContent = 'Ir para o pagamento';
@@ -2474,6 +2537,12 @@ async function clientDashboard() {
         </div>
       </div>
 
+      <section class="card guest-step-card" id="clientSecondCard" hidden>
+        <h2 id="clientSecondTitle">3. Horário da segunda consulta</h2>
+        <p class="muted small">A segunda consulta do pacote é <strong>15 dias depois</strong> da primeira. Escolha um horário livre nesse dia — não precisa ser o mesmo horário.</p>
+        <div class="guest-times" id="clientSecondTimes" aria-label="Horários da segunda consulta"></div>
+      </section>
+
       <div class="booking-footer" aria-live="polite">
         <div class="booking-chosen">
           <strong id="sumWhen">Nenhum horário escolhido</strong>
@@ -2539,12 +2608,13 @@ async function clientDashboard() {
     <div class="row-actions">${await payButton(p)}</div></div>`))).join('');
 
   // ---- Agendamento: calendário mensal -> horários do dia (sob demanda) ----
-  selectedSlot = null;
+  selectedSlot = null; selectedSecondSlot = null;
   const restore = pendingBookingRestore; pendingBookingRestore = null;
   if (restore) {
     if (pub.services.includes(restore.service)) selectedService = restore.service;
     if (restore.psychologistId) selectedPsychologist = restore.psychologistId;
     if (restore.slot && new Date(restore.slot) > new Date()) selectedSlot = restore.slot;
+    if (selectedSlot && restore.secondSlot && dayKey(restore.secondSlot) === packageSecondDayKey(selectedSlot)) selectedSecondSlot = restore.secondSlot;
     bookingEntryMode = restore.mode === 'quinzenal' ? 'quinzenal' : 'avulsa'; bookingEntryRequested = true;
     document.querySelectorAll('[data-service-choice]').forEach(x => {
       const on = x.dataset.serviceChoice === selectedService;
@@ -2594,11 +2664,13 @@ async function clientDashboard() {
     const packageMode = bookingEntryMode === 'quinzenal';
     $('sumWhen').textContent = selectedSlot
       ? packageMode
-        ? `Pacote quinzenal — 1ª: ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)} · 2ª: ${fmtDayLong(packageSecondSlot(selectedSlot))} às ${fmtTime(selectedSlot)}`
+        ? selectedSecondSlot
+          ? `Pacote quinzenal — 1ª: ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)} · 2ª: ${fmtDayLong(selectedSecondSlot)} às ${fmtTime(selectedSecondSlot)}`
+          : `Pacote quinzenal — 1ª: ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)} · escolha o horário da 2ª em ${packageSecondDayLong(selectedSlot)}`
         : `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''}`
       : 'Nenhum horário escolhido';
     const channelMode = ['corporate','family'].includes(bookingEntryMode);
-    $('bookPay').disabled = !selectedSlot || (!channelMode && !packageMode && occ > 1);
+    $('bookPay').disabled = !selectedSlot || (packageMode && !selectedSecondSlot) || (!channelMode && !packageMode && occ > 1);
     const co = window.__clientCompanyOverview;
     $('bookPay').textContent = bookingEntryMode === 'corporate'
       ? (co?.membership?.employeeAmount > 0 ? `Agendar pelo convênio e pagar ${money(co.membership.employeeAmount)}` : 'Confirmar pelo convênio')
@@ -2717,6 +2789,39 @@ async function clientDashboard() {
     $('timeGroups').innerHTML = '<p class="muted">Toque em “Ver horários do dia” para abrir a grade deste dia.</p>';
     renderDayBar();
   }
+  let secondRequestSeq = 0;
+  async function loadSecondTimes() {
+    const card = $('clientSecondCard'); const box = $('clientSecondTimes');
+    if (!card || !box) return;
+    if (bookingEntryMode !== 'quinzenal' || !selectedSlot) { card.hidden = true; return; }
+    card.hidden = false;
+    const secondDay = packageSecondDayKey(selectedSlot);
+    $('clientSecondTitle').textContent = `3. Segunda consulta — ${packageSecondDayLong(selectedSlot)}`;
+    box.innerHTML = '<p class="muted">Carregando horários…</p>';
+    const seq = ++secondRequestSeq;
+    try {
+      const out = await api(`/api/availability/day?date=${secondDay}&psychologistId=${encodeURIComponent(selectedPsychologist || '')}`);
+      if (seq !== secondRequestSeq || !box.isConnected || packageSecondDayKey(selectedSlot) !== secondDay) return;
+      const slots = out.slots || [];
+      if (selectedSecondSlot && !slots.includes(selectedSecondSlot)) { selectedSecondSlot = null; updateSummary(); }
+      const schedule = (out.schedule && out.schedule.length) ? out.schedule
+        : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+      box.innerHTML = daySlotGridHtml(schedule, selectedSecondSlot, 'data-second-slot')
+        + (slots.length ? '' : `<p class="muted">Nenhum horário livre em ${esc(packageSecondDayLong(selectedSlot))}. Escolha outra data para a primeira consulta.</p>`);
+      box.querySelectorAll('[data-second-slot]').forEach(b => b.addEventListener('click', () => {
+        selectedSecondSlot = b.dataset.secondSlot;
+        box.querySelectorAll('[data-second-slot]').forEach(x => {
+          const on = x === b; x.classList.toggle('selected', on); x.setAttribute('aria-pressed', on);
+        });
+        updateSummary();
+      }));
+    } catch (err) {
+      if (seq !== secondRequestSeq || !box.isConnected) return;
+      box.innerHTML = `<p class="muted">Não foi possível carregar os horários. ${esc(err.message)}</p><button type="button" class="btn" id="retrySecondDay">Tentar de novo</button>`;
+      $('retrySecondDay').addEventListener('click', loadSecondTimes);
+    }
+    updateSummary();
+  }
   async function loadDayTimes() {
     timesOpen = true;
     renderDayBar();
@@ -2737,7 +2842,7 @@ async function clientDashboard() {
     }
     if (seq !== dayRequestSeq) return;
     const slots = out.slots || [];
-    if (selectedSlot && !slots.includes(selectedSlot)) { selectedSlot = null; updateSummary(); }
+    if (selectedSlot && !slots.includes(selectedSlot)) { selectedSlot = null; selectedSecondSlot = null; updateSummary(); }
     const schedule = (out.schedule && out.schedule.length)
       ? out.schedule
       : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
@@ -2762,22 +2867,25 @@ async function clientDashboard() {
       loadDayTimes(); updateSummary();
     });
     box.querySelectorAll('[data-slot]').forEach(b => b.addEventListener('click', () => {
+      if (selectedSlot !== b.dataset.slot) selectedSecondSlot = null;
       selectedSlot = b.dataset.slot;
       box.querySelectorAll('[data-slot]').forEach(x => {
         const on = x === b; x.classList.toggle('selected', on); x.setAttribute('aria-pressed', on);
       });
       updateSummary();
+      loadSecondTimes();
     }));
   }
 
   function selectDay(key) {
     selectedDay = key;
-    selectedSlot = null;
+    selectedSlot = null; selectedSecondSlot = null;
     renderCalendar(key);
     hideDayTimes();
     updateSummary();
   }
   $('showDayTimes').addEventListener('click', loadDayTimes);
+  document.addEventListener('psi-booking-mode', () => { updateSummary(); loadSecondTimes(); });
 
   $('calPrev').addEventListener('click', () => setCalendarMonth(calYear, calMonth - 1));
   $('calNext').addEventListener('click', () => setCalendarMonth(calYear, calMonth + 1));
@@ -2824,7 +2932,7 @@ async function clientDashboard() {
   }));
   const psychSelect = $('psicologo');
   if (psychSelect) psychSelect.addEventListener('change', () => {
-    selectedPsychologist = psychSelect.value; selectedSlot = null;
+    selectedPsychologist = psychSelect.value; selectedSlot = null; selectedSecondSlot = null;
     monthAvailability = {};
     renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   });
@@ -2833,6 +2941,7 @@ async function clientDashboard() {
   if (restore && selectedSlot) {
     const panel0 = $('bookingPanel'); if (panel0) panel0.hidden = false;
     loadDayTimes();
+    loadSecondTimes();
   }
   const panel = $('bookingPanel');
   const openBtn = $('openBooking');
@@ -2855,13 +2964,14 @@ async function clientDashboard() {
 
   const book = async (useCredit) => {
     if (!selectedSlot) return toast('Escolha dia e horário.');
+    if (bookingEntryMode === 'quinzenal' && !selectedSecondSlot) { loadSecondTimes(); return toast('Escolha também o horário da segunda consulta, 15 dias depois.'); }
     $('bookError').textContent = '';
     $('bookPay').disabled = true; const bc = $('bookCredit'); if (bc) bc.disabled = true;
     try {
       const occ = Number($('bookRecurrence')?.value || 1);
       const channel = ['corporate','family'].includes(bookingEntryMode) ? bookingEntryMode : null;
       const packageMode = bookingEntryMode === 'quinzenal';
-      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit: channel || packageMode ? false : useCredit, psychologistId: selectedPsychologist, ...(channel ? { bookingChannel: channel } : {}), ...(packageMode ? { bookingPackage: biweeklyPackageInfo().id } : {}), ...(!channel && !packageMode && occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
+      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit: channel || packageMode ? false : useCredit, psychologistId: selectedPsychologist, ...(channel ? { bookingChannel: channel } : {}), ...(packageMode ? { bookingPackage: biweeklyPackageInfo().id, secondSlot: selectedSecondSlot } : {}), ...(!channel && !packageMode && occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
       toast(out.message || 'Consulta confirmada com crédito!');
       if (out.payment) checkout(out.payment.id); else await views.clientArea();
     } catch (err) {

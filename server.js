@@ -142,10 +142,11 @@ const PAYMENT_WAIT_MINUTES = 10; // espera do pagamento: não pagou, operação 
 const PAYMENT_WAIT_MS = PAYMENT_WAIT_MINUTES * 60e3;
 const paymentWaitExpiresAt = (from = Date.now()) => new Date(from + PAYMENT_WAIT_MS).toISOString();
 const PRICES = { first: 100, follow: 160, deposit: 80 };
-// v130 (aprovado por Willian/Bruna em 2026-12-26): pacote quinzenal de
-// 2 consultas por R$ 200 pagos de uma vez. As duas datas nascem na compra
-// (segunda = primeira + 15 dias, mesmo horário); cada consulta vale
-// R$ 100 para remarcação/cancelamento/reembolso, sem quebrar a outra.
+// v130/v132 (aprovado por Willian/Bruna): pacote quinzenal de 2 consultas
+// por R$ 200 pagos de uma vez. Segunda consulta exatamente 15 dias depois,
+// em horário livre escolhido pelo cliente naquele dia (não precisa ser o
+// mesmo horário); cada consulta vale R$ 100 para remarcação/cancelamento/
+// reembolso, sem quebrar a outra.
 const BIWEEKLY_PACKAGE = { id: 'quinzenal-2', name: 'Pacote quinzenal', appointments: 2, price: 200, perAppointment: 100, intervalDays: 15 };
 const isBiweeklyPackagePayment = (payment) => Boolean(payment && payment.type === 'biweekly_package');
 const paymentAppointmentIds = (payment) => [...new Set([
@@ -153,11 +154,22 @@ const paymentAppointmentIds = (payment) => [...new Set([
   ...(payment?.appointmentId ? [payment.appointmentId] : []),
 ].filter(Boolean))];
 const paymentCoversAppointment = (payment, appointmentId) => paymentAppointmentIds(payment).includes(appointmentId);
-const biweeklyPackageSlots = (first) => [first, new Date(first.getTime() + BIWEEKLY_PACKAGE.intervalDays * 86400e3)];
+// Valida o segundo horário do pacote: obrigatório, futuro e no dia exato
+// primeira + 15 dias (dia da clínica), em qualquer horário livre da grade.
+function resolveBiweeklySecondSlot(first, rawSecond) {
+  const second = new Date(rawSecond || '');
+  if (isNaN(second) || second <= new Date()) {
+    return { error: 'Escolha também o horário da segunda consulta do pacote quinzenal (15 dias depois da primeira).' };
+  }
+  if (clinicDayKey(second) !== addDaysToKey(clinicDayKey(first), BIWEEKLY_PACKAGE.intervalDays)) {
+    return { error: 'A segunda consulta do pacote quinzenal precisa ser exatamente 15 dias depois da primeira. Escolha um horário livre nesse dia.' };
+  }
+  return { second };
+}
 // Versão vigente dos Termos e da política de privacidade exibidos no site.
 // Gravada junto do aceite (termsAcceptedAt) para prova do texto aceito;
 // ao alterar os termos, subir esta versão.
-const TERMS_VERSION = '1.4';
+const TERMS_VERSION = '1.5';
 const TEST_PRODUCT = { type: 'test_product', amount: 1, description: 'Produto de teste interno — PSI Social' };
 // Produção real: produto de teste DESLIGADO por padrão. Só religar de forma
 // temporária e interna com TEST_PRODUCT_ENABLED=true; histórico financeiro
@@ -3570,6 +3582,12 @@ async function resolveGuestBooking(body) {
     return { status: 400, error: 'Pacote inválido.' };
   }
   const isPackage = packageRequested === BIWEEKLY_PACKAGE.id;
+  let secondSlotDate = null;
+  if (isPackage) {
+    const second = resolveBiweeklySecondSlot(slotDate, body.secondSlot);
+    if (second.error) return { status: 400, error: second.error };
+    secondSlotDate = second.second;
+  }
   const appointments = await store.all('appointments');
   const hasHistory = existing
     ? appointments.some(a => a.clientId === existing.id && ['confirmed', 'completed'].includes(a.status))
@@ -3577,7 +3595,7 @@ async function resolveGuestBooking(body) {
   const isFirst = !hasHistory;
   const price = isPackage ? BIWEEKLY_PACKAGE.price : isFirst ? PRICES.first : PRICES.follow;
   const dueNow = isPackage ? BIWEEKLY_PACKAGE.price : isFirst ? PRICES.first : PRICES.deposit;
-  const slotDates = isPackage ? biweeklyPackageSlots(slotDate) : [slotDate];
+  const slotDates = isPackage ? [slotDate, secondSlotDate] : [slotDate];
   return { name, email, phone, service, slotDate, slotDates, psychologist, existing, isFirst, price, dueNow, isPackage };
 }
 function guestBookingSummary(resolved) {
@@ -3619,7 +3637,7 @@ app.post('/api/public/booking/quote',
   if (unavailableSlot) {
     return res.status(409).json({
       error: resolved.isPackage
-        ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Escolha outro dia ou horário; nada foi reservado.`
+        ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, em horário livre escolhido por você). Escolha outro horário; nada foi reservado.`
         : 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.',
       code: 'SLOT_UNAVAILABLE',
     });
@@ -3654,7 +3672,7 @@ app.post('/api/public/booking/checkout',
     if (unavailableSlot) {
       return res.status(409).json({
         error: resolved.isPackage
-          ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Escolha outro dia ou horário; nada foi reservado.`
+          ? `O horário de ${fmtDateTimeBr(unavailableSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, em horário livre escolhido por você). Escolha outro horário; nada foi reservado.`
           : 'Este horário não está mais disponível. Escolha outro dia ou horário no calendário.',
         code: 'SLOT_UNAVAILABLE',
       });
@@ -3767,10 +3785,16 @@ app.post('/api/appointments', requireAuth(['cliente']),
   if (!SERVICES.includes(service)) return res.status(400).json({ error: 'Escolha um atendimento válido.' });
   const slotDate = new Date(slot);
   if (isNaN(slotDate) || slotDate <= new Date()) return res.status(400).json({ error: 'Escolha um horário futuro.' });
-  const seriesSlots = isPackage ? biweeklyPackageSlots(slotDate) : biweeklySlots(slotDate, recurrence.occurrences);
+  let packageSecondDate = null;
+  if (isPackage) {
+    const second = resolveBiweeklySecondSlot(slotDate, (req.body || {}).secondSlot);
+    if (second.error) return res.status(400).json({ error: second.error });
+    packageSecondDate = second.second;
+  }
+  const seriesSlots = isPackage ? [slotDate, packageSecondDate] : biweeklySlots(slotDate, recurrence.occurrences);
   for (const seriesSlot of seriesSlots) {
     if (!(await isSlotAvailable(seriesSlot, psychologist.id))) return res.status(409).json({ error: isPackage
-      ? `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, no mesmo horário). Nenhuma consulta foi criada; escolha outro dia ou horário.`
+      ? `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível para o pacote quinzenal (a segunda consulta é 15 dias depois, em horário livre escolhido por você). Nenhuma consulta foi criada; escolha outro horário.`
       : `O horário de ${fmtDateTimeBr(seriesSlot.toISOString())} não está disponível. Nenhuma consulta da série foi criada; escolha outro dia ou horário.` });
   }
 
@@ -4140,9 +4164,12 @@ app.post('/api/appointments/:id/reschedule', requireAuth(['cliente', 'administra
     ? (await store.all('appointments')).filter(a => a.packageId === appt.packageId && a.status === 'held')
       .sort((a, b) => String(a.slot).localeCompare(String(b.slot)))
     : [appt];
-  const rescheduleDeltaMs = slotDate.getTime() - new Date(appt.slot).getTime();
+  // Desloca o pacote não pago por dias inteiros: mantém os 15 dias entre
+  // as datas e o horário escolhido de cada consulta (podem ser diferentes).
+  const rescheduleDayDelta = Math.round((Date.parse(clinicDayKey(slotDate)) - Date.parse(clinicDayKey(appt.slot))) / 86400e3);
   const rescheduleTargets = packageMates.map(a => ({
-    appt: a, slotDate: new Date(new Date(a.slot).getTime() + rescheduleDeltaMs),
+    appt: a,
+    slotDate: a.id === appt.id ? slotDate : new Date(new Date(a.slot).getTime() + rescheduleDayDelta * 86400e3),
   }));
   const excludeIds = packageMates.map(a => a.id);
   for (const target of rescheduleTargets) {
