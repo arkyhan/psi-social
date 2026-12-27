@@ -159,7 +159,7 @@ async function main() {
   //    producao (25 enviados/200 fila), reagenda no startup sem
   //    esperar tick/janela e /api/health expoe a versao.
   {
-    const root=path.join(__dirname,'..');const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'psi-v134-'));
+    const root=path.join(__dirname,'..');const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'psi-v135-'));
     for(const f of ['server.js','package.json'])fs.copyFileSync(path.join(root,f),path.join(tmp,f));
     for(const d of ['lib','public','private'])fs.cpSync(path.join(root,d),path.join(tmp,d),{recursive:true});
     fs.symlinkSync(path.join(root,'node_modules'),path.join(tmp,'node_modules'),'dir');
@@ -173,14 +173,35 @@ async function main() {
     try{
       let health=null;
       for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok){health=await r.json();break;}}catch{}await new Promise(r=>setTimeout(r,200));}
-      assert(health&&health.ok&&health.version==='v134',`health expoe versao v134 (veio ${JSON.stringify(health)})`);
+      assert(health&&health.ok&&health.version==='v135',`health expoe versao v135 (veio ${JSON.stringify(health)})`);
       const db=JSON.parse(fs.readFileSync(path.join(tmp,'data','local.json'),'utf8'));
       const queued=byDate(db.company_outreach.filter(r=>r.status==='queued'));
       assert(!queued['2026-12-25']&&Object.values(queued).every(n=>n<=50)&&Object.values(queued).reduce((a,b)=>a+b,0)===200,
         `startup reagendou atrasados sem esperar tick: ${JSON.stringify(queued)}`);
       assert(db.company_outreach.filter(r=>r.status==='sent').length===25,'startup nao reenvia nem toca enviados');
-      assert(/\[campanha\] startup v134:/.test(logs),'log de startup da campanha presente');
+      assert(/\[campanha\] startup v135:/.test(logs),'log de startup da campanha presente');
     }finally{child.kill('SIGTERM');}
+  }
+  // 10) v135 hipotese do overdue=0: 40 queued de 25/12 com
+  //     attempts>=MAX nao entravam em pending na v134. Agora contam
+  //     como atrasados, reagendam e zeram attempts (queued=nao
+  //     enviado); error com attempts>=MAX continua fora (sem reenvio).
+  {
+    const rows=productionRows();
+    rows.filter(r=>r.status==='queued'&&r.scheduledDate==='2026-12-25').forEach(r=>{r.attempts=outreach.MAX_ATTEMPTS;});
+    rows[100].status='error';rows[100].attempts=outreach.MAX_ATTEMPTS;rows[100].scheduledDate='2026-12-25';rows[100].scheduledFor=outreach.scheduledIso('2026-12-25');
+    const store=fakeStore(rows);
+    const result=await outreach.rescheduleOverdueOutreach(store,new Date('2026-12-27T12:42:00Z'));
+    assert(result.overdue===40,`queued atrasado com attempts>=MAX conta no overdue (veio ${result.overdue})`);
+    assert(result.diagnostics.queuedOverdue===40&&result.diagnostics.queuedOverdueAttemptsGteMax===40,'diagnostico aponta queued atrasado com attempts>=MAX');
+    const diagLog=outreach.diagnosticsLog(result.diagnostics);
+    assert(/queued@2026-12-25:40/.test(diagLog)&&/status=\[.*queued:199/.test(diagLog),'log diagnostico tem status+data sem e-mail');
+    assert(!/@/.test(diagLog.replace(/queued@|sent@|error@/g,'')),'log diagnostico sem endereco de e-mail');
+    const after=store.data.company_outreach;
+    const rescued=after.filter(r=>r.status==='queued').slice(0,40);
+    assert(rescued.every(r=>r.scheduledDate==='2026-12-28'&&r.attempts===0),'queued resgatado reagendado p/ 28/12 com attempts zerado');
+    assert(after[100].status==='error'&&after[100].scheduledDate==='2026-12-25','error com attempts>=MAX nao volta p/ fila');
+    assert(byStatus(after).sent===25,'enviados intocados no resgate');
   }
   console.log('\nTodos os cenarios da campanha passaram.');
 }

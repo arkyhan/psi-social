@@ -12,7 +12,7 @@ const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMa
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
-const APP_VERSION = 'v134';
+const APP_VERSION = 'v135';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -9628,8 +9628,8 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   try { seedResult = await companyOutreach.ensureCompanyOutreachSeed(store, now); }
   catch (err) { seedResult = { inserted: 0, skipped: 0, rescheduled: 0, overdue: 0, removed: 0, errors: 1, error: String(err && err.message || err) }; }
   companyOutreachSeeded = true;
-  if (seedResult.inserted || seedResult.rescheduled || seedResult.removed || seedResult.errors) {
-    console.log(`[campanha] seed inserted=${seedResult.inserted||0} rescheduled=${seedResult.rescheduled||0} overdue=${seedResult.overdue||0} removed=${seedResult.removed||0} errors=${seedResult.errors||0}${seedResult.error ? ' error=' + seedResult.error : ''}`);
+  if (seedResult.inserted || seedResult.rescheduled || seedResult.removed || seedResult.errors || (seedResult.diagnostics && seedResult.diagnostics.queuedOverdue)) {
+    console.log(`[campanha] seed inserted=${seedResult.inserted||0} rescheduled=${seedResult.rescheduled||0} overdue=${seedResult.overdue||0} removed=${seedResult.removed||0} errors=${seedResult.errors||0} ${companyOutreach.diagnosticsLog(seedResult.diagnostics)}${seedResult.error ? ' error=' + seedResult.error : ''}`);
   }
   let recovery;
   try { recovery = await recoverStaleCompanyOutreach(now, actor); }
@@ -9651,7 +9651,7 @@ async function processCompanyOutreach({ now = new Date(), actor = null, force = 
   // duplicar, sem enviar para quem saiu), mesmo se a linha estiver
   // inconsistente na fila.
   const blockedEmails = new Set(rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && (r.status === 'opted_out' || r.optedOutAt || ['sent','sending'].includes(r.status))).map(r => cleanEmail(r.email)));
-  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error','uncertain'].includes(r.status) && !r.optedOutAt && !blockedEmails.has(cleanEmail(r.email)) && Number(r.attempts || 0) < companyOutreach.MAX_ATTEMPTS && new Date(r.scheduledFor) <= now)
+  const due = rows.filter(r => r.campaign === companyOutreach.CAMPAIGN && ['queued','error','uncertain'].includes(r.status) && !r.optedOutAt && !blockedEmails.has(cleanEmail(r.email)) && (r.status === 'queued' || Number(r.attempts || 0) < companyOutreach.MAX_ATTEMPTS) && new Date(r.scheduledFor) <= now)
     .sort((a,b)=>String(a.scheduledFor).localeCompare(String(b.scheduledFor)) || (a.priority-b.priority) || a.company.localeCompare(b.company,'pt-BR'))[0];
   if (!due) return { seeded: seedResult, attempted: 0, sent: 0, skipped: 'sem_pendentes', summary: companyOutreach.summary(rows) };
   const claimed = await store.updateIf('company_outreach', due.id, 'status', ['queued','error','uncertain'], { status: 'sending', sendingStartedAt: now.toISOString(), lastAttemptAt: now.toISOString(), attempts: Number(due.attempts || 0) + 1, error: '' });
@@ -10895,7 +10895,7 @@ async function startupCompanyOutreach() {
   // write-lock. Falha aqui nao impede o site de subir.
   try {
     const result = await runExclusiveWrite(() => companyOutreach.ensureCompanyOutreachSeed(store, new Date()));
-    console.log(`[campanha] startup ${APP_VERSION}: inserted=${result.inserted||0} rescheduled=${result.rescheduled||0} overdue=${result.overdue||0} removed=${result.removed||0} errors=${result.errors||0}`);
+    console.log(`[campanha] startup ${APP_VERSION}: inserted=${result.inserted||0} rescheduled=${result.rescheduled||0} overdue=${result.overdue||0} removed=${result.removed||0} errors=${result.errors||0} ${companyOutreach.diagnosticsLog(result.diagnostics)}`);
   } catch (err) { console.error('[campanha] startup falhou (site sobe mesmo assim):', err && err.message ? err.message : err); }
 }
 store.init()
