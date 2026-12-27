@@ -4,6 +4,8 @@
    data 25/12 (passada). Sem SMTP real: store falsa em memoria.
    Uso: node tests/company-outreach.test.js */
 const outreach = require('../lib/company-outreach');
+const { createSchedulerLockGate } = require('../lib/scheduler-gate');
+const fs=require('fs'),os=require('os'),path=require('path');const {spawn}=require('child_process');
 const assert = (c, m) => { if (!c) throw new Error(m); console.log('ok -', m); };
 
 function fakeStore(rows) {
@@ -128,6 +130,58 @@ async function main() {
     assert(JSON.stringify(queued) === JSON.stringify({ '2027-01-04': 5 }), `apos janela/feriados vai p/ 04/01: ${JSON.stringify(queued)}`);
   }
 
+  // 7) v134 seed resiliente: insert duplicado/erro numa linha e
+  //    update falhando numa linha nao derrubam o resto.
+  {
+    const store=fakeStore(productionRows().slice(0,25)); // so enviados; resto entra pelo seed
+    const origInsert=store.insert;let n=0;
+    store.insert=async(c,row)=>{n++;if(n===1){const e=new Error('Duplicate entry');e.code='ER_DUP_ENTRY';throw e;}if(n===2)throw new Error('db hiccup');return origInsert(c,row);};
+    const result=await outreach.ensureCompanyOutreachSeed(store,new Date('2026-12-27T12:42:00Z'));
+    assert(result.errors===1&&result.inserted===198,`seed resiliente: 198 inseridos, 1 dup pulado, 1 erro contado (veio ${JSON.stringify(result)})`);
+    const bad=fakeStore(productionRows());const origUpdate=bad.update;let u=0;
+    bad.update=async(c,id,patch)=>{u++;if(u===1)throw new Error('update falhou');return origUpdate(c,id,patch);};
+    const r2=await outreach.rescheduleOverdueOutreach(bad,new Date('2026-12-27T12:42:00Z'));
+    assert(r2.errors===1&&r2.rescheduled>150,'reagendamento resiliente: erro numa linha, resto reagenda');
+    const dead={all:async()=>{throw new Error('mysql fora');},insert:async()=>{},update:async()=>{}};
+    const r3=await outreach.ensureCompanyOutreachSeed(dead,new Date());
+    assert(r3.errors===1&&/mysql fora/.test(r3.error),'seed com banco fora retorna erro sem lancar');
+  }
+  // 8) v134 throttle sem lock: tenta, falha, so tenta apos 5 min.
+  {
+    const gate=createSchedulerLockGate(5*60e3);const t0=1000000;
+    assert(gate.shouldAttempt(t0),'gate: primeira tentativa liberada');
+    gate.recordFailure(t0);
+    assert(!gate.shouldAttempt(t0+60e3)&&!gate.shouldAttempt(t0+4*60e3),'gate: tick de 1 min nao martela sem lock');
+    assert(gate.shouldAttempt(t0+5*60e3),'gate: nova tentativa apos 5 min');
+    gate.recordSuccess();assert(gate.shouldAttempt(t0),'gate: sucesso zera throttle');
+  }
+  // 9) v134 estado real no boot: servidor sobe com a fila de
+  //    producao (25 enviados/200 fila), reagenda no startup sem
+  //    esperar tick/janela e /api/health expoe a versao.
+  {
+    const root=path.join(__dirname,'..');const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'psi-v134-'));
+    for(const f of ['server.js','package.json'])fs.copyFileSync(path.join(root,f),path.join(tmp,f));
+    for(const d of ['lib','public','private'])fs.cpSync(path.join(root,d),path.join(tmp,d),{recursive:true});
+    fs.symlinkSync(path.join(root,'node_modules'),path.join(tmp,'node_modules'),'dir');
+    fs.mkdirSync(path.join(tmp,'data'));
+    fs.writeFileSync(path.join(tmp,'data','local.json'),JSON.stringify({company_outreach:productionRows()}));
+    const port=19000+Math.floor(Math.random()*900);
+    const env={...process.env,PORT:String(port),NODE_ENV:'development',APP_URL:`http://127.0.0.1:${port}`,MAIL_TEST_TRANSPORT:'json',REMINDERS_ENABLED:'false',SESSION_SECRET:'test-secret'};
+    delete env.DB_HOST;delete env.DB_USER;delete env.DB_NAME;
+    const child=spawn(process.execPath,['server.js'],{cwd:tmp,env,stdio:['ignore','pipe','pipe']});
+    let logs='';child.stdout.on('data',d=>logs+=d);child.stderr.on('data',d=>logs+=d);
+    try{
+      let health=null;
+      for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok){health=await r.json();break;}}catch{}await new Promise(r=>setTimeout(r,200));}
+      assert(health&&health.ok&&health.version==='v134',`health expoe versao v134 (veio ${JSON.stringify(health)})`);
+      const db=JSON.parse(fs.readFileSync(path.join(tmp,'data','local.json'),'utf8'));
+      const queued=byDate(db.company_outreach.filter(r=>r.status==='queued'));
+      assert(!queued['2026-12-25']&&Object.values(queued).every(n=>n<=50)&&Object.values(queued).reduce((a,b)=>a+b,0)===200,
+        `startup reagendou atrasados sem esperar tick: ${JSON.stringify(queued)}`);
+      assert(db.company_outreach.filter(r=>r.status==='sent').length===25,'startup nao reenvia nem toca enviados');
+      assert(/\[campanha\] startup v134:/.test(logs),'log de startup da campanha presente');
+    }finally{child.kill('SIGTERM');}
+  }
   console.log('\nTodos os cenarios da campanha passaram.');
 }
 main().catch(err => { console.error(err); process.exit(1); });

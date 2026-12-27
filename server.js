@@ -11,6 +11,8 @@ const { createStore } = require('./lib/store');
 const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMailConfig, removeStoredMailPassword, retryPendingEmails, queueEmailSafe, ADMIN_EMAIL_TEST_RECIPIENTS, isAllowedAdminEmailTestRecipient } = require('./lib/mailer');
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
+const { createSchedulerLockGate } = require('./lib/scheduler-gate');
+const APP_VERSION = 'v134';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -1834,7 +1836,7 @@ app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('site
 }));
 app.get('/api/health', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('health') }), wrap(async (req, res) => {
   // Público e mínimo de propósito: não revelar banco, modo do Mercado Pago nem e-mail.
-  res.json({ ok: true, service: 'psi-social', time: nowIso() });
+  res.json({ ok: true, service: 'psi-social', version: APP_VERSION, time: nowIso() });
 }));
 app.post('/api/public/funnel-event', rateLimit({ windowMs: 3600e3, max: 60, keyFn: ipKey('funnel') }), wrap(async (req, res) => {
   const event = cleanText((req.body || {}).event, 30);
@@ -9620,9 +9622,18 @@ async function recoverStaleCompanyOutreach(now = new Date(), actor = null) {
   return { recovered };
 }
 async function processCompanyOutreach({ now = new Date(), actor = null, force = false } = {}) {
-  const seedResult = await companyOutreach.ensureCompanyOutreachSeed(store, now);
+  // v134: seed/reagendamento nunca derruba o tick nem a fila: erro
+  // numa linha vira contador no resultado/log e o envio segue.
+  let seedResult;
+  try { seedResult = await companyOutreach.ensureCompanyOutreachSeed(store, now); }
+  catch (err) { seedResult = { inserted: 0, skipped: 0, rescheduled: 0, overdue: 0, removed: 0, errors: 1, error: String(err && err.message || err) }; }
   companyOutreachSeeded = true;
-  const recovery = await recoverStaleCompanyOutreach(now, actor);
+  if (seedResult.inserted || seedResult.rescheduled || seedResult.removed || seedResult.errors) {
+    console.log(`[campanha] seed inserted=${seedResult.inserted||0} rescheduled=${seedResult.rescheduled||0} overdue=${seedResult.overdue||0} removed=${seedResult.removed||0} errors=${seedResult.errors||0}${seedResult.error ? ' error=' + seedResult.error : ''}`);
+  }
+  let recovery;
+  try { recovery = await recoverStaleCompanyOutreach(now, actor); }
+  catch (err) { recovery = { recovered: 0, error: String(err && err.message || err) }; console.error('[campanha] recovery falhou:', recovery.error); }
   const rows = await store.all('company_outreach');
   const parts = companyOutreach.spParts(now);
   const today = companyOutreach.spDateKey(now);
@@ -9734,19 +9745,35 @@ let schedulerLockHeld = false;
 let schedulerNextReminderAt = Date.now() + REMINDERS_INITIAL_DELAY_SECONDS * 1000;
 let schedulerNextAuthPurgeAt = Date.now() + 24 * 3600e3;
 let schedulerNextPaymentReconcileAt = Date.now() + 60e3;
+const schedulerLockGate = createSchedulerLockGate(5 * 60e3);
+let lastCampaignSkipLog = '';
 async function schedulerTick() {
   if (schedulerRunning || shuttingDown) return;
   schedulerRunning = true;
   try {
     if (!schedulerLockHeld) {
+      // v134: sem lock (outra instancia dona), nao martela GET_LOCK
+      // nem loga a cada minuto: nova tentativa so apos 5 min.
+      if (!schedulerLockGate.shouldAttempt()) return;
       schedulerLockHeld = store.acquireSchedulerLock ? await store.acquireSchedulerLock('psi-social-scheduler') : true;
-      if (!schedulerLockHeld) return;
+      if (!schedulerLockHeld) {
+        schedulerLockGate.recordFailure();
+        console.log('[scheduler] lock com outra instancia; nova tentativa em 5 min.');
+        return;
+      }
+      schedulerLockGate.recordSuccess();
+      console.log('[scheduler] lock adquirido.');
     }
     await runExclusiveWrite(async () => {
       await expireHoldsFromScheduler();
       await backfillManualReceivables(null).catch(() => null);
       await processAbandonedCheckouts().catch(() => null);
-      await processCompanyOutreach().catch(() => null);
+      const campaign = await processCompanyOutreach().catch(err => { console.error('[campanha] tick falhou:', err && err.message ? err.message : err); return null; });
+      if (campaign) {
+        if (campaign.attempted) console.log(`[campanha] tentativa status=${campaign.status} sent=${campaign.sent}`);
+        else if (campaign.skipped && campaign.skipped !== lastCampaignSkipLog) { lastCampaignSkipLog = campaign.skipped; console.log(`[campanha] sem envio: ${campaign.skipped}`); }
+        if (campaign.attempted) lastCampaignSkipLog = '';
+      }
       if (Date.now() >= schedulerNextPaymentReconcileAt) { schedulerNextPaymentReconcileAt = Date.now() + 5 * 60e3; await reconcilePendingPaymentsPeriodic().catch(() => null); }
     });
     const now = Date.now();
@@ -10862,11 +10889,21 @@ async function gracefulShutdown(signal) {
 process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.once('SIGINT', () => gracefulShutdown('SIGINT'));
 
+async function startupCompanyOutreach() {
+  // v134: reagenda os atrasados ja no boot (mesmo fora da janela e
+  // mesmo se outra instancia detem o lock do scheduler), sob o
+  // write-lock. Falha aqui nao impede o site de subir.
+  try {
+    const result = await runExclusiveWrite(() => companyOutreach.ensureCompanyOutreachSeed(store, new Date()));
+    console.log(`[campanha] startup ${APP_VERSION}: inserted=${result.inserted||0} rescheduled=${result.rescheduled||0} overdue=${result.overdue||0} removed=${result.removed||0} errors=${result.errors||0}`);
+  } catch (err) { console.error('[campanha] startup falhou (site sobe mesmo assim):', err && err.message ? err.message : err); }
+}
 store.init()
   .then(seed)
+  .then(startupCompanyOutreach)
   .then(() => purgeExpiredAuthArtifacts().catch(err => console.error('auth_purge_boot', err && err.message ? err.message : err)))
   .then(() => { httpServer = app.listen(PORT, () => {
-    console.log(`PSI Social rodando na porta ${PORT} (store: ${store.kind})`);
+    console.log(`PSI Social ${APP_VERSION} rodando na porta ${PORT} (store: ${store.kind})`);
     startSchedulers();
   }); })
   .catch(err => { console.error('Falha ao iniciar:', err); process.exit(1); });
