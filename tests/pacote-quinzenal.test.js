@@ -8,7 +8,7 @@ const assert=(c,m)=>{if(!c)throw new Error(m);console.log('ok -',m);};
 const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return `scrypt:${s}:${crypto.scryptSync(p,s,64).toString('hex')}`;};
 const now=new Date(), iso=d=>d.toISOString();
 // Próximo dia útil a pelo menos 10 dias, 14h de Brasília (17h UTC).
-function slotIn(days){const d=new Date(Date.now()+days*864e5);d.setUTCHours(17,0,0,0);while([0,6].includes(d.getUTCDay()))d.setUTCDate(d.getUTCDate()+1);return d;}
+function slotIn(days){const d=new Date(Date.now()+days*864e5);d.setUTCHours(17,0,0,0);while([0,5,6].includes(d.getUTCDay()))d.setUTCDate(d.getUTCDate()+1);return d;}
 const first=slotIn(10), second=new Date(first.getTime()+15*864e5);
 const mpPayments={}; let prefSeq=0, refundSeq=0;
 const stub=http.createServer((req,res)=>{
