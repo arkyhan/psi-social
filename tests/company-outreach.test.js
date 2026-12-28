@@ -27,7 +27,7 @@ const byStatus = rows => rows.reduce((acc, r) => { acc[r.status] = (acc[r.status
 // Linhas como producao: seed ancorado, 15 enviados em 24/12, 10 em
 // 25/12, 40 presos em 25/12, resto 28/29/30/12 e 04/01.
 function productionRows() {
-  const companies = outreach.normalizedSeed();
+  const companies = outreach.normalizedSeed().slice(0,225);
   const dates = outreach.campaignDates();
   return companies.map((c, i) => {
     const { batch, scheduledDate } = outreach.scheduleForIndex(i, dates);
@@ -52,10 +52,10 @@ async function main() {
     const now = new Date('2026-12-27T12:42:00Z'); // 09:42 em Sao Paulo
     const result = await outreach.ensureCompanyOutreachSeed(store, now);
     const rows = store.data.company_outreach;
-    assert(result.inserted === 0 && rows.length === 225, 'seed nao duplica linhas existentes');
+    assert(result.inserted === 100 && rows.length === 325, 'seed adiciona 100 novas sem duplicar existentes');
     assert(result.overdue === 40, 'detecta os 40 atrasados de 25/12');
     const queued = byDate(rows.filter(r => r.status === 'queued'));
-    assert(JSON.stringify(queued) === JSON.stringify({ '2026-12-28': 50, '2026-12-29': 50, '2026-12-30': 50, '2027-01-04': 50 }),
+    assert(JSON.stringify(queued) === JSON.stringify({ '2026-12-28': 50, '2026-12-29': 50, '2026-12-30': 50, '2027-01-04': 50, '2027-01-05': 50, '2027-01-06': 50 }),
       `fila redistribuida 50/dia util pulando 31/12, 01/01 e fim de semana: ${JSON.stringify(queued)}`);
     assert(byStatus(rows).sent === 25, 'enviados intocados (25, sem reenvio)');
     assert(rows.filter(r => r.status === 'sent').every(r => r.scheduledDate === '2026-12-24' || r.scheduledDate === '2026-12-25'), 'datas dos enviados nao mudam');
@@ -137,7 +137,7 @@ async function main() {
     const origInsert=store.insert;let n=0;
     store.insert=async(c,row)=>{n++;if(n===1){const e=new Error('Duplicate entry');e.code='ER_DUP_ENTRY';throw e;}if(n===2)throw new Error('db hiccup');return origInsert(c,row);};
     const result=await outreach.ensureCompanyOutreachSeed(store,new Date('2026-12-27T12:42:00Z'));
-    assert(result.errors===1&&result.inserted===198,`seed resiliente: 198 inseridos, 1 dup pulado, 1 erro contado (veio ${JSON.stringify(result)})`);
+    assert(result.errors===1&&result.inserted===298,`seed resiliente: 298 inseridos, 1 dup pulado, 1 erro contado (veio ${JSON.stringify(result)})`);
     const bad=fakeStore(productionRows());const origUpdate=bad.update;let u=0;
     bad.update=async(c,id,patch)=>{u++;if(u===1)throw new Error('update falhou');return origUpdate(c,id,patch);};
     const r2=await outreach.rescheduleOverdueOutreach(bad,new Date('2026-12-27T12:42:00Z'));
@@ -173,13 +173,13 @@ async function main() {
     try{
       let health=null;
       for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok){health=await r.json();break;}}catch{}await new Promise(r=>setTimeout(r,200));}
-      assert(health&&health.ok&&health.version==='v136',`health expoe versao v136 (veio ${JSON.stringify(health)})`);
+      assert(health&&health.ok&&health.version==='v137',`health expoe versao v137 (veio ${JSON.stringify(health)})`);
       const db=JSON.parse(fs.readFileSync(path.join(tmp,'data','local.json'),'utf8'));
       const queued=byDate(db.company_outreach.filter(r=>r.status==='queued'));
-      assert(!queued['2026-12-25']&&Object.values(queued).every(n=>n<=50)&&Object.values(queued).reduce((a,b)=>a+b,0)===200,
+      assert(!queued['2026-12-25']&&Object.values(queued).every(n=>n<=50)&&Object.values(queued).reduce((a,b)=>a+b,0)===300,
         `startup reagendou atrasados sem esperar tick: ${JSON.stringify(queued)}`);
       assert(db.company_outreach.filter(r=>r.status==='sent').length===25,'startup nao reenvia nem toca enviados');
-      assert(/\[campanha\] startup v136:/.test(logs),'log de startup da campanha presente');
+      assert(/\[campanha\] startup v137:/.test(logs),'log de startup da campanha presente');
     }finally{child.kill('SIGTERM');}
   }
   // 10) v135 hipotese do overdue=0: 40 queued de 25/12 com
