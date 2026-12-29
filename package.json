@@ -2,9 +2,9 @@
   "dependencies": {
     "express": "^4.22.3",
     "mysql2": "^3.27.0",
-    "nodemailer": "^11.3.1"
+    "nodemailer": "^11.4.1"
   },
-  "description": "PSI Social - cl\u00ednica de psicologia online (produ\u00e7\u00e3o Hostinger Node.js)",
+  "description": "PSI Social - clínica de psicologia online (produção Hostinger Node.js)",
   "engines": {
     "node": ">=18"
   },
