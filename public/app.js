@@ -479,14 +479,14 @@ function promptModal({ title, label, placeholder = '', multiline = false, requir
     mountModal(overlay);
   });
 }
-function confirmModal(message, { confirmLabel = 'Confirmar', danger = false } = {}) {
+function confirmModal(message, { confirmLabel = 'Confirmar', cancelLabel = 'Voltar', danger = false } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay action-modal-overlay';
     overlay.innerHTML = `<div class="modal-card action-modal-card" role="alertdialog" aria-modal="true" aria-label="Confirmação">
       <div class="action-modal-head"><h2>Confirmar</h2></div>
       <p style="white-space:pre-line">${esc(message)}</p>
-      <div class="modal-actions"><button type="button" class="btn" data-confirm-no>Voltar</button>
+      <div class="modal-actions"><button type="button" class="btn" data-confirm-no>${esc(cancelLabel)}</button>
       <button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-confirm-yes>${esc(confirmLabel)}</button></div></div>`;
     let done=false; const finish=v=>{if(done)return;done=true;unmountModal(overlay);resolve(v);};
     overlay._modalCloseAction=()=>finish(false);
@@ -5633,7 +5633,7 @@ function adminFinance(data) {
     : emptyState('Ainda sem movimento', 'Quando entrar ou sair dinheiro, o gráfico dos últimos 6 meses aparece aqui.');
   const categoriesHtml = report.categories?.length ? `<div class="finance-categories">${report.categories.map(c => { const max = Math.max(1, ...report.categories.map(x=>x.total)); return `<div class="finance-category"><div><strong>${esc(c.name)}</strong><small>${c.count} lançamento(s) · pago ${money(c.paid)} · pendente ${money(c.pending)}</small></div><div class="finance-category-track"><span style="width:${Math.max(2,c.total/max*100)}%"></span></div><strong>${money(c.total)}</strong></div>`; }).join('')}</div>` : emptyState('Sem categorias ainda', 'Categorize as despesas para enxergar para onde o dinheiro está indo.');
   const dueBadge = (item) => item.dueState === 'overdue' ? badge('Vencido','cancelled') : item.dueState === 'due7' ? badge('Vence em até 7 dias','pending') : badge('Futuro','active');
-  const itemRows = (items) => (items || []).filter(item => !adminState.financeItemQ || `${item.title} ${item.category}`.toLowerCase().includes(adminState.financeItemQ.toLowerCase())).map(item => `<tr>${td('Selecionar', item.kind === 'entry' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${item.id}" data-type="${tab === 'receivable' ? 'revenue' : 'expense'}" aria-label="Selecionar ${esc(item.title)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(item.dueDate))}${td('Descrição', `<strong>${esc(item.title)}</strong><br><span class="muted small">${esc(item.category)}</span>`)}${td('Valor', `<strong>${money(item.amount)}</strong>`)}${td('Situação', dueBadge(item))}${td('Ações', item.kind === 'entry' ? `<button class="btn" onclick="setFinanceEntryStatus('${item.id}','paid')">Baixar como pago</button>` : item.kind === 'refund' ? `<button class="btn" onclick="financeTab('refunds')">Abrir reembolsos</button>` : item.kind === 'manual' && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<button class="btn" onclick="adminTab('clients')">Abrir cliente</button>` : '<span class="muted">Aguardando pagamento</span>')}</tr>`);
+  const itemRows = (items) => (items || []).filter(item => !adminState.financeItemQ || `${item.title} ${item.category}`.toLowerCase().includes(adminState.financeItemQ.toLowerCase())).map(item => `<tr>${td('Selecionar', item.kind === 'entry' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${item.id}" data-type="${tab === 'receivable' ? 'revenue' : 'expense'}" aria-label="Selecionar ${esc(item.title)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(item.dueDate))}${td('Descrição', `<strong>${esc(item.title)}</strong><br><span class="muted small">${esc(item.category)}</span>`)}${td('Valor', `<strong>${money(item.amount)}</strong>`)}${td('Situação', dueBadge(item))}${td('Ações', item.kind === 'entry' ? `<div class="row-actions"><button class="btn" onclick="setFinanceEntryStatus('${item.id}','paid')">Baixar como pago</button>${tab === 'receivable' ? `<button class="btn" onclick="correctReceivableAmount('${item.id}', ${Number(item.amount || 0)}, ${Number(item.appointmentPaidAmount || 0)})">Editar valor / baixar corrigido</button>` : ''}</div>` : item.kind === 'refund' ? `<button class="btn" onclick="financeTab('refunds')">Abrir reembolsos</button>` : item.kind === 'manual' && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<button class="btn" onclick="adminTab('clients')">Abrir cliente</button>` : '<span class="muted">Aguardando pagamento</span>')}</tr>`);
   const periodSelect = `<label class="finance-period">Período<select id="financePeriod" onchange="applyFinancePeriod()">${[30,90,180,365].map(d => `<option value="${d}" ${Number(adminState.financePeriod)===d?'selected':''}>Últimos ${d} dias</option>`).join('')}</select></label>`;
   const saiuMes = Math.round(100 * ((report.dre.refunds || 0) + (report.dre.expenses || 0))) / 100;
   const dueRel = (dateKey) => {
@@ -6852,6 +6852,25 @@ window.applyPlansFilter = () => { adminState.plansQ = document.getElementById('p
 window.applyFinancePeriod = () => { adminState.financePeriod = Number(document.getElementById('financePeriod').value); adminDashboard('finance'); };
 window.applyFinanceItemFilter = () => { adminState.financeItemQ = document.getElementById('financeItemQ').value; adminDashboard('finance'); };
 window.setFinanceEntryStatus = async (id, status) => { try { const out = await api(`/api/admin/finance-entries/${id}`, { method:'PATCH', body: JSON.stringify({ status }) }); toast(out.message); adminDashboard('finance'); } catch(e) { toast(e.message); } };
+window.correctReceivableAmount = async (id, currentAmount = 0, paidAmount = 0) => {
+  const raw = await promptModal({
+    title: 'Corrigir valor a receber',
+    label: `Valor correto a baixar (R$)${paidAmount > 0 ? ` · já pago nesta consulta: ${money(paidAmount)}` : ''}`,
+    inputType: 'number', required: true, confirmLabel: 'Salvar valor corrigido',
+    initialValue: Number(currentAmount || 0).toFixed(2),
+  });
+  if (raw === null || raw === '') return;
+  const amount = Number(String(raw).replace(',', '.'));
+  if (!Number.isFinite(amount) || amount < 0.01) return toast('Informe um valor válido de pelo menos R$ 0,01.');
+  const settle = await confirmModal(`Salvar ${money(amount)} como valor correto desta conta e já baixar como pago?\n\nA consulta será sincronizada para esse valor, sem deixar saldo residual.`, { confirmLabel: 'Corrigir e baixar como pago', cancelLabel: 'Só corrigir, baixar depois' });
+  try {
+    const out = await api(`/api/admin/finance-entries/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(settle ? { amount, status: 'paid' } : { amount }),
+    });
+    toast(out.message || 'Valor corrigido.');
+    adminDashboard('finance');
+  } catch (e) { toast(e.message); }
+};
 window.bulkFinanceStatus = async (type = '') => {
   const checks = [...document.querySelectorAll('.finance-bulk-check:checked')].filter(c => !type || c.dataset.type === type);
   if (!checks.length) return toast('Selecione pelo menos um lançamento pendente.');

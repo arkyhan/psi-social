@@ -12,7 +12,7 @@ const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMa
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
-const APP_VERSION = 'v138';
+const APP_VERSION = 'v139';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -7801,7 +7801,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
       && !appointmentReceivableIds.has(a.id)
       && !pending.some(pay => pay.appointmentId === a.id))
       .map(a => ({ id:a.id, kind:'balance', title:`Saldo de consulta · ${a.clientName || 'cliente'}`, category:'Consultas e planos', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
-    ...financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending').map(e => ({ id:e.id, kind:'entry', appointmentId:e.appointmentId || null, title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
+    ...financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending').map(e => ({ id:e.id, kind:'entry', appointmentId:e.appointmentId || null, appointmentPrice:e.appointmentId ? roundMoney((appointments.find(a=>a.id===e.appointmentId)||{}).price || 0) : null, appointmentPaidAmount:e.appointmentId ? roundMoney((appointments.find(a=>a.id===e.appointmentId)||{}).paidAmount || 0) : null, title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const sumItems = (items, state) => roundMoney(items.filter(x => !state || x.dueState === state).reduce((sum,x)=>sum+x.amount,0));
   const drePaidMonth = paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === monthKey);
@@ -8673,9 +8673,6 @@ app.patch('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 
       if (entry.status === 'paid') {
         return res.status(409).json({ error: 'Valor de lançamento já baixado não pode ser alterado. Reabra, corrija e baixe de novo, ou lance um ajuste.' });
       }
-      if (entry.appointmentId && parsedAmount.value > roundMoney(entry.amount)) {
-        return res.status(409).json({ error: 'Valor da conta a receber da consulta não pode passar do saldo. Ajuste no agendamento.' });
-      }
       patch.amount = parsedAmount.value; patch.manualEdited = true; patch.manualEditedAmount = true;
       changes.push(`amount:${roundMoney(entry.amount)}->${parsedAmount.value}`);
     }
@@ -8714,13 +8711,45 @@ app.patch('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 
     }
   }
   if (!Object.keys(patch).length) return res.status(400).json({ error: 'Informe ao menos um campo para atualizar.' });
+  // v139: corrigir o valor em Contas a Receber corrige também o preço da
+  // consulta manual. O valor digitado é o saldo correto a receber/baixar;
+  // preço total = já pago + saldo corrigido. Assim baixar no mesmo clique
+  // quita sem deixar resíduo nem duplicar receita.
+  let correctedAppointment = null;
+  if (entry.appointmentId && patch.amount !== undefined) {
+    const appt = await store.get('appointments', entry.appointmentId);
+    if (!appt || !appt.manual || appt.status === 'cancelled' || appt.paymentStatus === 'courtesy') {
+      return res.status(409).json({ error: 'Esta conta não está ligada a uma consulta manual corrigível.' });
+    }
+    const paidAmount = roundMoney(appt.paidAmount || 0);
+    const correctedRemaining = roundMoney(patch.amount);
+    const correctedPrice = roundMoney(paidAmount + correctedRemaining);
+    correctedAppointment = await store.update('appointments', appt.id, {
+      price: correctedPrice, customPrice: true, remainingDue: correctedRemaining,
+      paymentStatus: paidAmount > 0 ? 'partially_paid' : (appt.paymentStatus === 'pay_later' ? 'pay_later' : 'pending'),
+      refundAmount: Math.max(refundExecutedAmount(appt), 0),
+      refundStatus: refundExecutedAmount(appt) > 0 ? 'refunded' : 'none',
+      refundReason: null, refundPolicy: null,
+      paymentHistory: [...(Array.isArray(appt.paymentHistory) ? appt.paymentHistory : []), {
+        action: 'amount_corrected_receivable', fromPrice: roundMoney(appt.price || 0),
+        toPrice: correctedPrice, fromRemainingDue: roundMoney(appt.remainingDue || 0),
+        toRemainingDue: correctedRemaining, actorId: req.user.id,
+        actorRole: userRoles(req.user).join('+'), at: nowIso(), financeEntryId: entry.id,
+      }],
+      updatedAt: nowIso(),
+    });
+    const patient = await store.get('users', appt.clientId).catch(() => null);
+    if (patient) await ensurePendingManualPayment(correctedAppointment, patient);
+    changes.push(`appointmentPrice:${roundMoney(appt.price || 0)}->${correctedPrice}`);
+  }
   patch.updatedAt = nowIso();
   let updated = await store.update('finance_entries', entry.id, patch);
   if (updated.appointmentId && updated.status === 'paid' && entry.status !== 'paid') {
     updated = await settleAppointmentReceivable(updated, req.user, patch.paymentMethod || '');
   }
+  if (correctedAppointment) correctedAppointment = await store.get('appointments', correctedAppointment.id) || correctedAppointment;
   await audit(req.user, 'finance_entry_updated', `${entry.id}:amount=${roundMoney(entry.amount)}:${changes.join(',')}`);
-  res.json({ entry: financeEntrySummary(updated), message: updated.status === 'paid' ? 'Lançamento baixado como pago/recebido.' : 'Lançamento atualizado.' });
+  res.json({ entry: financeEntrySummary(updated), appointment: correctedAppointment ? { id: correctedAppointment.id, price: roundMoney(correctedAppointment.price), paidAmount: roundMoney(correctedAppointment.paidAmount || 0), remainingDue: roundMoney(correctedAppointment.remainingDue || 0), paymentStatus: correctedAppointment.paymentStatus } : null, message: correctedAppointment ? (updated.status === 'paid' ? `Valor corrigido e baixado como pago: ${fmtBRL(updated.amount)}. Consulta sincronizada.` : `Valor corrigido para ${fmtBRL(updated.amount)}. Consulta e Contas a Receber sincronizadas.`) : (updated.status === 'paid' ? 'Lançamento baixado como pago/recebido.' : 'Lançamento atualizado.') });
 }));
 app.delete('/api/admin/finance-entries/:id', requireAuth(['administrador_geral', 'administrativo']), wrap(async (req, res) => {
   const entry = await store.get('finance_entries', req.params.id);
