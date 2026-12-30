@@ -4525,7 +4525,7 @@ footer a,.link-btn{min-height:44px}
 /* WhatsApp v141 */
 .wa-layout{display:grid;gap:16px}.wa-conv{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--border,#e5e0d8);padding:12px 4px;cursor:pointer;min-height:44px}.wa-messages{display:grid;gap:8px;max-height:55vh;overflow:auto;padding:8px 0}.wa-msg{max-width:85%;padding:10px 12px;border-radius:14px;background:#f3efe8}.wa-msg.out{justify-self:end;background:#dcefe4}.wa-msg p{margin:0;white-space:pre-wrap;word-break:break-word}.wa-msg small{opacity:.7}@media(min-width:900px){.wa-layout{grid-template-columns:340px 1fr;align-items:start}}
 
-/* WhatsApp v143 — atendimento profissional, humano e mobile primeiro */
+/* WhatsApp v144 — atendimento profissional, humano e mobile primeiro */
 .wa-shell{--wa-petrol:#0d3442;--wa-teal:#14594f;--wa-ivory:#fffdf8;--wa-paper:#f7f3ea;--wa-gold:#b98a3e;--wa-rose:#b76e79;display:grid;gap:14px;min-width:0}
 .wa-notice{display:flex;gap:.45rem 1rem;flex-wrap:wrap;align-items:baseline;padding:14px 16px;border:1px solid #e3cf9f;border-left:4px solid var(--wa-gold);border-radius:12px;background:#fffaf0;color:var(--ink-2)}
 .wa-layout{display:grid;gap:16px;align-items:start;min-width:0}
@@ -4536,8 +4536,8 @@ footer a,.link-btn{min-height:44px}
 .wa-search{display:block;padding:4px 18px 12px}.wa-search span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .wa-search input{width:100%;min-height:48px;border:1px solid var(--line-strong);border-radius:12px;background:#fff;padding:.7rem .9rem;font:inherit;color:var(--ink)}
 .wa-search input:focus{border-color:var(--wa-teal);box-shadow:0 0 0 3px rgba(20,89,79,.14);outline:none}
-.wa-filters{display:flex;gap:8px;padding:0 18px 14px;overflow-x:auto;scrollbar-width:none}.wa-filters::-webkit-scrollbar{display:none}
-.wa-filter{flex:0 0 auto;min-height:44px;border:1px solid var(--line-strong);border-radius:999px;background:#fff;color:var(--ink-2);padding:.45rem .8rem;font:inherit;font-weight:700;cursor:pointer}
+.wa-filters{display:grid;grid-template-columns:.8fr 1fr 1.35fr;gap:8px;padding:0 18px 14px}
+.wa-filter{min-width:0;min-height:44px;border:1px solid var(--line-strong);border-radius:999px;background:#fff;color:var(--ink-2);padding:.45rem .35rem;font:inherit;font-size:.88rem;line-height:1.15;font-weight:700;cursor:pointer;overflow-wrap:anywhere}
 .wa-filter span{display:inline-grid;place-items:center;min-width:1.45rem;height:1.45rem;margin-left:.25rem;padding:0 .3rem;border-radius:999px;background:var(--wa-paper);color:var(--wa-petrol);font-size:.78rem}
 .wa-filter.active{background:var(--wa-petrol);border-color:var(--wa-petrol);color:#fff}.wa-filter.active span{background:rgba(255,255,255,.18);color:#fff}
 .wa-list{border-top:1px solid var(--line);max-height:68vh;overflow:auto}
