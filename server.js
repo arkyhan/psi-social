@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v141';
+const APP_VERSION = 'v142';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -9335,7 +9335,7 @@ app.post('/api/admin/boleto-test', requireAuth(['administrador_geral']), require
    idempotência próprios. Falha antes do e-mail pode ser repetida com os
    mesmos dados e a mesma chave, sem duplicar o boleto. */
 let boletoTestOnceInFlight = false;
-app.post('/api/internal/boleto-test-once',
+app.post('/api/internal/boleto-test-once', requireBoletoTestEnabled,
   rateLimit({ windowMs: 3600e3, max: 10, keyFn: ipKey('boleto-test-once') }), wrap(async (req, res) => {
   const supplied = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   const suppliedHash = Buffer.from(sha(supplied), 'hex');
