@@ -12,7 +12,8 @@ const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMa
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
-const APP_VERSION = 'v140';
+const whatsapp = require('./lib/whatsapp');
+const APP_VERSION = 'v141';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -62,6 +63,18 @@ const paymentReachedCheckout = (payment) => Boolean(payment && (payment.manual |
 // Sem ele, o webhook segue em modo compatível (registrado em auditoria);
 // com ele, assinatura inválida/ausente é rejeitada com 401.
 const MP_WEBHOOK_SECRET = String(process.env.MERCADO_PAGO_WEBHOOK_SECRET || '').trim();
+// WhatsApp Cloud API (API direta; número sai do app). Sem variáveis, fica
+// desligado e nada é enviado. Segredos só nas variáveis da Hostinger.
+const WA_VERIFY_TOKEN = String(process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+const WA_APP_SECRET = String(process.env.WHATSAPP_APP_SECRET || '').trim();
+const WA_ACCESS_TOKEN = String(process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+const WA_PHONE_NUMBER_ID = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+const WA_GRAPH_VERSION = /^v\d+\.\d+$/.test(String(process.env.WHATSAPP_GRAPH_VERSION || '')) ? process.env.WHATSAPP_GRAPH_VERSION : 'v21.0';
+const WA_API_BASE = (() => { const raw=String(process.env.WHATSAPP_API_BASE||'https://graph.facebook.com').replace(/\/$/,'');
+  try{const u=new URL(raw); if(u.protocol==='https:'&&u.hostname==='graph.facebook.com')return raw;
+  if(!IS_PRODUCTION&&['localhost','127.0.0.1'].includes(u.hostname))return raw;}catch(_){} return 'https://graph.facebook.com'; })();
+const WA_AUTO_REPLY = !['false','0','no','off'].includes(String(process.env.WHATSAPP_AUTO_REPLY ?? 'true').trim().toLowerCase());
+const waConfigured = () => Boolean(WA_ACCESS_TOKEN && WA_PHONE_NUMBER_ID);
 const mpTokenMode = () => !MP_TOKEN ? 'not_configured' : /^TEST-/i.test(MP_TOKEN) ? 'test' : /^APP_USR-/i.test(MP_TOKEN) ? 'production' : 'unknown';
 // Lembretes automáticos por e-mail (sessão, saldo e créditos). O agendador
 // interno roda na instância única; REMINDERS_ENABLED=false desliga o timer
@@ -314,7 +327,7 @@ app.use((req, res, next) => {
 // cookie um dia mudar. Webhook do Mercado Pago é a única exceção (assinado).
 app.use('/api', (req, res, next) => {
   if (!['POST','PATCH','PUT','DELETE'].includes(req.method)) return next();
-  if ([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH].includes(req.path)) return next();
+  if ([MP_WEBHOOK_PATH, MP_WEBHOOK_LEGACY_PATH, '/api/whatsapp/webhook'].includes(req.path)) return next();
   const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (fetchSite === 'cross-site') return res.status(403).json({ error: 'Requisição bloqueada por segurança.' });
   const origin = String(req.headers.origin || '');
@@ -328,7 +341,7 @@ app.use('/api', (req, res, next) => {
   return next();
 });
 // Corpo pequeno por padrão; 4 MB só nas rotas de upload base64 (até 2 MB).
-const jsonSmall = express.json({ limit: '256kb' });
+const jsonSmall = express.json({ limit: '256kb', verify: (req, res, buf) => { req.rawBody = buf; } });
 const jsonUpload = express.json({ limit: '4mb' });
 app.use((req, res, next) => {
   const isUpload = /\/(files|receipt)(\/|$)/.test(req.path) && ['POST','PUT','PATCH'].includes(req.method);
@@ -1834,6 +1847,118 @@ app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('site
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${loc}</loc></url>\n</urlset>\n`);
 }));
+/* ---------- WhatsApp Cloud API (v141) ----------
+   Webhook assinado, conversas no painel e auto-resposta por regras.
+   Sem credenciais Meta nas variáveis, webhook recusa e nada é enviado:
+   a migração do número é etapa separada, com backup e confirmação. */
+async function waSendText(to, text) {
+  if (!waConfigured()) return { ok: false, status: 'not_configured' };
+  const r = await fetch(`${WA_API_BASE}/${WA_GRAPH_VERSION}/${WA_PHONE_NUMBER_ID}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${WA_ACCESS_TOKEN}` },
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { body: text } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { ok: false, status: 'error', error: j?.error?.message || `HTTP ${r.status}` };
+  return { ok: true, status: 'sent', waMessageId: j?.messages?.[0]?.id || null };
+}
+async function waRecordOutbound(conv, text, source, actor) {
+  const sent = await waSendText(conv.waId, text).catch((e) => ({ ok: false, status: 'error', error: e.message }));
+  const msg = await store.insert('whatsapp_messages', {
+    id: uid('wam'), conversationId: conv.id, direction: 'out', source,
+    text, status: sent.status, waMessageId: sent.waMessageId || null,
+    error: sent.error || null, actorId: actor ? actor.id : null, createdAt: nowIso(),
+  });
+  await store.update('whatsapp_conversations', conv.id, {
+    lastMessageAt: nowIso(), lastMessagePreview: text.slice(0, 120), updatedAt: nowIso(),
+  }).catch(() => null);
+  return { msg, sent };
+}
+app.get('/api/whatsapp/webhook', (req, res) => {
+  const mode = req.query['hub.mode'], token = req.query['hub.verify_token'], challenge = req.query['hub.challenge'];
+  if (WA_VERIFY_TOKEN && mode === 'subscribe' && token === WA_VERIFY_TOKEN) return res.status(200).send(String(challenge || ''));
+  return res.status(403).json({ error: 'Verificação recusada.' });
+});
+app.post('/api/whatsapp/webhook', wrap(async (req, res) => {
+  if (!WA_APP_SECRET) return res.status(503).json({ error: 'WhatsApp ainda não configurado.' });
+  if (!whatsapp.verifySignature(req.rawBody, req.headers['x-hub-signature-256'], WA_APP_SECRET)) {
+    return res.status(401).json({ error: 'Assinatura inválida.' });
+  }
+  const { messages, statuses } = whatsapp.parseWebhook(req.body || {});
+  const existing = await store.all('whatsapp_messages').catch(() => []);
+  const known = new Set(existing.map((m) => m.waMessageId).filter(Boolean));
+  for (const st of statuses) {
+    const m = existing.find((x) => x.waMessageId === st.waMessageId);
+    if (m) await store.update('whatsapp_messages', m.id, { status: st.status, statusAt: st.timestamp, error: st.error || m.error || null }).catch(() => null);
+  }
+  for (const incoming of messages) {
+    if (!incoming.from || (incoming.waMessageId && known.has(incoming.waMessageId))) continue; // dedupe retry da Meta
+    let conv = (await store.all('whatsapp_conversations').catch(() => [])).find((c) => c.waId === incoming.from);
+    if (!conv) conv = await store.insert('whatsapp_conversations', {
+      id: uid('wac'), waId: incoming.from, contactName: incoming.contactName || '',
+      unread: 0, autoReply: true, optOut: false, needsHuman: false, createdAt: nowIso(), updatedAt: nowIso(),
+    });
+    await store.insert('whatsapp_messages', {
+      id: uid('wam'), conversationId: conv.id, direction: 'in', source: 'whatsapp',
+      type: incoming.type, text: incoming.text || `[${incoming.type}]`,
+      status: 'received', waMessageId: incoming.waMessageId || null, createdAt: incoming.timestamp,
+    });
+    const reply = whatsapp.autoReply(incoming.text);
+    await store.update('whatsapp_conversations', conv.id, {
+      contactName: incoming.contactName || conv.contactName || '',
+      unread: (conv.unread || 0) + 1, lastInboundAt: incoming.timestamp,
+      lastMessageAt: incoming.timestamp, lastMessagePreview: (incoming.text || '').slice(0, 120),
+      optOut: conv.optOut || reply.kind === 'opt_out',
+      needsHuman: Boolean(conv.needsHuman || reply.escalate), updatedAt: nowIso(),
+    }).catch(() => null);
+    if (WA_AUTO_REPLY && conv.autoReply !== false && incoming.type === 'text') {
+      const fresh = await store.get('whatsapp_conversations', conv.id).catch(() => conv);
+      await waRecordOutbound(fresh || conv, reply.text, 'auto', null);
+    }
+  }
+  return res.json({ ok: true });
+}));
+const WA_STAFF = [ROLE_ADMINISTRADOR_GERAL, ROLE_RECEPCAO, ROLE_ADMINISTRATIVO];
+app.get('/api/admin/whatsapp/conversations', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  const convs = (await store.all('whatsapp_conversations').catch(() => []))
+    .sort((a, b) => String(b.lastMessageAt || b.updatedAt).localeCompare(String(a.lastMessageAt || a.updatedAt))).slice(0, 100);
+  res.json({ configured: waConfigured(), autoReply: WA_AUTO_REPLY, conversations: convs });
+}));
+app.get('/api/admin/whatsapp/conversations/:id', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  const conv = await store.get('whatsapp_conversations', req.params.id).catch(() => null);
+  if (!conv) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const messages = (await store.all('whatsapp_messages').catch(() => []))
+    .filter((m) => m.conversationId === conv.id)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-200);
+  await store.update('whatsapp_conversations', conv.id, { unread: 0, updatedAt: nowIso() }).catch(() => null);
+  res.json({ configured: waConfigured(), conversation: { ...conv, unread: 0 }, messages });
+}));
+app.post('/api/admin/whatsapp/conversations/:id/reply', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  const conv = await store.get('whatsapp_conversations', req.params.id).catch(() => null);
+  if (!conv) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const text = cleanText((req.body || {}).text, 4096);
+  if (!text) return res.status(400).json({ error: 'Escreva a mensagem.' });
+  // Janela de 24h da Meta: fora dela, texto livre é recusado (precisa template).
+  const lastIn = conv.lastInboundAt ? Date.parse(conv.lastInboundAt) : 0;
+  if (!lastIn || Date.now() - lastIn > 24 * 3600e3) {
+    return res.status(409).json({ error: 'Fora da janela de 24h da última mensagem da pessoa: a Meta só aceita template aprovado para retomar. Aguarde a pessoa chamar ou use um template.' });
+  }
+  const { msg, sent } = await waRecordOutbound(conv, text, 'manual', req.user);
+  await store.update('whatsapp_conversations', conv.id, { needsHuman: false, updatedAt: nowIso() }).catch(() => null);
+  await audit(req.user, 'whatsapp_manual_reply', conv.id);
+  return res.status(sent.ok ? 200 : 502).json({ ok: sent.ok, message: msg, error: sent.ok ? undefined : (sent.error || 'WhatsApp ainda não configurado nas variáveis.') });
+}));
+app.patch('/api/admin/whatsapp/conversations/:id', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  const conv = await store.get('whatsapp_conversations', req.params.id).catch(() => null);
+  if (!conv) return res.status(404).json({ error: 'Conversa não encontrada.' });
+  const patch = { updatedAt: nowIso() };
+  if (typeof (req.body || {}).autoReply === 'boolean') patch.autoReply = req.body.autoReply;
+  if (typeof (req.body || {}).needsHuman === 'boolean') patch.needsHuman = req.body.needsHuman;
+  const updated = await store.update('whatsapp_conversations', conv.id, patch);
+  await audit(req.user, 'whatsapp_conversation_updated', conv.id);
+  res.json({ ok: true, conversation: updated });
+}));
+
 app.get('/api/health', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('health') }), wrap(async (req, res) => {
   // Público e mínimo de propósito: não revelar banco, modo do Mercado Pago nem e-mail.
   res.json({ ok: true, service: 'psi-social', version: APP_VERSION, time: nowIso() });

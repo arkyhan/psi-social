@@ -1,0 +1,37 @@
+# WhatsApp Cloud API — PSI Social (v141)
+
+Painel em **Painel → WhatsApp**: conversas, histórico, resposta manual,
+ligar/desligar auto-resposta por conversa e marcação "precisa de pessoa".
+Auto-resposta por regras conservadoras (CRP): saudação, agendamento,
+preço factual só quando perguntado, parceria de empresas, pedir humano,
+opt-out e crise (CVV 188 + humano). Sem diagnóstico nem promessa.
+
+## Variáveis (Hostinger, nunca no chat/código)
+- `WHATSAPP_VERIFY_TOKEN` — inventado por nós, mesmo valor no painel da Meta
+- `WHATSAPP_APP_SECRET` — segredo do app Meta (valida assinatura do webhook)
+- `WHATSAPP_ACCESS_TOKEN` — token permanente de usuário do sistema
+- `WHATSAPP_PHONE_NUMBER_ID` — ID do número na conta de mensageria
+- `WHATSAPP_GRAPH_VERSION=v21.0`, `WHATSAPP_AUTO_REPLY=true`
+Webhook: `https://psisocialonline.com.br/api/whatsapp/webhook` (campo `messages`).
+
+Sem essas variáveis: webhook recusa, painel avisa "API ainda não conectada"
+e **nada é enviado**. Deploy desta versão não migra o número.
+
+## Virada do número (só com backup e confirmação final do Willian)
+1. Exportar/backup das conversas importantes do app e confirmar com Willian.
+2. Criar portfólio empresarial + app Meta (caso de uso WhatsApp), usuário do
+   sistema com token permanente e forma de pagamento na conta de mensageria.
+3. Configurar webhook acima e testar com número de teste da Meta.
+4. Cadastrar as variáveis na Hostinger e reiniciar; health `v141`.
+5. Excluir a conta do número no WhatsApp Business app (o número sai do app
+   e do WhatsApp Web — conversas passam a ser só no painel PSI Social).
+6. Adicionar o número no Gerenciador do WhatsApp, confirmar por SMS/ligação,
+   aguardar aprovação do nome de exibição e registrar na Cloud API.
+7. Testar: mandar mensagem de outro celular, conferir auto-resposta e
+   responder manualmente pelo painel.
+
+## Limites da Meta
+- Texto livre só dentro de 24h da última mensagem da pessoa; fora disso,
+  template aprovado (o painel bloqueia e explica).
+- Respostas de atendimento: 1.000 grátis/mês por número; depois R$ 0,035.
+- Iniciar conversa (template marketing): R$ 0,3217 por mensagem entregue.

@@ -558,7 +558,7 @@ const HASH_VIEWS = { ...Object.fromEntries(Object.entries(PUBLIC_HASHES).map(([v
    plano de créditos. null = mostrar a escolha. */
 let bookingEntryMode = null;
 let bookingEntryRequested = false;
-const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', companies: 'empresas', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes' };
+const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', companies: 'empresas', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes', whatsapp: 'whatsapp' };
 let currentView = 'home';
 let appReady = false;
 const STAFF_ROLES_UI = ['administrador_geral', 'administrativo', 'rh', 'recepcao', 'psicologo'];
@@ -1209,7 +1209,7 @@ const views = {
         : ['notificacoes', 'notifications'].includes(panelTab) ? 'notifications' : 'agenda';
       return psychologistDashboard(tab);
     }
-    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', empresas: 'companies', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit' };
+    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', empresas: 'companies', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit', whatsapp: 'whatsapp' };
     return adminDashboard(slugToTab[panelTab] || panelTab || 'overview');
   },
 };
@@ -4912,6 +4912,40 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+
+let waState = { selected: null };
+async function adminWhatsapp() {
+  const data = await api('/api/admin/whatsapp/conversations');
+  const convs = data.conversations || [];
+  let detail = '';
+  if (waState.selected) {
+    try {
+      const d = await api(`/api/admin/whatsapp/conversations/${waState.selected}`);
+      const c = d.conversation;
+      detail = `<section class="card wa-detail"><h2>${esc(c.contactName || c.waId)}</h2>
+        <p class="muted small">+${esc(c.waId)} ${c.needsHuman ? '· <strong>precisa de pessoa</strong>' : ''} ${c.optOut ? '· pediu para não receber divulgação' : ''}</p>
+        <div class="wa-messages">${(d.messages || []).map(m => `<div class="wa-msg ${m.direction === 'out' ? 'out' : 'in'}"><p>${esc(m.text)}</p><small>${fmtDate(m.createdAt)} · ${m.direction === 'out' ? (m.source === 'auto' ? 'automática' : 'equipe') : 'recebida'} · ${esc(m.status || '')}</small></div>`).join('') || '<p class="muted">Sem mensagens.</p>'}</div>
+        <form id="waReplyForm"><label>Responder<textarea name="text" rows="3" maxlength="4096" required placeholder="Escreva como equipe da PSI Social"></textarea></label>
+        <div class="row-actions"><button class="btn primary" type="submit">Enviar pelo WhatsApp</button>
+        <button class="btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar resposta automática' : 'Desligar resposta automática'}</button></div></form></section>`;
+    } catch (e) { detail = emptyState('Conversa indisponível', e.message); }
+  }
+  return `${data.configured ? '' : '<div class="card"><strong>API ainda não conectada.</strong><p class="muted">A tela está pronta; falta cadastrar as credenciais da Meta nas variáveis e migrar o número com backup e confirmação. Nada é enviado até lá.</p></div>'}
+  <div class="wa-layout"><section class="card"><h2>Conversas</h2>
+  ${convs.length ? convs.map(c => `<button class="wa-conv" onclick="waOpen('${c.id}')"><strong>${esc(c.contactName || ('+' + c.waId))}</strong>${c.unread ? ` <span class="finance-tab-count">${c.unread}</span>` : ''}<br><span class="muted small">${esc(c.lastMessagePreview || '')}</span></button>`).join('') : '<p class="muted">Nenhuma conversa ainda. Quando a API estiver conectada, as mensagens aparecem aqui.</p>'}
+  <button class="btn" onclick="adminTab('whatsapp')">Atualizar</button></section>${detail}</div>`;
+}
+window.waOpen = (id) => { waState.selected = id; adminDashboard('whatsapp'); };
+window.waToggleAuto = async (id, value) => { await api(`/api/admin/whatsapp/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ autoReply: value }) }); adminDashboard('whatsapp'); };
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'waReplyForm') return;
+  e.preventDefault();
+  const text = new FormData(e.target).get('text');
+  try { await api(`/api/admin/whatsapp/conversations/${waState.selected}/reply`, { method: 'POST', body: JSON.stringify({ text }) }); toast('Mensagem enviada.'); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+});
+
 const ADMIN_TABS_META = {
   overview: { label: 'Dashboard', icon: '⌂', group: 'Operação', desc: 'Resumo do dia e pendências.' },
   appointments: { label: 'Agendamentos', icon: '▦', group: 'Operação', desc: 'Consultas do dia e próximos horários.' },
@@ -4922,6 +4956,7 @@ const ADMIN_TABS_META = {
   team: { label: 'RH / Funcionários', icon: '◎', group: 'Gestão', desc: 'Funcionários, perfis e notificações do RH.' },
   marketing: { label: 'Marketing', icon: '✦', group: 'Gestão', desc: 'Ideias de conteúdo com checklist CRP/CFP (somente admin).' },
   settings: { label: 'Configurações', icon: '⚙', group: 'Sistema', desc: 'Clínica, e-mail automático, regras, lembretes, backup e limpeza de testes.' },
+  whatsapp: { label: 'WhatsApp', icon: '✆', group: 'Operação', desc: 'Conversas da clínica, resposta manual e automática.' },
   notifications: { label: 'Notificações', icon: '◔', group: 'Operação', desc: 'Agendamentos, reagendamentos e mensagens do RH numa lista só.' },
   audit: { label: 'Auditoria', icon: '☷', group: 'Sistema', desc: 'Registro administrativo, sem conteúdo clínico e sem senhas.' },
 };
@@ -4958,7 +4993,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   const canReception = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const canAdminFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
   const tabs = [['overview', 'Dashboard']];
-  if (canReception) tabs.push(['appointments', 'Agendamentos'], ['clients', 'Clientes']);
+  if (canReception) tabs.push(['appointments', 'Agendamentos'], ['clients', 'Clientes'], ['whatsapp', 'WhatsApp']);
   if (hasRoleUi('psicologo')) tabs.push(['psychAgenda', 'Minha agenda']);
   if (canAdminFinance) tabs.push(['companies', 'Empresas'], ['finance', 'Financeiro']);
   if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'RH / Funcionários']);
@@ -4981,6 +5016,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   else if (tab === 'settings') body = await adminSettings(data);
   else if (tab === 'audit') body = adminAudit(data);
   else if (tab === 'notifications') body = await notificationsPageHtml();
+  else if (tab === 'whatsapp') body = await adminWhatsapp();
   } catch (e) { body = emptyState('Não foi possível carregar esta tela', e.message); }
   if (seq !== adminRenderSeq) return;
 
