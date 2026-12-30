@@ -5,7 +5,7 @@ const assert=(c,m)=>{if(!c)throw new Error(m);console.log('ok -',m);};
 const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return `scrypt:${s}:${crypto.scryptSync(p,s,64).toString('hex')}`;};
 async function main(){
  const sent=[];
- const stub=http.createServer((req,res)=>{let b='';req.on('data',d=>b+=d);req.on('end',()=>{sent.push(JSON.parse(b||'{}'));res.setHeader('content-type','application/json');res.end(JSON.stringify({messages:[{id:'wamid.out'+sent.length}]}));});});
+ const stub=http.createServer((req,res)=>{let b='';req.on('data',d=>b+=d);req.on('end',()=>{const j=JSON.parse(b||'{}');res.setHeader('content-type','application/json');if(req.url.endsWith('/smb_app_data')){sent.push(j);res.end(JSON.stringify({request_id:'req-'+j.sync_type}));}else{sent.push(j);res.end(JSON.stringify({messages:[{id:'wamid.out'+sent.length}]}));}});});
  await new Promise(r=>stub.listen(0,'127.0.0.1',r));
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'psi-wa-'));
  for(const f of ['server.js','package.json'])fs.copyFileSync(path.join(root,f),path.join(tmp,f));
@@ -43,6 +43,21 @@ async function main(){
   assert(reply.status===200&&sent.length===2,'resposta manual enviada');
   const detail=JSON.parse((await req('GET',`/api/admin/whatsapp/conversations/${list.conversations[0].id}`,null,login.cookie)).text);
   assert(detail.messages.length===3,'histórico com recebida + automática + manual');
+  const postHook=async(payload)=>{const raw=JSON.stringify(payload);const signature='sha256='+crypto.createHmac('sha256','app-secret-test').update(raw).digest('hex');return req('POST','/api/whatsapp/webhook',payload,null,{'x-hub-signature-256':signature});};
+  const nowSec=Math.floor(Date.now()/1000);
+  await postHook({entry:[{changes:[{field:'smb_message_echoes',value:{metadata:{display_phone_number:'553183969223'},message_echoes:[{id:'wamid.echo1',from:'553183969223',to:'5531888880000',type:'text',timestamp:String(nowSec),text:{body:'Mensagem enviada pelo app'}}]}}]}]});
+  await postHook({entry:[{changes:[{field:'history',value:{metadata:{display_phone_number:'553183969223'},history:[{metadata:{phase:0,chunk_order:1,progress:100},threads:[{context:{wa_id:'5531888880000'},messages:[{id:'wamid.hist-in',from:'5531888880000',type:'text',timestamp:String(nowSec-86400),text:{body:'Mensagem antiga recebida'}},{id:'wamid.hist-out',from:'553183969223',type:'image',timestamp:String(nowSec-86000),image:{caption:'Foto antiga'},history_context:{status:'READ'}}]}]}]}}]}]});
+  await postHook({entry:[{changes:[{field:'smb_app_state_sync',value:{state_sync:[{type:'contact',action:'add',contact:{phone_number:'5531888880000',full_name:'Cliente Histórico'}},{type:'contact',action:'add',contact:{phone_number:'5531777770000',full_name:'Contato Só Agenda'}}]}}]}]});
+  await postHook({"entry": [{"changes": [{"field": "standby", "value": {"standby": {"messages": [{"id": "wamid.standby", "from": "5531666660000", "type": "text", "timestamp": String(nowSec), "text": {"body": "Mensagem em standby"}}]}}}]}]});
+  const list2=JSON.parse((await req('GET','/api/admin/whatsapp/conversations',null,login.cookie)).text);
+  assert(list2.conversations.length===4,'eco + histórico + contato + standby criam conversas');
+  const hist=list2.conversations.find(c=>c.waId==='5531888880000');
+  assert(hist.contactName==='Cliente Histórico'&&hist.unread===0,'contato nomeia conversa e histórico não gera não lida');
+  const histDetail=JSON.parse((await req('GET',`/api/admin/whatsapp/conversations/${hist.id}`,null,login.cookie)).text);
+  assert(histDetail.messages.length===3&&histDetail.messages.some(m=>m.source==='app')&&histDetail.messages.some(m=>m.status==='read'),'eco do app e histórico completo no painel');
+  const before=sent.length;
+  const sync=await req('POST','/api/admin/whatsapp/sync',{},login.cookie);
+  assert(sync.status===200&&sent.length===before+2&&sent.at(-1).sync_type==='history','botão pede contatos e histórico à Meta');
   console.log('PASS whatsapp-api');
  }catch(e){console.error(logs);throw e;}finally{child.kill();stub.close();}
 }

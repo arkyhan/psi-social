@@ -4972,7 +4972,7 @@ async function adminWhatsapp() {
         <div class="wa-statusbar"><div class="wa-chips">${waStatusChips(c, win)}</div><p>${esc(win.detail)}</p></div>
         <div class="wa-messages" id="waMessages" aria-live="polite">${messages.map(m => `<article class="wa-msg ${m.direction === 'out' ? 'out' : 'in'} ${m.status === 'error' ? 'is-error' : ''}">
           <p>${esc(m.text)}</p>
-          <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
+          <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : m.source === 'app' ? 'enviada pelo app' : m.source === 'history' ? 'histórico' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', played: 'ouvida', pending: 'pendente', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
           ${m.error ? `<small class="wa-msg-error">${esc(m.error)}</small>` : ''}</article>`).join('') || '<div class="wa-empty-inline"><strong>Ainda sem mensagens</strong><p>Quando houver contato, o histórico fica guardado aqui.</p></div>'}</div>
         <form id="waReplyForm" class="wa-composer">
           <label class="wa-composer-label" for="waReplyText">Responder como equipe da PSI Social</label>
@@ -4995,7 +4995,9 @@ async function adminWhatsapp() {
     <div class="wa-layout">
       <section class="wa-list-card" aria-label="Lista de conversas">
         <header class="wa-list-head"><div><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
-          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></header>
+          <div><button class="btn wa-refresh" type="button" onclick="waSyncHistory()">Sincronizar histórico</button>
+          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></div></header>
+        ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<div class="wa-notice" role="status"><strong>Histórico antigo não compartilhado.</strong><span>Na conexão do WhatsApp, o compartilhamento do histórico ficou desligado; mensagens novas do app e recebidas continuam aparecendo.</span></div>' : ''}
         <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
         <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
         <div class="wa-list">${convs.map(c => `<button type="button" class="wa-conv ${waState.selected === c.id ? 'active' : ''} ${c.unread ? 'unread' : ''}" onclick="waOpen('${c.id}')" aria-current="${waState.selected === c.id}">
@@ -5008,6 +5010,11 @@ async function adminWhatsapp() {
       </section>${detail}
     </div></div>`;
 }
+window.waSyncHistory = async () => {
+  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : 'A Meta não aceitou a sincronização.'); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+};
 window.waOpen = (id) => { waState.selected = id; adminDashboard('whatsapp'); };
 window.waBack = () => { waState.selected = null; adminDashboard('whatsapp'); };
 window.waSetFilter = (value) => { waState.filter = value; adminDashboard('whatsapp'); };

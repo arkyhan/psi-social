@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v144';
+const APP_VERSION = 'v145';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -1879,57 +1879,147 @@ app.get('/api/whatsapp/webhook', (req, res) => {
   if (WA_VERIFY_TOKEN && mode === 'subscribe' && token === WA_VERIFY_TOKEN) return res.status(200).send(String(challenge || ''));
   return res.status(403).json({ error: 'Verificação recusada.' });
 });
+let waWebhookQueue = Promise.resolve();
+async function waFindConversation(waId, contactName = '', create = true) {
+  const key = whatsapp.waKey(waId);
+  let conv = (await store.all('whatsapp_conversations').catch(() => [])).find((c) => whatsapp.waKey(c.waId) === key);
+  if (!conv && create) conv = await store.insert('whatsapp_conversations', {
+    id: uid('wac'), waId: whatsapp.digits(waId), contactName: contactName || '',
+    unread: 0, autoReply: true, optOut: false, needsHuman: false, createdAt: nowIso(), updatedAt: nowIso(),
+  });
+  if (conv && contactName && contactName !== conv.contactName) {
+    conv = await store.update('whatsapp_conversations', conv.id, { contactName, updatedAt: nowIso() }).catch(() => conv) || conv;
+  }
+  return conv;
+}
+async function waProcessWebhook(body) {
+  const parsed = whatsapp.parseWebhook(body || {});
+  // Contatos sincronizados viram conversa pesquisável, sem apagar histórico em remove.
+  for (const contact of parsed.contacts) {
+    if (contact.action === 'remove') continue;
+    await waFindConversation(contact.waId, contact.contactName, true);
+  }
+  let existing = await store.all('whatsapp_messages').catch(() => []);
+  const byWaId = new Map(existing.filter(m=>m.waMessageId).map(m=>[m.waMessageId,m]));
+  for (const st of parsed.statuses) {
+    const m = byWaId.get(st.waMessageId);
+    if (m) await store.update('whatsapp_messages', m.id, { status: st.status, statusAt: st.timestamp, error: st.error || m.error || null }).catch(() => null);
+  }
+  const touched = new Map();
+  const markTouched = (conv, msg) => {
+    const cur = touched.get(conv.id) || { conv, latest:null, latestInbound:null, unread:0, needsHuman:false, optOut:false, clearNeedsHuman:false };
+    if (!cur.latest || String(msg.timestamp) > String(cur.latest.timestamp)) cur.latest = msg;
+    if (msg.direction === 'in' && (!cur.latestInbound || String(msg.timestamp) > String(cur.latestInbound))) cur.latestInbound = msg.timestamp;
+    touched.set(conv.id, cur); return cur;
+  };
+  for (const incoming of parsed.messages) {
+    if (!incoming.waId) continue;
+    const conv = await waFindConversation(incoming.waId, incoming.contactName, true);
+    if (!conv) continue;
+    if (['edit','revoke'].includes(incoming.type) && incoming.originalMessageId) {
+      const original = byWaId.get(incoming.originalMessageId);
+      if (original) {
+        const patch = incoming.type === 'revoke' ? { text:'Mensagem apagada', revoked:true } : { text:incoming.text || original.text, edited:true };
+        await store.update('whatsapp_messages', original.id, patch).catch(()=>null);
+        continue;
+      }
+    }
+    if (incoming.waMessageId && byWaId.has(incoming.waMessageId)) {
+      const old = byWaId.get(incoming.waMessageId);
+      const patch = {};
+      if (incoming.text && (!old.text || /^\[.*\]$/.test(old.text))) patch.text = incoming.text;
+      if (incoming.status && incoming.source === 'history') patch.status = incoming.status;
+      if (incoming.mediaId && !old.mediaId) patch.mediaId = incoming.mediaId;
+      if (Object.keys(patch).length) await store.update('whatsapp_messages', old.id, patch).catch(()=>null);
+      continue;
+    }
+    const text = incoming.text || `[${incoming.type || 'mensagem'}]`;
+    const stored = await store.insert('whatsapp_messages', {
+      id: uid('wam'), conversationId: conv.id, direction: incoming.direction, source: incoming.source,
+      type: incoming.type, text, status: incoming.status, waMessageId: incoming.waMessageId || null,
+      mediaId: incoming.mediaId || null, createdAt: incoming.timestamp,
+    });
+    if (incoming.waMessageId) byWaId.set(incoming.waMessageId, stored);
+    const state = markTouched(conv, { ...incoming, text });
+    if (incoming.live && incoming.direction === 'in') {
+      state.unread += 1;
+      if (incoming.source === 'standby') state.needsHuman = true;
+    }
+    if (incoming.live && incoming.direction === 'out' && incoming.source === 'app') state.clearNeedsHuman = true;
+    // Auto-resposta só para mensagem nova recebida no campo messages.
+    if (incoming.live && incoming.direction === 'in' && incoming.source === 'whatsapp') {
+      const reply = whatsapp.autoReply(incoming.text);
+      state.optOut = state.optOut || reply.kind === 'opt_out';
+      state.needsHuman = state.needsHuman || Boolean(reply.escalate);
+      if (WA_AUTO_REPLY && conv.autoReply !== false && incoming.type === 'text') {
+        await waRecordOutbound(conv, reply.text, 'auto', null);
+      }
+    }
+  }
+  for (const state of touched.values()) {
+    const fresh = await store.get('whatsapp_conversations', state.conv.id).catch(() => state.conv);
+    const patch = { updatedAt: nowIso() };
+    if (state.latest && (!fresh.lastMessageAt || String(state.latest.timestamp) >= String(fresh.lastMessageAt))) {
+      patch.lastMessageAt = state.latest.timestamp;
+      patch.lastMessagePreview = String(state.latest.text || '').slice(0,120);
+    }
+    if (state.latestInbound && (!fresh.lastInboundAt || String(state.latestInbound) > String(fresh.lastInboundAt))) patch.lastInboundAt = state.latestInbound;
+    if (state.unread) patch.unread = (fresh.unread || 0) + state.unread;
+    if (state.optOut) patch.optOut = true;
+    if (state.clearNeedsHuman && !state.needsHuman) patch.needsHuman = false;
+    if (state.needsHuman) patch.needsHuman = true;
+    await store.update('whatsapp_conversations', fresh.id, patch).catch(()=>null);
+  }
+  if (parsed.history.phases.length || parsed.history.errors.length) {
+    const marker = { id:'whatsapp-sync', history:parsed.history, updatedAt:nowIso() };
+    const old = (await store.all('settings').catch(()=>[])).find(x=>x.id==='whatsapp-sync');
+    if (old) await store.update('settings','whatsapp-sync',marker).catch(()=>null);
+    else await store.insert('settings',marker).catch(()=>null);
+  }
+  return parsed;
+}
 app.post('/api/whatsapp/webhook', wrap(async (req, res) => {
   if (!WA_APP_SECRET) return res.status(503).json({ error: 'WhatsApp ainda não configurado.' });
   if (!whatsapp.verifySignature(req.rawBody, req.headers['x-hub-signature-256'], WA_APP_SECRET)) {
     return res.status(401).json({ error: 'Assinatura inválida.' });
   }
-  const { messages, statuses } = whatsapp.parseWebhook(req.body || {});
-  const existing = await store.all('whatsapp_messages').catch(() => []);
-  const known = new Set(existing.map((m) => m.waMessageId).filter(Boolean));
-  for (const st of statuses) {
-    const m = existing.find((x) => x.waMessageId === st.waMessageId);
-    if (m) await store.update('whatsapp_messages', m.id, { status: st.status, statusAt: st.timestamp, error: st.error || m.error || null }).catch(() => null);
-  }
-  for (const incoming of messages) {
-    if (!incoming.from || (incoming.waMessageId && known.has(incoming.waMessageId))) continue; // dedupe retry da Meta
-    let conv = (await store.all('whatsapp_conversations').catch(() => [])).find((c) => c.waId === incoming.from);
-    if (!conv) conv = await store.insert('whatsapp_conversations', {
-      id: uid('wac'), waId: incoming.from, contactName: incoming.contactName || '',
-      unread: 0, autoReply: true, optOut: false, needsHuman: false, createdAt: nowIso(), updatedAt: nowIso(),
-    });
-    await store.insert('whatsapp_messages', {
-      id: uid('wam'), conversationId: conv.id, direction: 'in', source: 'whatsapp',
-      type: incoming.type, text: incoming.text || `[${incoming.type}]`,
-      status: 'received', waMessageId: incoming.waMessageId || null, createdAt: incoming.timestamp,
-    });
-    const reply = whatsapp.autoReply(incoming.text);
-    await store.update('whatsapp_conversations', conv.id, {
-      contactName: incoming.contactName || conv.contactName || '',
-      unread: (conv.unread || 0) + 1, lastInboundAt: incoming.timestamp,
-      lastMessageAt: incoming.timestamp, lastMessagePreview: (incoming.text || '').slice(0, 120),
-      optOut: conv.optOut || reply.kind === 'opt_out',
-      needsHuman: Boolean(conv.needsHuman || reply.escalate), updatedAt: nowIso(),
-    }).catch(() => null);
-    if (WA_AUTO_REPLY && conv.autoReply !== false && incoming.type === 'text') {
-      const fresh = await store.get('whatsapp_conversations', conv.id).catch(() => conv);
-      await waRecordOutbound(fresh || conv, reply.text, 'auto', null);
-    }
-  }
+  const run = waWebhookQueue.then(() => waProcessWebhook(req.body || {}));
+  waWebhookQueue = run.catch(()=>null);
+  await run;
   return res.json({ ok: true });
 }));
+async function waRequestSync(syncType) {
+  const r = await fetch(`${WA_API_BASE}/${WA_GRAPH_VERSION}/${WA_PHONE_NUMBER_ID}/smb_app_data`, {
+    method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${WA_ACCESS_TOKEN}`},
+    body:JSON.stringify({ messaging_product:'whatsapp', sync_type:syncType }),
+  });
+  const j = await r.json().catch(()=>({}));
+  return { syncType, ok:r.ok, status:r.status, requestId:j.request_id || null, error:j?.error?.message || (r.ok?null:`HTTP ${r.status}`) };
+}
 const WA_STAFF = [ROLE_ADMINISTRADOR_GERAL, ROLE_RECEPCAO, ROLE_ADMINISTRATIVO];
 app.get('/api/admin/whatsapp/conversations', requireAuth(WA_STAFF), wrap(async (req, res) => {
   const convs = (await store.all('whatsapp_conversations').catch(() => []))
-    .sort((a, b) => String(b.lastMessageAt || b.updatedAt).localeCompare(String(a.lastMessageAt || a.updatedAt))).slice(0, 100);
-  res.json({ configured: waConfigured(), autoReply: WA_AUTO_REPLY, conversations: convs });
+    .sort((a, b) => String(b.lastMessageAt || b.updatedAt).localeCompare(String(a.lastMessageAt || a.updatedAt))).slice(0, 500);
+  const sync = (await store.all('settings').catch(()=>[])).find(x=>x.id==='whatsapp-sync') || null;
+  res.json({ configured: waConfigured(), autoReply: WA_AUTO_REPLY, conversations: convs, sync });
+}));
+
+app.post('/api/admin/whatsapp/sync', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  if (!waConfigured()) return res.status(409).json({ error:'WhatsApp ainda não configurado nas variáveis.' });
+  const results = [];
+  for (const type of ['smb_app_state_sync','history']) results.push(await waRequestSync(type).catch(e=>({syncType:type,ok:false,error:e.message})));
+  const marker = { id:'whatsapp-sync', requestedAt:nowIso(), results, updatedAt:nowIso() };
+  const old = (await store.all('settings').catch(()=>[])).find(x=>x.id==='whatsapp-sync');
+  if (old) await store.update('settings','whatsapp-sync',{...old,...marker}).catch(()=>null); else await store.insert('settings',marker).catch(()=>null);
+  await audit(req.user,'whatsapp_sync_requested',results.map(r=>`${r.syncType}:${r.ok?'ok':'erro'}`).join(';'));
+  return res.status(results.some(r=>r.ok)?200:502).json({ ok:results.some(r=>r.ok), results });
 }));
 app.get('/api/admin/whatsapp/conversations/:id', requireAuth(WA_STAFF), wrap(async (req, res) => {
   const conv = await store.get('whatsapp_conversations', req.params.id).catch(() => null);
   if (!conv) return res.status(404).json({ error: 'Conversa não encontrada.' });
   const messages = (await store.all('whatsapp_messages').catch(() => []))
     .filter((m) => m.conversationId === conv.id)
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-200);
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-500);
   await store.update('whatsapp_conversations', conv.id, { unread: 0, updatedAt: nowIso() }).catch(() => null);
   res.json({ configured: waConfigured(), conversation: { ...conv, unread: 0 }, messages });
 }));
