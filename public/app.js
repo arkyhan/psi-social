@@ -4913,34 +4913,126 @@ document.addEventListener('click', async (e) => {
 });
 
 
-let waState = { selected: null };
+let waState = { selected: null, query: '', filter: 'all' };
+const waInitials = (c) => {
+  const name = String(c.contactName || '').trim();
+  if (name) return name.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toLocaleUpperCase('pt-BR');
+  const d = String(c.waId || '').replace(/\D/g, '');
+  return d.slice(-2) || 'WA';
+};
+const waWindowInfo = (c) => {
+  const last = c.lastInboundAt ? Date.parse(c.lastInboundAt) : 0;
+  if (!last) return { open: false, label: 'Janela de 24h fechada', detail: 'A pessoa ainda não chamou a clínica.' };
+  const left = 24 * 3600e3 - (Date.now() - last);
+  if (left <= 0) return { open: false, label: 'Janela de 24h fechada', detail: 'Para retomar, a pessoa precisa chamar ou é preciso um modelo aprovado.' };
+  const h = Math.floor(left / 3600e3), m = Math.max(1, Math.round((left % 3600e3) / 60e3));
+  return { open: true, label: 'Janela de 24h aberta', detail: `Dá para responder livremente por mais ${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m}min.` };
+};
+const waStatusChips = (c, win) => [
+  c.needsHuman ? '<span class="wa-chip warn">Precisa de pessoa</span>' : '',
+  `<span class="wa-chip ${win.open ? 'ok' : 'muted-chip'}">${win.label}</span>`,
+  `<span class="wa-chip ${c.autoReply === false ? 'muted-chip' : 'ok'}">Automática ${c.autoReply === false ? 'desligada' : 'ligada'}</span>`,
+  c.optOut ? '<span class="wa-chip danger">Não quer divulgação</span>' : '',
+].join('');
+const waTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return dayKey(iso) === dayKey(new Date().toISOString()) ? fmtTime(iso) : d.toLocaleDateString('pt-BR', { timeZone: CLINIC_TIME_ZONE, day: '2-digit', month: '2-digit' });
+};
 async function adminWhatsapp() {
   const data = await api('/api/admin/whatsapp/conversations');
-  const convs = data.conversations || [];
-  let detail = '';
+  const all = data.conversations || [];
+  const q = waState.query.trim().toLocaleLowerCase('pt-BR');
+  const convs = all.filter(c => {
+    if (waState.filter === 'unread' && !c.unread) return false;
+    if (waState.filter === 'human' && !c.needsHuman) return false;
+    if (!q) return true;
+    return [c.contactName, c.waId, c.lastMessagePreview].join(' ').toLocaleLowerCase('pt-BR').includes(q);
+  });
+  const unreadTotal = all.reduce((n, c) => n + (Number(c.unread) || 0), 0);
+  const humanTotal = all.filter(c => c.needsHuman).length;
+  let detail = `<section class="wa-detail wa-detail-empty" aria-label="Conversa selecionada">
+    <div class="wa-empty-mark" aria-hidden="true">${WHATSAPP_ICON}</div>
+    <h2>Escolha uma conversa</h2>
+    <p>As mensagens da clínica aparecem aqui, com o histórico e a resposta da equipe no mesmo lugar.</p></section>`;
   if (waState.selected) {
     try {
       const d = await api(`/api/admin/whatsapp/conversations/${waState.selected}`);
       const c = d.conversation;
-      detail = `<section class="card wa-detail"><h2>${esc(c.contactName || c.waId)}</h2>
-        <p class="muted small">+${esc(c.waId)} ${c.needsHuman ? '· <strong>precisa de pessoa</strong>' : ''} ${c.optOut ? '· pediu para não receber divulgação' : ''}</p>
-        <div class="wa-messages">${(d.messages || []).map(m => `<div class="wa-msg ${m.direction === 'out' ? 'out' : 'in'}"><p>${esc(m.text)}</p><small>${fmtDate(m.createdAt)} · ${m.direction === 'out' ? (m.source === 'auto' ? 'automática' : 'equipe') : 'recebida'} · ${esc(m.status || '')}</small></div>`).join('') || '<p class="muted">Sem mensagens.</p>'}</div>
-        <form id="waReplyForm"><label>Responder<textarea name="text" rows="3" maxlength="4096" required placeholder="Escreva como equipe da PSI Social"></textarea></label>
-        <div class="row-actions"><button class="btn primary" type="submit">Enviar pelo WhatsApp</button>
-        <button class="btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar resposta automática' : 'Desligar resposta automática'}</button></div></form></section>`;
-    } catch (e) { detail = emptyState('Conversa indisponível', e.message); }
+      const win = waWindowInfo(c);
+      const messages = d.messages || [];
+      detail = `<section class="wa-detail" aria-label="Conversa com ${esc(c.contactName || ('+' + c.waId))}">
+        <header class="wa-detail-head">
+          <button class="wa-back" type="button" onclick="waBack()" aria-label="Voltar para a lista de conversas">‹</button>
+          <span class="wa-avatar" aria-hidden="true">${esc(waInitials(c))}</span>
+          <div class="wa-detail-title"><h2>${esc(c.contactName || ('+' + c.waId))}</h2><p>+${esc(c.waId)}</p></div>
+          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button>
+        </header>
+        <div class="wa-statusbar"><div class="wa-chips">${waStatusChips(c, win)}</div><p>${esc(win.detail)}</p></div>
+        <div class="wa-messages" id="waMessages" aria-live="polite">${messages.map(m => `<article class="wa-msg ${m.direction === 'out' ? 'out' : 'in'} ${m.status === 'error' ? 'is-error' : ''}">
+          <p>${esc(m.text)}</p>
+          <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
+          ${m.error ? `<small class="wa-msg-error">${esc(m.error)}</small>` : ''}</article>`).join('') || '<div class="wa-empty-inline"><strong>Ainda sem mensagens</strong><p>Quando houver contato, o histórico fica guardado aqui.</p></div>'}</div>
+        <form id="waReplyForm" class="wa-composer">
+          <label class="wa-composer-label" for="waReplyText">Responder como equipe da PSI Social</label>
+          <div class="wa-composer-row">
+            <textarea id="waReplyText" name="text" rows="2" maxlength="4096" required ${win.open && data.configured ? '' : 'disabled'} placeholder="${win.open ? 'Escreva com calma, de forma profissional e humana…' : 'Janela fechada: aguarde a pessoa chamar a clínica.'}"></textarea>
+            <button class="btn primary wa-send" type="submit" ${win.open && data.configured ? '' : 'disabled'}>Enviar</button>
+          </div>
+          <div class="wa-composer-actions">
+            <span>${c.autoReply === false ? 'Resposta automática desligada nesta conversa.' : 'A resposta automática ajuda nas dúvidas simples.'}</span>
+            <button class="link-btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar automática' : 'Desligar automática'}</button>
+          </div>
+        </form></section>`;
+    } catch (e) {
+      detail = `<section class="wa-detail wa-detail-empty"><h2>Conversa indisponível</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="waBack()">Voltar para a lista</button></section>`;
+    }
   }
-  return `${data.configured ? '' : '<div class="card"><strong>API ainda não conectada.</strong><p class="muted">A tela está pronta; falta cadastrar as credenciais da Meta nas variáveis e migrar o número com backup e confirmação. Nada é enviado até lá.</p></div>'}
-  <div class="wa-layout"><section class="card"><h2>Conversas</h2>
-  ${convs.length ? convs.map(c => `<button class="wa-conv" onclick="waOpen('${c.id}')"><strong>${esc(c.contactName || ('+' + c.waId))}</strong>${c.unread ? ` <span class="finance-tab-count">${c.unread}</span>` : ''}<br><span class="muted small">${esc(c.lastMessagePreview || '')}</span></button>`).join('') : '<p class="muted">Nenhuma conversa ainda. Quando a API estiver conectada, as mensagens aparecem aqui.</p>'}
-  <button class="btn" onclick="adminTab('whatsapp')">Atualizar</button></section>${detail}</div>`;
+  const filterBtn = (value, label, count) => `<button type="button" class="wa-filter ${waState.filter === value ? 'active' : ''}" onclick="waSetFilter('${value}')" aria-pressed="${waState.filter === value}">${label}${count ? ` <span>${count}</span>` : ''}</button>`;
+  return `<div class="wa-shell ${waState.selected ? 'has-selected' : ''}">
+    ${data.configured ? '' : '<div class="wa-notice" role="status"><strong>API ainda não conectada.</strong><span>A tela está pronta; nada é enviado até as credenciais da Meta estarem ativas.</span></div>'}
+    <div class="wa-layout">
+      <section class="wa-list-card" aria-label="Lista de conversas">
+        <header class="wa-list-head"><div><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
+          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></header>
+        <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
+        <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
+        <div class="wa-list">${convs.map(c => `<button type="button" class="wa-conv ${waState.selected === c.id ? 'active' : ''} ${c.unread ? 'unread' : ''}" onclick="waOpen('${c.id}')" aria-current="${waState.selected === c.id}">
+          <span class="wa-avatar" aria-hidden="true">${esc(waInitials(c))}</span>
+          <span class="wa-conv-main"><span class="wa-conv-top"><strong>${esc(c.contactName || ('+' + c.waId))}</strong><time>${esc(waTime(c.lastMessageAt || c.updatedAt))}</time></span>
+          <span class="wa-conv-preview">${esc(c.lastMessagePreview || 'Sem mensagem ainda')}</span>
+          <span class="wa-conv-tags">${c.needsHuman ? '<em>Precisa de pessoa</em>' : ''}${c.optOut ? '<em>Não quer divulgação</em>' : ''}</span></span>
+          ${c.unread ? `<span class="wa-unread" aria-label="${c.unread} mensagens não lidas">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
+        </button>`).join('') || `<div class="wa-empty-inline"><strong>${all.length ? 'Nada encontrado' : 'Nenhuma conversa ainda'}</strong><p>${all.length ? 'Tente outro nome ou limpe o filtro.' : 'Quando alguém chamar a clínica no WhatsApp, a conversa aparece aqui.'}</p>${all.length ? '<button class="btn" type="button" onclick="waClearFilters()">Limpar busca e filtro</button>' : ''}</div>`}</div>
+      </section>${detail}
+    </div></div>`;
 }
 window.waOpen = (id) => { waState.selected = id; adminDashboard('whatsapp'); };
-window.waToggleAuto = async (id, value) => { await api(`/api/admin/whatsapp/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ autoReply: value }) }); adminDashboard('whatsapp'); };
+window.waBack = () => { waState.selected = null; adminDashboard('whatsapp'); };
+window.waSetFilter = (value) => { waState.filter = value; adminDashboard('whatsapp'); };
+window.waClearFilters = () => { waState.query = ''; waState.filter = 'all'; adminDashboard('whatsapp'); };
+let waSearchTimer = null;
+window.waSearch = (value) => {
+  waState.query = value;
+  clearTimeout(waSearchTimer);
+  waSearchTimer = setTimeout(async () => {
+    await adminDashboard('whatsapp');
+    const input = document.getElementById('waSearch');
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }, 350);
+};
+window.waToggleAuto = async (id, value) => {
+  try { await api(`/api/admin/whatsapp/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ autoReply: value }) }); toast(value ? 'Resposta automática ligada.' : 'Resposta automática desligada.'); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+};
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'waReplyForm') return;
   e.preventDefault();
+  const button = e.target.querySelector('[type="submit"]');
   const text = new FormData(e.target).get('text');
+  if (button) { button.disabled = true; button.textContent = 'Enviando…'; }
   try { await api(`/api/admin/whatsapp/conversations/${waState.selected}/reply`, { method: 'POST', body: JSON.stringify({ text }) }); toast('Mensagem enviada.'); }
   catch (err) { toast(err.message); }
   adminDashboard('whatsapp');
@@ -5051,6 +5143,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   </div>`;
   bindAdminForms(data);
   if (tab === 'clients') bindManualPatients();
+  if (tab === 'whatsapp') { const box = document.getElementById('waMessages'); if (box) box.scrollTop = box.scrollHeight; }
   window.scrollTo({ top: 0 });
 }
 window.adminPage = (kind, page) => {
