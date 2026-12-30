@@ -12,7 +12,7 @@ const { resolveMailConfig, publicMailStatusAsync, publicStatusFromConfig, saveMa
 const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
-const APP_VERSION = 'v139';
+const APP_VERSION = 'v140';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -7792,7 +7792,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const receivableItems = [
     ...pending.filter(pay => !appointmentReceivableIds.has(pay.appointmentId)).map(pay => ({ id:pay.id, kind:'payment', title:pay.description || 'Pagamento pendente', category:'Consultas e planos', amount:roundMoney(pay.amount), dueDate:dayKeyOf(pay.createdAt), dueState:dueState(dayKeyOf(pay.createdAt)) })),
     ...manualAppointmentsAll.filter(a => ['confirmed','completed','no_show'].includes(a.status) && manualUnpaidAmount(a) > 0
-      && !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:manualUnpaidAmount(a), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
+      && !appointmentReceivableIds.has(a.id)).map(a => ({ id:a.id, kind:'manual', appointmentPrice:roundMoney(a.price||0), appointmentPaidAmount:roundMoney(a.paidAmount||0), title:`Consulta manual · ${a.clientName || 'paciente'}`, category:'Clientes', amount:manualUnpaidAmount(a), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     // Saldo online (R$80) é Contas a Receber desde a confirmação, mesmo
     // antes de o cliente abrir o checkout e mesmo depois da consulta
     // (saldo vencido continua cobrável); dedupe com pagamento pendente
@@ -7800,7 +7800,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     ...appointments.filter(a => !a.manual && ['confirmed','completed','no_show'].includes(a.status) && a.remainingDue > 0
       && !appointmentReceivableIds.has(a.id)
       && !pending.some(pay => pay.appointmentId === a.id))
-      .map(a => ({ id:a.id, kind:'balance', title:`Saldo de consulta · ${a.clientName || 'cliente'}`, category:'Consultas e planos', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
+      .map(a => ({ id:a.id, kind:'balance', appointmentPrice:roundMoney(a.price||0), appointmentPaidAmount:roundMoney(a.paidAmount||0), title:`Saldo de consulta · ${a.clientName || 'cliente'}`, category:'Consultas e planos', amount:roundMoney(a.remainingDue || 0), dueDate:dayKeyOf(a.slot), dueState:dueState(dayKeyOf(a.slot)) })),
     ...financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending').map(e => ({ id:e.id, kind:'entry', appointmentId:e.appointmentId || null, appointmentPrice:e.appointmentId ? roundMoney((appointments.find(a=>a.id===e.appointmentId)||{}).price || 0) : null, appointmentPaidAmount:e.appointmentId ? roundMoney((appointments.find(a=>a.id===e.appointmentId)||{}).paidAmount || 0) : null, title:e.description, category:e.category || 'Sem categoria', amount:roundMoney(e.amount), dueDate:e.dueDate || e.date, dueState:dueState(e.dueDate || e.date) })),
   ].sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate)));
   const sumItems = (items, state) => roundMoney(items.filter(x => !state || x.dueState === state).reduce((sum,x)=>sum+x.amount,0));
