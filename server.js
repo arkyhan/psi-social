@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v146';
+const APP_VERSION = 'v147';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -2033,6 +2033,8 @@ app.get('/api/admin/whatsapp/diagnostic', requireAuth(WA_STAFF), wrap(async (req
 }));
 app.get('/api/admin/whatsapp/conversations', requireAuth(WA_STAFF), wrap(async (req, res) => {
   const convs = (await store.all('whatsapp_conversations').catch(() => []))
+    // Conversa de teste da Meta fica guardada, mas fora da operação da clínica.
+    .filter(c => !(String(c.waId || '') === '16315551181' && /test user/i.test(String(c.contactName || ''))))
     .sort((a, b) => String(b.lastMessageAt || b.updatedAt).localeCompare(String(a.lastMessageAt || a.updatedAt))).slice(0, 500);
   const sync = (await store.all('settings').catch(()=>[])).find(x=>x.id==='whatsapp-sync') || null;
   res.json({ configured: waConfigured(), autoReply: WA_AUTO_REPLY, conversations: convs, sync });

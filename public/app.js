@@ -4989,15 +4989,17 @@ async function adminWhatsapp() {
       detail = `<section class="wa-detail wa-detail-empty"><h2>Conversa indisponível</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="waBack()">Voltar para a lista</button></section>`;
     }
   }
+  const syncError = data.sync?.results?.find(r => !r.ok && r.error)?.error || '';
+  const syncUnavailable = /only available to WhatsApp Business App|131000\/10/i.test(syncError);
   const filterBtn = (value, label, count) => `<button type="button" class="wa-filter ${waState.filter === value ? 'active' : ''}" onclick="waSetFilter('${value}')" aria-pressed="${waState.filter === value}">${label}${count ? ` <span>${count}</span>` : ''}</button>`;
   return `<div class="wa-shell ${waState.selected ? 'has-selected' : ''}">
     ${data.configured ? '' : '<div class="wa-notice" role="status"><strong>API ainda não conectada.</strong><span>A tela está pronta; nada é enviado até as credenciais da Meta estarem ativas.</span></div>'}
     <div class="wa-layout">
       <section class="wa-list-card" aria-label="Lista de conversas">
-        <header class="wa-list-head"><div><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
-          <div><button class="btn wa-refresh" type="button" onclick="waSyncHistory()">Sincronizar histórico</button>
+        <header class="wa-list-head"><div class="wa-list-title"><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
+          <div class="wa-list-actions">${syncUnavailable ? '' : '<button class="btn wa-refresh" type="button" onclick="waSyncHistory()">Sincronizar histórico</button>'}
           <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></div></header>
-        ${data.sync?.results?.some(r => !r.ok && r.error) ? `<div class="wa-notice" role="alert"><strong>Sincronização recusada pela Meta.</strong><span>${esc(data.sync.results.find(r=>!r.ok&&r.error).error)}</span></div>` : ''}
+        ${syncUnavailable ? '<div class="wa-notice wa-notice-inset" role="status"><strong>Histórico antigo indisponível neste número.</strong><span>A Meta não libera importar as conversas antigas para esta conexão. Mensagens novas recebidas e enviadas a partir de agora aparecem aqui normalmente.</span></div>' : (syncError ? `<div class="wa-notice wa-notice-inset" role="alert"><strong>Não foi possível sincronizar agora.</strong><span>${esc(syncError)}</span></div>` : '')}
         ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<div class="wa-notice" role="status"><strong>Histórico antigo não compartilhado.</strong><span>Na conexão do WhatsApp, o compartilhamento do histórico ficou desligado; mensagens novas do app e recebidas continuam aparecendo.</span></div>' : ''}
         <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
         <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
@@ -5012,7 +5014,7 @@ async function adminWhatsapp() {
     </div></div>`;
 }
 window.waSyncHistory = async () => {
-  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); const errs=(r.results||[]).filter(x=>!x.ok).map(x=>x.error).filter(Boolean); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : ('A Meta recusou: '+(errs[0]||'erro sem detalhe'))); }
+  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); const errs=(r.results||[]).filter(x=>!x.ok).map(x=>x.error).filter(Boolean); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : (/only available to WhatsApp Business App|131000\/10/i.test(errs[0]||'') ? 'Histórico antigo indisponível neste número. Mensagens novas aparecem aqui normalmente.' : ('Não foi possível sincronizar: '+(errs[0]||'erro sem detalhe')))); }
   catch (err) { toast(err.message); }
   adminDashboard('whatsapp');
 };

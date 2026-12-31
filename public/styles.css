@@ -4595,3 +4595,11 @@ footer a,.link-btn{min-height:44px}
   .wa-statusbar{padding:10px 12px}.wa-messages{padding:14px 12px}
   .wa-composer{padding-left:10px;padding-right:10px}.wa-send{padding-inline:1rem}
 }
+
+/* WhatsApp v147 — cabeçalho sem quebra e aviso legível */
+.wa-list-head{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.wa-list-title{min-width:0}.wa-list-head h2{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+.wa-list-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;width:100%}
+.wa-list-actions .btn{width:100%;justify-content:center;text-align:center}
+.wa-notice-inset{margin:4px 18px 14px}
+@media(max-width:520px){.wa-notice-inset{margin-left:14px;margin-right:14px}.wa-list-actions{grid-template-columns:1fr}}
