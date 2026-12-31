@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v149';
+const APP_VERSION = 'v150';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -10056,7 +10056,7 @@ async function schedulerTick() {
       await expireHoldsFromScheduler();
       await backfillManualReceivables(null).catch(() => null);
       await processAbandonedCheckouts().catch(() => null);
-      const campaign = await processCompanyOutreach().catch(err => { console.error('[campanha] tick falhou:', err && err.message ? err.message : err); return null; });
+      const campaign = process.env.CAMPANHA_AUTOMATICA === 'false' ? null : await processCompanyOutreach().catch(err => { console.error('[campanha] tick falhou:', err && err.message ? err.message : err); return null; });
       if (campaign) {
         if (campaign.attempted) console.log(`[campanha] tentativa status=${campaign.status} sent=${campaign.sent}`);
         else if (campaign.skipped && campaign.skipped !== lastCampaignSkipLog) { lastCampaignSkipLog = campaign.skipped; console.log(`[campanha] sem envio: ${campaign.skipped}`); }
