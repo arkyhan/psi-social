@@ -16,5 +16,5 @@
     "start": "UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2} NODE_OPTIONS=--max-old-space-size=256 node server.js",
     "test": "node tests/payment-criticos.test.js && node tests/pacote-quinzenal.test.js && node tests/company-outreach.test.js && node tests/contas-receber-valor.test.js && node --test tests/cache-assets.test.js && node tests/whatsapp-api.test.js"
   },
-  "version": "1.0.2"
+  "version": "1.0.0"
 }
