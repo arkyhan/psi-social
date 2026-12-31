@@ -4727,3 +4727,24 @@ html body .hero-photo figcaption{background:transparent!important;color:var(--in
 html body .hero-photo figcaption *{color:inherit!important}
 html body .hero-photo img{border-radius:999px 999px 18px 18px!important}
 html body h1,html body h2,html body h3{color:var(--ink)}
+
+/* ===== Painel da equipe ===== */
+html body.panel-mode{background:#f4f7f6}
+html body.panel-mode aside{background:#12332d!important;border:0!important;color:#dce9e5}
+html body.panel-mode aside *{color:#dce9e5!important}
+html body.panel-mode aside .ux-nav-item{background:transparent!important;border-color:transparent!important;border-radius:10px!important;min-height:44px}
+html body.panel-mode aside .ux-nav-item:hover{background:#1c453d!important}
+html body.panel-mode aside .ux-nav-item.active{background:#e3eee8!important}
+html body.panel-mode aside .ux-nav-item.active *{color:#12332d!important}
+html body.panel-mode aside .ux-nav-icon,html body.panel-mode aside .ux-avatar{background:#2a574e!important}
+html body.panel-mode aside .ux-nav-item.active .ux-nav-icon{background:transparent!important}
+html body.panel-mode .panel-bar{background:#fff;box-shadow:none;border-bottom:1px solid var(--line)}
+@media(min-width:1000px){html body.panel-mode .panel-bar .brand{display:none}}
+html body.panel-mode main .card{border:1px solid var(--line)!important;border-radius:14px!important;box-shadow:none!important;background:#fff}
+html body.panel-mode main .card::before{display:none}
+html body.panel-mode main table th{background:#f1f6f3;text-transform:none;letter-spacing:0}
+html body.panel-mode main tbody tr:hover{background:#f7faf9}
+html body.panel-mode main .stat{font-variant-numeric:tabular-nums}
+html body.panel-mode aside :is(a,strong,b,h2,h3,p,div,span):not(.ux-nav-item.active *){color:#e8f2ef!important}
+html body.panel-mode aside .ux-nav-item.active *{color:#12332d!important}
+@media(min-width:1000px){html body.panel-mode .panel-bar :is(.brand,.brand-mark,[class*="brand"]){display:none!important}}
