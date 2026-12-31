@@ -4748,3 +4748,4 @@ html body.panel-mode main .stat{font-variant-numeric:tabular-nums}
 html body.panel-mode aside :is(a,strong,b,h2,h3,p,div,span):not(.ux-nav-item.active *){color:#e8f2ef!important}
 html body.panel-mode aside .ux-nav-item.active *{color:#12332d!important}
 @media(min-width:1000px){html body.panel-mode .panel-bar :is(.brand,.brand-mark,[class*="brand"]){display:none!important}}
+html body.panel-mode .ux-side::before{color:#fff!important}
