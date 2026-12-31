@@ -5277,23 +5277,33 @@ window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDa
 
 /* Gráficos do dono (v152): SVG leve, sem biblioteca. Valor no title (passar/tocar). */
 const chartDayLabel = (key) => { const [, m, d] = String(key).split('-'); return `${d}/${m}`; };
-function barChartSvg(series, { format = (v) => String(v), color = '#1f6355', label = '' } = {}) {
-  const data = (series || []).map(x => ({ label: x.label, value: Number(x.value || 0) }));
+function barChartSvg(series, { format = (v) => String(v), valueFormat = null, color = '#1f6355', label = '' } = {}) {
+  const data = (series || []).map(x => ({ label: x.label, short: x.short || x.label, value: Number(x.value || 0) }));
   if (!data.length || data.every(x => !x.value)) return emptyState('Sem dados ainda', 'Quando houver movimento, o gráfico aparece aqui.');
-  const w = 560, h = 190, padB = 26, padT = 22, max = Math.max(...data.map(x => x.value));
-  const slot = w / data.length, bw = Math.max(3, Math.min(34, slot * 0.62));
-  const step = data.length > 14 ? 5 : data.length > 8 ? 2 : 1;
-  const bars = data.map((x, i) => {
-    const bh = x.value ? Math.max(3, (x.value / max) * (h - padB - padT)) : 0;
-    const bx = i * slot + (slot - bw) / 2, by = h - padB - bh;
-    const showVal = data.length <= 8 && x.value;
-    return `<g><title>${esc(x.label)}: ${esc(format(x.value))}</title>
-      <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}"></rect>
-      ${showVal ? `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" class="chart-val">${esc(format(x.value))}</text>` : ''}
-      ${i % step === 0 || i === data.length - 1 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" class="chart-axis">${esc(x.short || x.label)}</text>` : ''}</g>`;
+  const w = 560, h = 190, padB = 28, padT = 24, padX = 26, max = Math.max(...data.map(x => x.value));
+  const plotW = w - padX * 2, slot = plotW / data.length, bw = Math.max(3, Math.min(38, slot * 0.58));
+  /* Rótulo curto ("05/01") ocupa ~36 unidades; só mostra de N em N pra nunca sobrepor,
+     mesmo quando o cartão encolhe no celular (o SVG escala junto). */
+  const step = Math.max(1, Math.ceil(40 / slot));
+  const grid = [0.5, 1].map(f => {
+    const gy = h - padB - f * (h - padB - padT);
+    return `<line x1="${padX}" y1="${gy.toFixed(1)}" x2="${w - padX}" y2="${gy.toFixed(1)}" class="chart-grid"></line>`;
   }).join('');
-  return `<svg class="owner-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}: ${esc(data.map(x => `${x.label} ${format(x.value)}`).join(', '))}" preserveAspectRatio="none">${bars}
-    <line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" class="chart-base"></line></svg>`;
+  const bars = data.map((x, i) => {
+    const cx = padX + i * slot + slot / 2;
+    /* Zero vira uma marquinha no eixo: a série fica contínua e não parece erro. */
+    const bh = x.value ? Math.max(4, (x.value / max) * (h - padB - padT)) : 3;
+    const bx = cx - bw / 2, by = h - padB - bh;
+    const showVal = data.length <= 10;
+    const showAxis = i % step === 0 || (i === data.length - 1 && (data.length - 1) % step >= Math.ceil(step / 2));
+    const axisX = Math.max(20, Math.min(w - 20, cx));
+    return `<g><title>${esc(x.label)}: ${esc(format(x.value))}</title>
+      <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}"${x.value ? '' : ' opacity="0.28"'}></rect>
+      ${showVal ? `<text x="${cx.toFixed(1)}" y="${(by - 6).toFixed(1)}" text-anchor="middle" class="chart-val${x.value ? '' : ' chart-val-zero'}">${esc((valueFormat || format)(x.value))}</text>` : ''}
+      ${showAxis ? `<text x="${axisX.toFixed(1)}" y="${h - 9}" text-anchor="middle" class="chart-axis">${esc(x.short)}</text>` : ''}</g>`;
+  }).join('');
+  return `<svg class="owner-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}: ${esc(data.map(x => `${x.label} ${format(x.value)}`).join(', '))}">${grid}${bars}
+    <line x1="${padX}" y1="${h - padB}" x2="${w - padX}" y2="${h - padB}" class="chart-base"></line></svg>`;
 }
 function hBarChart(rows, { format = (v) => String(v) } = {}) {
   const data = (rows || []).filter(r => r.value !== null && r.value !== undefined);
@@ -5319,7 +5329,7 @@ function ownerChartsHtml(data) {
       <div class="row-actions chart-toggle" role="group" aria-label="Período da receita">
         ${[7, 30].map(d => `<button type="button" class="btn ${days === d ? 'primary' : ''}" aria-pressed="${days === d}" onclick="setRevenueDays(${d})">${d} dias</button>`).join('')}
       </div></div>
-      ${barChartSvg(rev.map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { format: money, label: `Receita dos últimos ${days} dias` })}
+      ${barChartSvg(rev.map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { format: money, valueFormat: (v) => v ? 'R$ ' + (Math.abs(v) >= 1000 ? (v/1000).toLocaleString('pt-BR',{maximumFractionDigits:1}) + 'k' : Math.round(v)) : '0', label: `Receita dos últimos ${days} dias` })}
     </section>
     <section class="card" aria-label="Consultas nos próximos 7 dias">
       <div class="section-head"><div><h3>Consultas · próximos 7 dias</h3>
