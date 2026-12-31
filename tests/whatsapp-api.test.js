@@ -64,6 +64,9 @@ async function main(){
   const css=fs.readFileSync(path.join(root,'public','styles.css'),'utf8');
   assert(appJs.includes('Histórico antigo indisponível neste número')&&!appJs.includes('Sincronização recusada pela Meta.'),'aviso de histórico em português claro, sem erro cru da Meta');
   assert(css.includes('.wa-list-head h2{white-space:nowrap'),'título Conversas não quebra no meio');
+  assert(appJs.includes('wa-history-note')&&appJs.includes('aria-label="Atualizar conversas"'),'v149 aviso recolhível e atualizar como ícone');
+  assert(css.includes('.ux-shell.is-whatsapp .ux-page-head')&&css.includes('width:212px'),'v149 sem cabeçalho duplicado e sidebar enxuta');
+  assert(!appJs.includes('wa-chip ${c.autoReply'),'v149 sem badge redundante de automática');
 
   const wa=require(path.join(root,'lib','whatsapp'));
   const at=(iso)=>new Date(iso);

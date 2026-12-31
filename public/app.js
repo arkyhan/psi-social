@@ -4930,8 +4930,7 @@ const waWindowInfo = (c) => {
 };
 const waStatusChips = (c, win) => [
   c.needsHuman ? '<span class="wa-chip warn">Precisa de pessoa</span>' : '',
-  `<span class="wa-chip ${win.open ? 'ok' : 'muted-chip'}">${win.label}</span>`,
-  `<span class="wa-chip ${c.autoReply === false ? 'muted-chip' : 'ok'}">Automática ${c.autoReply === false ? 'desligada' : 'ligada'}</span>`,
+  win.open ? '' : `<span class="wa-chip muted-chip">${win.label}</span>`,
   c.optOut ? '<span class="wa-chip danger">Não quer divulgação</span>' : '',
 ].join('');
 const waTime = (iso) => {
@@ -4967,22 +4966,22 @@ async function adminWhatsapp() {
           <button class="wa-back" type="button" onclick="waBack()" aria-label="Voltar para a lista de conversas">‹</button>
           <span class="wa-avatar" aria-hidden="true">${esc(waInitials(c))}</span>
           <div class="wa-detail-title"><h2>${esc(c.contactName || ('+' + c.waId))}</h2><p>+${esc(c.waId)}</p></div>
-          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button>
+          <button class="wa-icon-btn" type="button" onclick="adminTab('whatsapp')" aria-label="Atualizar conversa" title="Atualizar">↻</button>
         </header>
-        <div class="wa-statusbar"><div class="wa-chips">${waStatusChips(c, win)}</div><p>${esc(win.detail)}</p></div>
+        ${(c.needsHuman || c.optOut || !win.open) ? `<div class="wa-statusbar"><div class="wa-chips">${waStatusChips(c, win)}</div>${win.open ? '' : `<p>${esc(win.detail)}</p>`}</div>` : ''}
         <div class="wa-messages" id="waMessages" aria-live="polite">${messages.map(m => `<article class="wa-msg ${m.direction === 'out' ? 'out' : 'in'} ${m.status === 'error' ? 'is-error' : ''}">
           <p>${esc(m.text)}</p>
           <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : m.source === 'app' ? 'enviada pelo app' : m.source === 'history' ? 'histórico' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', played: 'ouvida', pending: 'pendente', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
           ${m.error ? `<small class="wa-msg-error">${esc(m.error)}</small>` : ''}</article>`).join('') || '<div class="wa-empty-inline"><strong>Ainda sem mensagens</strong><p>Quando houver contato, o histórico fica guardado aqui.</p></div>'}</div>
         <form id="waReplyForm" class="wa-composer">
-          <label class="wa-composer-label" for="waReplyText">Responder como equipe da PSI Social</label>
+          <label class="wa-sr-only" for="waReplyText">Responder como equipe da PSI Social</label>
           <div class="wa-composer-row">
-            <textarea id="waReplyText" name="text" rows="2" maxlength="4096" required ${win.open && data.configured ? '' : 'disabled'} placeholder="${win.open ? 'Escreva com calma, de forma profissional e humana…' : 'Janela fechada: aguarde a pessoa chamar a clínica.'}"></textarea>
+            <textarea id="waReplyText" name="text" rows="2" maxlength="4096" required ${win.open && data.configured ? '' : 'disabled'} placeholder="${win.open ? 'Mensagem…' : 'Janela fechada — aguarde a pessoa chamar.'}"></textarea>
             <button class="btn primary wa-send" type="submit" ${win.open && data.configured ? '' : 'disabled'}>Enviar</button>
           </div>
           <div class="wa-composer-actions">
-            <span>${c.autoReply === false ? 'Resposta automática desligada nesta conversa.' : 'A resposta automática ajuda nas dúvidas simples.'}</span>
-            <button class="link-btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar automática' : 'Desligar automática'}</button>
+            <span class="wa-auto-state"><i aria-hidden="true"></i>Automática ${c.autoReply === false ? 'desligada' : 'ligada'}</span>
+            <button class="link-btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar' : 'Desligar'}</button>
           </div>
         </form></section>`;
     } catch (e) {
@@ -4996,11 +4995,11 @@ async function adminWhatsapp() {
     ${data.configured ? '' : '<div class="wa-notice" role="status"><strong>API ainda não conectada.</strong><span>A tela está pronta; nada é enviado até as credenciais da Meta estarem ativas.</span></div>'}
     <div class="wa-layout">
       <section class="wa-list-card" aria-label="Lista de conversas">
-        <header class="wa-list-head"><div class="wa-list-title"><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
-          <div class="wa-list-actions">${syncUnavailable ? '' : '<button class="btn wa-refresh" type="button" onclick="waSyncHistory()">Sincronizar histórico</button>'}
-          <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></div></header>
-        ${syncUnavailable ? '<div class="wa-notice wa-notice-inset" role="status"><strong>Histórico antigo indisponível neste número.</strong><span>A Meta não libera importar as conversas antigas para esta conexão. Mensagens novas recebidas e enviadas a partir de agora aparecem aqui normalmente.</span></div>' : (syncError ? `<div class="wa-notice wa-notice-inset" role="alert"><strong>Não foi possível sincronizar agora.</strong><span>${esc(syncError)}</span></div>` : '')}
-        ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<div class="wa-notice" role="status"><strong>Histórico antigo não compartilhado.</strong><span>Na conexão do WhatsApp, o compartilhamento do histórico ficou desligado; mensagens novas do app e recebidas continuam aparecendo.</span></div>' : ''}
+        <header class="wa-list-head"><div class="wa-list-title"><h2>Conversas</h2>${all.length ? `<span>${all.length}</span>` : ''}</div>
+          <div class="wa-list-actions">${syncUnavailable ? '' : '<button class="wa-icon-btn" type="button" onclick="waSyncHistory()" aria-label="Sincronizar histórico" title="Sincronizar histórico">⇅</button>'}
+          <button class="wa-icon-btn" type="button" onclick="adminTab('whatsapp')" aria-label="Atualizar conversas" title="Atualizar">↻</button></div></header>
+        ${syncUnavailable ? '<details class="wa-history-note"><summary>Histórico antigo indisponível neste número</summary><p>A Meta não libera importar conversas antigas para esta conexão. Mensagens novas aparecem aqui normalmente.</p></details>' : (syncError ? `<details class="wa-history-note is-error"><summary>Não foi possível sincronizar agora</summary><p>${esc(syncError)}</p></details>` : '')}
+        ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<details class="wa-history-note"><summary>Histórico antigo não compartilhado</summary><p>Na conexão, o compartilhamento ficou desligado; mensagens novas continuam aparecendo.</p></details>' : ''}
         <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
         <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
         <div class="wa-list">${convs.map(c => `<button type="button" class="wa-conv ${waState.selected === c.id ? 'active' : ''} ${c.unread ? 'unread' : ''}" onclick="waOpen('${c.id}')" aria-current="${waState.selected === c.id}">
@@ -5133,7 +5132,8 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   navItems.push({ group: 'Conta' },
     ['profile', 'Minha conta', '◉', { nav: 'profile' }],
     ['logout', 'Sair', '↩', { nav: 'logout' }]);
-  app.innerHTML = `<div class="ux-shell ux-admin admin-shell">
+  document.body.dataset.adminTab = tab;
+  app.innerHTML = `<div class="ux-shell ux-admin admin-shell ${tab === 'whatsapp' ? 'is-whatsapp' : ''}">
     ${uxSideNav({ label: 'Áreas do painel', items: navItems,
       foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168<br>Administração não vê anotações clínicas.` })}
     <div class="ux-main">
