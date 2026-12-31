@@ -4973,6 +4973,7 @@ async function adminWhatsapp() {
           <p>${esc(m.text)}</p>
           <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : m.source === 'app' ? 'enviada pelo app' : m.source === 'history' ? 'histórico' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', played: 'ouvida', pending: 'pendente', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
           ${m.error ? `<small class="wa-msg-error">${esc(m.error)}</small>` : ''}</article>`).join('') || '<div class="wa-empty-inline"><strong>Ainda sem mensagens</strong><p>Quando houver contato, o histórico fica guardado aqui.</p></div>'}</div>
+        <button type="button" id="waNewPill" class="wa-new-pill" hidden onclick="waScrollBottom()">↓ Mensagens novas</button>
         <form id="waReplyForm" class="wa-composer">
           <label class="wa-sr-only" for="waReplyText">Responder como equipe da PSI Social</label>
           <div class="wa-composer-row">
@@ -5036,6 +5037,52 @@ window.waToggleAuto = async (id, value) => {
   catch (err) { toast(err.message); }
   adminDashboard('whatsapp');
 };
+
+/* Atualização automática do WhatsApp (v154): polling leve de 7s enquanto a
+   tela estiver aberta e visível. Só redesenha se algo mudou, preservando
+   rascunho, busca e posição de leitura. */
+let waAutoTimer = null, waAutoRunning = false, waSig = null, waPreserve = null;
+window.waScrollBottom = () => { const b = document.getElementById('waMessages'); if (b) b.scrollTop = b.scrollHeight; const pill = document.getElementById('waNewPill'); if (pill) pill.hidden = true; };
+async function waSignature() {
+  const data = await api('/api/admin/whatsapp/conversations');
+  let sig = (data.conversations || []).map(c => [c.id, c.lastMessageAt || c.updatedAt || '', c.unread || 0, c.needsHuman ? 1 : 0].join(':')).join('|');
+  if (waState.selected) {
+    const d = await api(`/api/admin/whatsapp/conversations/${waState.selected}`);
+    const msgs = d.messages || [];
+    sig += '#' + msgs.length + ':' + (msgs.length ? [msgs[msgs.length - 1].id, msgs[msgs.length - 1].status || ''].join(':') : '');
+  }
+  return sig;
+}
+function waStopAuto() { if (waAutoTimer) { clearInterval(waAutoTimer); waAutoTimer = null; } }
+function waStartAuto() {
+  waStopAuto();
+  waAutoTimer = setInterval(async () => {
+    if (document.hidden || waAutoRunning) return;
+    if (!document.querySelector('.wa-shell')) { waStopAuto(); return; }
+    waAutoRunning = true;
+    try {
+      const sig = await waSignature();
+      if (waSig === null) { waSig = sig; return; }
+      if (sig === waSig) return;
+      waSig = sig;
+      const box = document.getElementById('waMessages');
+      const draft = document.getElementById('waReplyText');
+      const search = document.getElementById('waSearch');
+      waPreserve = {
+        draft: draft ? draft.value : '',
+        draftFocus: document.activeElement === draft,
+        searchFocus: document.activeElement === search,
+        scrollTop: box ? box.scrollTop : 0,
+        atBottom: box ? (box.scrollHeight - box.scrollTop - box.clientHeight < 80) : true,
+        pageY: window.scrollY,
+      };
+      await adminDashboard('whatsapp');
+    } catch (e) { /* rede instável: tenta no próximo ciclo */ }
+    finally { waAutoRunning = false; }
+  }, 7000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.querySelector('.wa-shell')) waSig = null; });
+
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'waReplyForm') return;
   e.preventDefault();
@@ -5155,8 +5202,28 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   </div>`;
   bindAdminForms(data);
   if (tab === 'clients') bindManualPatients();
-  if (tab === 'whatsapp') { const box = document.getElementById('waMessages'); if (box) box.scrollTop = box.scrollHeight; }
-  window.scrollTo({ top: 0 });
+  if (tab === 'whatsapp') {
+    const box = document.getElementById('waMessages');
+    if (waPreserve) {
+      const draft = document.getElementById('waReplyText');
+      if (draft && waPreserve.draft) draft.value = waPreserve.draft;
+      if (box) {
+        if (waPreserve.atBottom) box.scrollTop = box.scrollHeight;
+        else { box.scrollTop = waPreserve.scrollTop; const pill = document.getElementById('waNewPill'); if (pill) pill.hidden = false; }
+      }
+      if (waPreserve.draftFocus && draft) { draft.focus(); draft.setSelectionRange(draft.value.length, draft.value.length); }
+      if (waPreserve.searchFocus) { const si = document.getElementById('waSearch'); if (si) { si.focus(); si.setSelectionRange(si.value.length, si.value.length); } }
+      window.scrollTo({ top: waPreserve.pageY });
+      waPreserve = null;
+    } else {
+      if (box) box.scrollTop = box.scrollHeight;
+      window.scrollTo({ top: 0 });
+    }
+    waStartAuto();
+  } else {
+    waStopAuto(); waSig = null;
+    window.scrollTo({ top: 0 });
+  }
 }
 window.adminPage = (kind, page) => {
   const map = { appointments: 'agendaPage', clients: 'clientPage', payments: 'paymentsPage',
