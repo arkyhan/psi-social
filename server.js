@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v147';
+const APP_VERSION = 'v148';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -1959,11 +1959,19 @@ async function waProcessWebhook(body) {
     if (incoming.live && incoming.direction === 'out' && incoming.source === 'app') state.clearNeedsHuman = true;
     // Auto-resposta só para mensagem nova recebida no campo messages.
     if (incoming.live && incoming.direction === 'in' && incoming.source === 'whatsapp') {
-      const reply = whatsapp.autoReply(incoming.text);
+      const prior = existing.filter((m) => m.conversationId === conv.id && m.id !== stored.id)
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+      const lastAuto = [...prior].reverse().find((m) => m.direction === 'out' && m.source === 'auto');
+      const lastHuman = [...prior].reverse().find((m) => m.direction === 'out' && ['manual', 'app'].includes(m.source));
+      const reply = whatsapp.autoReply(incoming.text, { now: incoming.timestamp, context: {
+        lastAutoAt: lastAuto?.createdAt || null, lastAutoKind: lastAuto?.autoKind || null,
+        lastHumanAt: lastHuman?.createdAt || null,
+      } });
       state.optOut = state.optOut || reply.kind === 'opt_out';
       state.needsHuman = state.needsHuman || Boolean(reply.escalate);
-      if (WA_AUTO_REPLY && conv.autoReply !== false && incoming.type === 'text') {
-        await waRecordOutbound(conv, reply.text, 'auto', null);
+      if (WA_AUTO_REPLY && conv.autoReply !== false && incoming.type === 'text' && !reply.suppress && reply.text) {
+        const recorded = await waRecordOutbound(conv, reply.text, 'auto', null);
+        if (recorded?.msg?.id) await store.update('whatsapp_messages', recorded.msg.id, { autoKind: reply.kind }).catch(() => null);
       }
     }
   }

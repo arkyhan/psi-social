@@ -64,6 +64,26 @@ async function main(){
   const css=fs.readFileSync(path.join(root,'public','styles.css'),'utf8');
   assert(appJs.includes('Histórico antigo indisponível neste número')&&!appJs.includes('Sincronização recusada pela Meta.'),'aviso de histórico em português claro, sem erro cru da Meta');
   assert(css.includes('.wa-list-head h2{white-space:nowrap'),'título Conversas não quebra no meio');
+
+  const wa=require(path.join(root,'lib','whatsapp'));
+  const at=(iso)=>new Date(iso);
+  // 31/12/2026 09:20 em São Paulo: agenda fechada, equipe comercial ativa.
+  const humanOpen=wa.autoReply('quero falar com uma pessoa',{now:at('2026-12-31T12:20:00Z')});
+  assert(/já foi avisada/.test(humanOpen.text)&&!/em horário comercial/.test(humanOpen.text),'dentro do horário não manda esperar horário comercial');
+  const bookingClosed=wa.autoReply('1',{now:at('2026-12-31T12:20:00Z')});
+  assert(/agenda de sessões está fechada/.test(bookingClosed.text)&&/CRP 04\/87168/.test(bookingClosed.text),'31/12 avisa agenda fechada sem bloquear contato comercial');
+  const humanHoliday=wa.autoReply('4',{now:at('2027-01-01T15:00:00Z')});
+  assert(/próximo dia útil \(04\/01, às 8h\)/.test(humanHoliday.text),'feriado informa próximo dia útil');
+  assert(/R\$ 100/.test(wa.autoReply('2',{now:at('2026-12-30T15:00:00Z')}).text),'menu 2 valores factual');
+  assert(/apresentacao-parceria-empresas\.pdf/.test(wa.autoReply('3',{now:at('2026-12-30T15:00:00Z')}).text),'menu 3 empresa com PDF');
+  assert(/1 — Agendar/.test(wa.autoReply('oi',{now:at('2026-12-30T15:00:00Z')}).text),'saudação traz menu numerado');
+  const again=wa.autoReply('oi',{now:at('2026-12-30T16:00:00Z'),context:{lastAutoAt:'2026-12-30T15:30:00Z',lastAutoKind:'greeting'}});
+  assert(!/clínica de psicologia online/.test(again.text),'saudação repetida não repete apresentação');
+  assert(wa.autoReply('???',{now:at('2026-12-30T16:00:00Z'),context:{lastAutoAt:'2026-12-30T15:50:00Z',lastAutoKind:'fallback'}}).suppress,'fallback repetido é suprimido');
+  assert(/CVV no 188/.test(wa.autoReply('quero me matar',{now:at('2026-12-30T15:00:00Z')}).text),'crise encaminha CVV 188');
+  assert(wa.businessStatus(at('2026-12-30T10:59:00Z')).commercialOpen===false,'07:59 SP fechado');
+  assert(wa.businessStatus(at('2026-12-30T11:00:00Z')).commercialOpen===true,'08:00 SP aberto');
+  assert(wa.businessStatus(at('2026-12-30T22:00:00Z')).commercialOpen===false,'19:00 SP fechado');
   console.log('PASS whatsapp-api');
  }catch(e){console.error(logs);throw e;}finally{child.kill();stub.close();}
 }
