@@ -4982,3 +4982,18 @@ html body.panel-mode #panelBar{margin-left:0;width:100%;max-width:none}
   html body.panel-mode .ux-shell{display:block}
   html body.panel-mode .ux-main{padding:0}
 }
+
+/* ===== v154 (1.0.2) — gráficos legíveis =====
+   Causa do print quebrado: barChartSvg descartava o rótulo curto
+   e imprimia "semana de 05/01" em todas as barras, sobrepostas.
+   Agora: rótulo curto, passo calculado, zero com marquinha,
+   SVG sem distorção (texto escala junto, nunca estica). */
+body.panel-mode .owner-chart{width:100%;height:auto;display:block}
+body.panel-mode .chart-grid{stroke:var(--pn-line,#e3eae7);stroke-width:1;stroke-dasharray:3 4}
+body.panel-mode .chart-val-zero{fill:var(--pn-muted,#5a6d69);font-weight:600}
+body.panel-mode .chart-axis{font-size:12px}
+@media(max-width:760px){
+  body.panel-mode .owner-chart{height:auto}
+  body.panel-mode .hbar-row{grid-template-columns:minmax(86px,110px) 1fr auto}
+  body.panel-mode .hbar-value{font-size:.85rem}
+}
