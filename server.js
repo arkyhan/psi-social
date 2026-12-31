@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v150';
+const APP_VERSION = 'v151';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -8132,6 +8132,52 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   } : null;
   const inView = (...views) => !scoped || views.includes(view);
   const funnel = (canAdminGeral || canAdministrativo) ? await funnelSummary().catch(() => null) : null;
+  // Visão do dono (v151): só números reais das coleções existentes.
+  // Enviado != fila; resposta de e-mail de empresa não é rastreada (null).
+  const [outreachRows, waConvs, waMsgs] = await Promise.all([
+    store.all('company_outreach').catch(() => []),
+    store.all('whatsapp_conversations').catch(() => []),
+    store.all('whatsapp_messages').catch(() => []),
+  ]);
+  const weekAgo = new Date(now.getTime() - 7 * 86400e3);
+  const prevWeekAgo = new Date(now.getTime() - 14 * 86400e3);
+  const inRange = (iso, from, to) => { const t = new Date(iso || 0).getTime(); return t >= from.getTime() && t < to.getTime(); };
+  const clientIdsWithAppt = new Map();
+  for (const a of [...appointments].sort((x, y) => String(x.slot).localeCompare(String(y.slot)))) {
+    if (!clientIdsWithAppt.has(a.clientId)) clientIdsWithAppt.set(a.clientId, a);
+  }
+  const firstApptsWeek = [...clientIdsWithAppt.values()].filter(a => inRange(a.createdAt || a.slot, weekAgo, now)).length;
+  const noNext = clients.filter(c => c.appointmentsCount > 0 && !c.upcomingCount && !c.archived).length;
+  const receivablePending = financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending');
+  const ownerSummary = {
+    revenueToday: roundMoney(paid.filter(pay => clinicDayKey(pay.paidAt || pay.createdAt) === todayKey).reduce((sum, pay) => sum + pay.amount, 0)),
+    revenueMonth: roundMoney(paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === monthKey).reduce((sum, pay) => sum + pay.amount, 0)),
+    receivableOverdueAmount: roundMoney(receivablePending.filter(e => (e.dueDate || e.date || '') < todayKey).reduce((sum, e) => sum + e.amount, 0)),
+    receivableOverdueCount: receivablePending.filter(e => (e.dueDate || e.date || '') < todayKey).length,
+    receivableDueWeekAmount: roundMoney(receivablePending.filter(e => { const d = e.dueDate || e.date || ''; return d >= todayKey && d <= addDaysToKey(todayKey, 7); }).reduce((sum, e) => sum + e.amount, 0)),
+    paymentsInReview: payments.filter(pay => pay.needsRefundReview).length,
+    newClientsWeek: clientsRaw.filter(u => inRange(u.createdAt, weekAgo, now)).length,
+    newClientsPrevWeek: clientsRaw.filter(u => inRange(u.createdAt, prevWeekAgo, weekAgo)).length,
+    firstAppointmentsWeek: firstApptsWeek,
+    clientsWithoutNext: noNext,
+    outreach: {
+      sent: outreachRows.filter(r => r.status === 'sent').length,
+      sentWeek: outreachRows.filter(r => r.sentAt && inRange(r.sentAt, weekAgo, now)).length,
+      queued: outreachRows.filter(r => ['queued', 'sending'].includes(r.status)).length,
+      errors: outreachRows.filter(r => r.status === 'error' || r.error).length,
+      optedOut: outreachRows.filter(r => r.status === 'opted_out').length,
+      replies: null, // respostas ao e-mail de empresas não são rastreadas no sistema
+    },
+    whatsapp: {
+      sentWeek: waMsgs.filter(m => m.direction === 'out' && inRange(m.timestamp || m.createdAt, weekAgo, now)).length,
+      receivedWeek: waMsgs.filter(m => m.direction === 'in' && inRange(m.timestamp || m.createdAt, weekAgo, now)).length,
+      needsHuman: waConvs.filter(c => c.needsHuman).length,
+      unread: waConvs.reduce((sum, c) => sum + (c.unread || 0), 0),
+    },
+    emailQueuePending: emailQueue.filter(e => ['queued', 'pending', 'sending'].includes(e.status)).length,
+    emailQueueFailed: emailQueue.filter(e => ['failed', 'error'].includes(e.status)).length,
+    version: APP_VERSION,
+  };
   res.json({
     // Admin/equipe NUNCA recebem anotações clínicas aqui.
     role, roles, roleLabel: roleLabelsFor(req.user).join(' + '), permissions: permissionsFor(req.user), roleMatrix: ROLE_MATRIX,
@@ -8218,6 +8264,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
         .slice(0, 100).map(e => waitlistSummary(e, normalizedUsers))
       : [],
     funnel,
+    ownerSummary: canFinanceRole || canRecepcao ? ownerSummary : null,
     store: store.kind,
   });
 }));

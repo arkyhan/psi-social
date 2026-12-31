@@ -4749,3 +4749,182 @@ html body.panel-mode aside :is(a,strong,b,h2,h3,p,div,span):not(.ux-nav-item.act
 html body.panel-mode aside .ux-nav-item.active *{color:#12332d!important}
 @media(min-width:1000px){html body.panel-mode .panel-bar :is(.brand,.brand-mark,[class*="brand"]){display:none!important}}
 html body.panel-mode .ux-side::before{color:#fff!important}
+
+/* ===== Painel redesign v151 (branch painel-redesign) =====
+   Camada única e final, escopada em body.panel-mode: o site público
+   do cliente não muda. Branco + verde-pinho, sóbrio, poucos cliques. */
+body.panel-mode{--pn-ink:#17322f;--pn-muted:#5a6d69;--pn-line:#e3eae7;--pn-line2:#cbd8d3;
+  --pn-teal:#1f6355;--pn-teal-dark:#12332d;--pn-soft:#eef4f1;--pn-bg:#f6f8f7;
+  --pn-amber:#8a5a00;--pn-amber-bg:#fdf3e0;--pn-red:#9c2b2b;--pn-red-bg:#fdecec;
+  --pn-green-bg:#e6f2ec;background:var(--pn-bg);color:var(--pn-ink);
+  font-size:16px;line-height:1.5}
+body.panel-mode main{max-width:1280px;margin:0 auto;padding:1.25rem 1.25rem 3rem}
+body.panel-mode .topbar,body.panel-mode footer,body.panel-mode .whatsapp-float{display:none!important}
+/* barra superior */
+body.panel-mode .panel-bar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:.9rem;
+  background:#fff;border-bottom:1px solid var(--pn-line);padding:.55rem 1.25rem;box-shadow:none}
+body.panel-mode .panel-brand{display:flex;align-items:center;gap:.6rem;color:var(--pn-ink);text-decoration:none;font-weight:700;line-height:1.15}
+body.panel-mode .panel-brand small{display:block;font-weight:500;color:var(--pn-muted);font-size:.78rem}
+body.panel-mode .brand-mark{background:var(--pn-teal);color:#fff;border:0;border-radius:50% 50% 10px 10px;
+  width:38px;height:38px;display:grid;place-items:center;font-size:1.05rem;flex:none}
+body.panel-mode .panel-user{margin-left:auto;text-align:right;line-height:1.2}
+body.panel-mode .panel-user small{display:block;color:var(--pn-muted)}
+body.panel-mode .panel-actions{display:flex;align-items:center;gap:.5rem}
+body.panel-mode .panel-btn{min-height:42px;padding:.45rem .9rem;border:1px solid var(--pn-line2);
+  border-radius:999px;background:#fff;color:var(--pn-ink);font:inherit;font-weight:600;cursor:pointer}
+body.panel-mode .panel-btn:hover{background:var(--pn-soft)}
+body.panel-mode .panel-hamburger{display:none}
+/* estrutura */
+body.panel-mode .ux-shell{display:grid;grid-template-columns:240px minmax(0,1fr);gap:1.5rem;align-items:start}
+body.panel-mode .ux-main{display:grid;gap:1rem;min-width:0;align-content:start}
+body.panel-mode .ux-side{position:sticky;top:76px;background:var(--pn-teal-dark);border:0;border-radius:18px;
+  padding:1rem .75rem;color:#dce9e5;display:grid;gap:.4rem}
+body.panel-mode .ux-side-user{display:flex;gap:.65rem;align-items:center;padding:.1rem .4rem .9rem;border-bottom:1px solid rgba(255,255,255,.14)}
+body.panel-mode .ux-avatar{width:40px;height:40px;border-radius:50%;background:#2a574e;color:#fff;
+  display:grid;place-items:center;font-weight:700;flex:none}
+body.panel-mode .ux-side-user-text{display:grid;line-height:1.25;min-width:0}
+body.panel-mode .ux-side-user-text strong{color:#fff;overflow-wrap:anywhere}
+body.panel-mode .ux-side-user-text small{color:#a9c4bc}
+body.panel-mode .ux-nav{display:grid;gap:2px}
+body.panel-mode .ux-nav-group{font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  color:#8fb3a8;padding:.85rem .55rem .3rem}
+body.panel-mode .ux-nav-item{display:flex;align-items:center;gap:.65rem;width:100%;min-height:46px;
+  padding:.55rem .6rem;border:0;border-radius:12px;background:transparent;color:#dce9e5;
+  font:inherit;font-weight:600;text-align:left;cursor:pointer}
+body.panel-mode .ux-nav-item:hover{background:#1c453d}
+body.panel-mode .ux-nav-item.active{background:#fff;color:var(--pn-teal-dark)}
+body.panel-mode .ux-nav-icon{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.12);
+  display:grid;place-items:center;flex:none;font-size:.95rem}
+body.panel-mode .ux-nav-item.active .ux-nav-icon{background:var(--pn-soft);color:var(--pn-teal)}
+body.panel-mode .ux-nav-badge{margin-left:auto;background:#e8b13c;color:#3a2a00;border-radius:999px;
+  padding:.05rem .5rem;font-size:.78rem;font-weight:800}
+body.panel-mode .ux-side-foot{border-top:1px solid rgba(255,255,255,.14);padding:.85rem .45rem 0;
+  color:#a9c4bc;font-size:.82rem;line-height:1.5}
+body.panel-mode .ux-side-foot strong{color:#fff}
+/* cabeçalho da tela */
+body.panel-mode .ux-page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap}
+body.panel-mode .ux-page-head .eyebrow{display:none!important}
+body.panel-mode .ux-page-head h1{font-size:1.9rem;line-height:1.1;margin:0;letter-spacing:-.02em;color:var(--pn-ink)}
+body.panel-mode .ux-page-head .muted{margin:.3rem 0 0;color:var(--pn-muted);max-width:60ch}
+body.panel-mode h2{font-size:1.12rem;letter-spacing:-.01em;color:var(--pn-ink)}
+body.panel-mode .muted{color:var(--pn-muted)}
+/* botões e campos */
+body.panel-mode .btn{min-height:44px;padding:.55rem 1.05rem;border-radius:999px;border:1px solid var(--pn-line2);
+  background:#fff;color:var(--pn-ink);font:inherit;font-weight:650;cursor:pointer;box-shadow:none}
+body.panel-mode .btn:hover{background:var(--pn-soft)}
+body.panel-mode .btn.primary{background:var(--pn-teal);border-color:var(--pn-teal);color:#fff}
+body.panel-mode .btn.primary:hover{background:#174d42}
+body.panel-mode .btn.danger-outline{border-color:#e3b3b3;color:var(--pn-red);background:#fff}
+body.panel-mode .btn.danger-outline:hover{background:var(--pn-red-bg)}
+body.panel-mode .btn:disabled{opacity:.5;cursor:not-allowed}
+body.panel-mode .row-actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+body.panel-mode input,body.panel-mode select,body.panel-mode textarea{min-height:46px;padding:.55rem .8rem;
+  border:1px solid var(--pn-line2);border-radius:12px;background:#fff;color:var(--pn-ink);font:inherit;max-width:100%}
+body.panel-mode input:focus-visible,body.panel-mode select:focus-visible,body.panel-mode textarea:focus-visible,
+body.panel-mode .btn:focus-visible,body.panel-mode .ux-nav-item:focus-visible,body.panel-mode .panel-btn:focus-visible{
+  outline:3px solid rgba(31,99,85,.35);outline-offset:2px}
+body.panel-mode label{display:grid;gap:.3rem;font-weight:600;color:var(--pn-ink)}
+/* cartões e listas */
+body.panel-mode .card{background:#fff;border:1px solid var(--pn-line);border-radius:18px;box-shadow:none;padding:1.15rem}
+body.panel-mode .card::before{display:none}
+body.panel-mode .section-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:.8rem}
+body.panel-mode .section-head h2{margin:0}
+body.panel-mode .section-head .muted{margin:.25rem 0 0}
+body.panel-mode .grid{display:grid;gap:1rem}
+body.panel-mode .two-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.panel-mode .ux-kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+body.panel-mode .ux-kpi-secondary{grid-template-columns:repeat(3,minmax(0,1fr))}
+body.panel-mode .card.kpi{text-align:left;cursor:pointer;display:grid;gap:.15rem;padding:1rem 1.1rem;font:inherit}
+body.panel-mode .card.kpi:hover{border-color:var(--pn-teal)}
+body.panel-mode .card.kpi .muted{font-size:.85rem;font-weight:650}
+body.panel-mode .card.kpi strong{font-size:1.75rem;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+body.panel-mode .card.kpi small{color:var(--pn-muted)}
+body.panel-mode .ux-alert-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.panel-mode .alert-card{text-align:left;cursor:pointer;display:grid;gap:.2rem;font:inherit;
+  background:var(--pn-amber-bg);border-color:#ecd9ae}
+body.panel-mode .alert-card span{color:#6b5316}
+body.panel-mode .simple-row,body.panel-mode .psych-row{display:flex;justify-content:space-between;align-items:center;
+  gap:1rem;padding:.8rem .2rem;border-bottom:1px solid var(--pn-line)}
+body.panel-mode .simple-row:last-child,body.panel-mode .psych-row:last-child{border-bottom:0}
+body.panel-mode .simple-row-main,body.panel-mode .psych-row-main{display:grid;gap:.1rem;min-width:0}
+body.panel-mode .simple-row-side,body.panel-mode .psych-row-badges{display:flex;gap:.45rem;align-items:center;flex:none;flex-wrap:wrap;justify-content:flex-end}
+body.panel-mode .psych-row-time{display:grid;text-align:center;min-width:64px;background:var(--pn-soft);
+  border-radius:12px;padding:.45rem .3rem}
+body.panel-mode .psych-row-time small{color:var(--pn-muted)}
+body.panel-mode .badge{display:inline-flex;align-items:center;padding:.18rem .6rem;border-radius:999px;
+  background:var(--pn-soft);color:var(--pn-teal);font-size:.8rem;font-weight:700;white-space:nowrap}
+body.panel-mode .badge.pending{background:var(--pn-amber-bg);color:var(--pn-amber)}
+body.panel-mode .badge.paid,body.panel-mode .badge.active,body.panel-mode .badge.confirmed{background:var(--pn-green-bg);color:var(--pn-teal)}
+body.panel-mode .badge.cancelled,body.panel-mode .badge.no_show{background:var(--pn-red-bg);color:var(--pn-red)}
+body.panel-mode .empty-state{text-align:center;padding:1.6rem 1rem;color:var(--pn-muted);
+  border:1px dashed var(--pn-line2);border-radius:14px;background:#fbfcfb}
+body.panel-mode .empty-state strong{color:var(--pn-ink);display:block;margin-bottom:.25rem}
+/* busca, filtros, tabelas */
+body.panel-mode .toolbar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-bottom:.9rem}
+body.panel-mode .toolbar-search{flex:1 1 220px}
+body.panel-mode .chip{min-height:42px;padding:.45rem .95rem;border-radius:999px;border:1px solid var(--pn-line2);
+  background:#fff;font:inherit;font-weight:650;cursor:pointer;color:var(--pn-ink)}
+body.panel-mode .chip.selected{background:var(--pn-teal);border-color:var(--pn-teal);color:#fff}
+body.panel-mode .table-wrap{overflow-x:auto;border:1px solid var(--pn-line);border-radius:14px}
+body.panel-mode table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+body.panel-mode th{background:var(--pn-soft);text-align:left;padding:.7rem .85rem;font-size:.85rem;color:var(--pn-ink)}
+body.panel-mode td{padding:.75rem .85rem;border-top:1px solid var(--pn-line);vertical-align:middle}
+body.panel-mode tbody tr:hover{background:#f7faf9}
+body.panel-mode details.fold summary{cursor:pointer;font-weight:700;padding:.2rem 0}
+body.panel-mode details.fold summary small{display:block;font-weight:500;color:var(--pn-muted);margin-top:.2rem}
+/* gaveta / modal de detalhes */
+body.panel-mode .modal-overlay{background:rgba(18,51,45,.45)}
+body.panel-mode .modal-card,body.panel-mode .action-modal-card{background:#fff;border-radius:18px;border:0;
+  box-shadow:0 24px 60px rgba(18,51,45,.25);padding:1.4rem}
+body.panel-mode .patient-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem;margin:0 0 1rem}
+body.panel-mode .patient-detail-grid dt{font-size:.8rem;font-weight:700;color:var(--pn-muted);text-transform:uppercase;letter-spacing:.05em}
+body.panel-mode .patient-detail-grid dd{margin:.15rem 0 0;font-weight:600;overflow-wrap:anywhere}
+body.panel-mode .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem}
+body.panel-mode .form-grid .span-2{grid-column:1/-1}
+body.panel-mode #toast{background:var(--pn-teal-dark);color:#fff;border-radius:12px;padding:.8rem 1.1rem;
+  box-shadow:0 12px 32px rgba(18,51,45,.3);font-weight:600}
+/* notificações e funil */
+body.panel-mode .notification-item{display:flex;justify-content:space-between;gap:1rem;padding:.85rem .2rem;border-bottom:1px solid var(--pn-line)}
+body.panel-mode .notification-item.is-unread{background:#fbf7ea;border-radius:12px;padding-inline:.7rem}
+body.panel-mode .funnel-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1rem}
+body.panel-mode .funnel-bar{height:10px;background:var(--pn-soft);border-radius:999px;overflow:hidden}
+body.panel-mode .funnel-bar span{display:block;height:100%;background:var(--pn-teal);border-radius:999px}
+/* tablet */
+@media(max-width:1020px){
+  body.panel-mode .ux-shell{grid-template-columns:208px minmax(0,1fr);gap:1rem}
+  body.panel-mode .ux-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.panel-mode .funnel-stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* celular: menu vira barra inferior rolável, tudo em uma coluna */
+@media(max-width:760px){
+  body.panel-mode main{padding:.9rem .8rem 7.5rem}
+  body.panel-mode .panel-bar{padding:.5rem .8rem}
+  body.panel-mode .panel-user{display:none}
+  body.panel-mode .panel-back-label{display:none}
+  body.panel-mode .ux-shell{grid-template-columns:minmax(0,1fr)}
+  body.panel-mode .ux-side{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:70;border-radius:18px 18px 0 0;
+    padding:.45rem .5 calc(.45rem + env(safe-area-inset-bottom))}
+  body.panel-mode .ux-side-user,body.panel-mode .ux-side-foot,body.panel-mode .ux-nav-group{display:none}
+  body.panel-mode .ux-nav{display:flex;overflow-x:auto;gap:.25rem;scrollbar-width:none}
+  body.panel-mode .ux-nav::-webkit-scrollbar{display:none}
+  body.panel-mode .ux-nav-item{flex-direction:column;gap:.2rem;min-width:74px;min-height:58px;
+    padding:.4rem .3rem;font-size:.72rem;text-align:center;justify-content:center}
+  body.panel-mode .ux-nav-badge{margin:0}
+  body.panel-mode .two-cols,body.panel-mode .ux-alert-grid,body.panel-mode .ux-kpi-secondary,
+  body.panel-mode .form-grid,body.panel-mode .patient-detail-grid{grid-template-columns:minmax(0,1fr)}
+  body.panel-mode .ux-page-head h1{font-size:1.55rem}
+  body.panel-mode .ux-page-head .row-actions{width:100%}
+  body.panel-mode .ux-page-head .btn{flex:1}
+  body.panel-mode .simple-row,body.panel-mode .psych-row{align-items:flex-start}
+  body.panel-mode .card{padding:1rem .9rem;border-radius:16px}
+  body.panel-mode #toast{bottom:6.4rem}
+}
+body.panel-mode .owner-h{margin:.4rem 0 .7rem;font-size:1.05rem}
+body.panel-mode .owner-needs{border-color:#ecd9ae;background:#fffdf6}
+body.panel-mode .owner-capture{display:grid;gap:.8rem}
+body.panel-mode .owner-capture>div{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.8rem 0;border-bottom:1px solid var(--pn-line)}
+body.panel-mode .owner-capture>div:last-child{border-bottom:0}
+body.panel-mode .owner-capture span{color:var(--pn-muted);flex:1 1 320px}
+body.panel-mode .owner-health-list{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+body.panel-mode .health-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:.55rem;background:#2e8b6e}
+body.panel-mode .health-dot.warn{background:#d99a16}

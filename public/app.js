@@ -5048,18 +5048,18 @@ document.addEventListener('submit', async (e) => {
 });
 
 const ADMIN_TABS_META = {
-  overview: { label: 'Dashboard', icon: '⌂', group: 'Operação', desc: 'Resumo do dia e pendências.' },
-  appointments: { label: 'Agendamentos', icon: '▦', group: 'Operação', desc: 'Consultas do dia e próximos horários.' },
+  overview: { label: 'Visão geral', icon: '⌂', group: 'Empresa', desc: 'O coração da empresa: hoje, dinheiro, clientes entrando e o que precisa de você.' },
+  appointments: { label: 'Agenda', icon: '▦', group: 'Empresa', desc: 'Consultas de hoje e dos próximos dias. Toque numa consulta para ver os detalhes.' },
   psychAgenda: { label: 'Minha agenda', icon: '◐', group: 'Psicóloga/o', desc: 'Somente suas consultas atribuídas, link, presença e anotações clínicas próprias.' },
-  clients: { label: 'Clientes', icon: '☰', group: 'Operação', desc: 'Site e cadastro manual numa lista só.' },
-  companies: { label: 'Empresas', icon: '▤', group: 'Gestão', desc: 'Empresas parceiras, funcionários, relatórios e faturas do convênio.' },
-  finance: { label: 'Financeiro', icon: '◈', group: 'Gestão', desc: 'A receber, a pagar e fluxo de caixa.' },
-  team: { label: 'RH / Funcionários', icon: '◎', group: 'Gestão', desc: 'Funcionários, perfis e notificações do RH.' },
-  marketing: { label: 'Marketing', icon: '✦', group: 'Gestão', desc: 'Ideias de conteúdo com checklist CRP/CFP (somente admin).' },
-  settings: { label: 'Configurações', icon: '⚙', group: 'Sistema', desc: 'Clínica, e-mail automático, regras, lembretes, backup e limpeza de testes.' },
-  whatsapp: { label: 'WhatsApp', icon: '✆', group: 'Operação', desc: 'Conversas da clínica, resposta manual e automática.' },
-  notifications: { label: 'Notificações', icon: '◔', group: 'Operação', desc: 'Agendamentos, reagendamentos e mensagens do RH numa lista só.' },
-  audit: { label: 'Auditoria', icon: '☷', group: 'Sistema', desc: 'Registro administrativo, sem conteúdo clínico e sem senhas.' },
+  clients: { label: 'Pacientes', icon: '☰', group: 'Empresa', desc: 'Todo mundo numa lista só: quem veio pelo site e quem foi cadastrado à mão.' },
+  companies: { label: 'Empresas parceiras', icon: '▤', group: 'Empresa', desc: 'Convênios, funcionários, relatórios de uso e faturas.' },
+  finance: { label: 'Financeiro', icon: '◈', group: 'Empresa', desc: 'Quanto entrou, quanto falta receber e o que vence.' },
+  team: { label: 'Equipe', icon: '◎', group: 'Gestão', desc: 'Quem trabalha na clínica e o que cada pessoa pode ver.' },
+  marketing: { label: 'Conteúdo / Instagram', icon: '✦', group: 'Captação', desc: 'Ideias de posts com a conferência das regras do CRP/CFP.' },
+  settings: { label: 'Configurações', icon: '⚙', group: 'Sistema', desc: 'Dados da clínica, e-mails automáticos, campanha para empresas e backup.' },
+  whatsapp: { label: 'WhatsApp', icon: '✆', group: 'Captação', desc: 'Conversas da clínica. Responda você mesmo ou deixe a resposta automática.' },
+  notifications: { label: 'Avisos', icon: '◔', group: 'Dia a dia', desc: 'Novos agendamentos, reagendamentos e mensagens numa lista só.' },
+  audit: { label: 'Registro do sistema', icon: '☷', group: 'Sistema', desc: 'Quem fez o quê no painel. Sem conteúdo clínico e sem senhas.' },
 };
 function adminOverviewQuery(tab) {
   // Só a lista da tela atual, paginada/buscável no servidor (escala 500+).
@@ -5093,12 +5093,14 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   const isAdmin = hasRoleUi('administrador_geral');
   const canReception = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const canAdminFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
-  const tabs = [['overview', 'Dashboard']];
-  if (canReception) tabs.push(['appointments', 'Agendamentos'], ['clients', 'Clientes'], ['whatsapp', 'WhatsApp']);
+  const tabs = [['overview', 'Visão geral']];
+  if (canReception) tabs.push(['appointments', 'Agenda'], ['clients', 'Pacientes']);
   if (hasRoleUi('psicologo')) tabs.push(['psychAgenda', 'Minha agenda']);
-  if (canAdminFinance) tabs.push(['companies', 'Empresas'], ['finance', 'Financeiro']);
-  if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'RH / Funcionários']);
-  if (isAdmin) tabs.push(['marketing', 'Marketing'], ['settings', 'Configurações'], ['audit', 'Auditoria']);
+  if (canAdminFinance) tabs.push(['finance', 'Financeiro'], ['companies', 'Empresas parceiras']);
+  if (canReception) tabs.push(['whatsapp', 'WhatsApp']);
+  if (isAdmin) tabs.push(['marketing', 'Conteúdo / Instagram']);
+  if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'Equipe']);
+  if (isAdmin) tabs.push(['settings', 'Configurações'], ['audit', 'Registro do sistema']);
   if (tab === 'psychAgenda' && hasRoleUi('psicologo')) return psychologistDashboard('agenda');
   if (tab !== 'notifications' && !tabs.some(([v]) => v === tab)) tab = adminState.tab = 'overview';
   let data;
@@ -5272,6 +5274,61 @@ function funnelHtml(data) {
   </section>`;
 }
 window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDashboard('overview'); };
+function ownerSummaryHtml(data) {
+  const o = data.ownerSummary;
+  if (!o) return '';
+  const s = data.stats;
+  const alerts = data.alerts || [];
+  const delta = o.newClientsWeek - o.newClientsPrevWeek;
+  const deltaTxt = o.newClientsPrevWeek || o.newClientsWeek
+    ? `${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta)} vs semana anterior (${o.newClientsPrevWeek})`
+    : 'sem base de comparação ainda';
+  const stat = (label, value, hint, tab) => `<button type="button" class="card kpi" onclick="adminTab('${tab}')"><span class="muted">${label}</span><strong>${value}</strong><small>${hint}</small></button>`;
+  return `
+  <section class="card owner-needs" aria-label="Precisa de você">
+    <div class="section-head"><div><h2>Precisa de você</h2>
+    <p class="muted small">Só o que pede decisão ou ação sua agora.</p></div></div>
+    ${alerts.length ? `<div class="grid ux-alert-grid">${alerts.map(a => `<button type="button" class="card alert-card ${esc(a.level)}" onclick="adminTab('${esc(a.tab)}')"><strong>${esc(a.title)}</strong><span>${esc(a.detail)}</span></button>`).join('')}</div>`
+      : emptyState('Nada travado', 'Nenhum pagamento, consulta ou campanha pedindo decisão agora.')}
+  </section>
+  <section aria-label="Como está a empresa hoje"><h2 class="owner-h">Como está a empresa hoje</h2>
+    <div class="grid ux-kpi-grid">
+      ${stat('Consultas hoje', s.appointmentsToday, `${s.appointmentsUpcoming} próximas no total`, 'appointments')}
+      ${stat('Receita de hoje', money(o.revenueToday), `Mês: ${money(o.revenueMonth)}`, 'finance')}
+      ${stat('A receber vencido', money(o.receivableOverdueAmount), `${o.receivableOverdueCount} conta(s) · próximos 7 dias: ${money(o.receivableDueWeekAmount)}`, 'finance')}
+      ${stat('Pagamentos pendentes', s.paymentsPending, `${money(s.paymentsPendingAmount)} aguardando · ${o.paymentsInReview} em revisão`, 'finance')}
+    </div>
+  </section>
+  <section aria-label="Está entrando cliente"><h2 class="owner-h">Está entrando cliente?</h2>
+    <div class="grid ux-kpi-grid">
+      ${stat('Novos pacientes (7 dias)', o.newClientsWeek, deltaTxt, 'clients')}
+      ${stat('Primeiras consultas (7 dias)', o.firstAppointmentsWeek, 'primeira vez de cada paciente', 'appointments')}
+      ${stat('Sem próxima consulta', o.clientsWithoutNext, 'já consultaram e não têm retorno marcado', 'clients')}
+      ${stat('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance')}
+    </div>
+  </section>
+  <section class="card" aria-label="Captação">
+    <div class="section-head"><div><h2>Captação: enviado × respondido</h2>
+    <p class="muted small">Fila não é envio. Resposta de e-mail de empresa ainda não é rastreada pelo sistema.</p></div></div>
+    <div class="owner-capture">
+      <div><strong>E-mails para empresas</strong><span>${o.outreach.sent} enviados (${o.outreach.sentWeek} nos últimos 7 dias) · ${o.outreach.queued} na fila · ${o.outreach.errors} com erro · ${o.outreach.optedOut} cancelaram</span>
+      <button type="button" class="btn" onclick="adminTab('settings')">Ver campanha</button></div>
+      <div><strong>WhatsApp da clínica</strong><span>${o.whatsapp.sentWeek} enviadas e ${o.whatsapp.receivedWeek} recebidas (7 dias) · ${o.whatsapp.needsHuman} conversa(s) esperando pessoa · ${o.whatsapp.unread} não lida(s)</span>
+      <button type="button" class="btn" onclick="adminTab('whatsapp')">Abrir conversas</button></div>
+      <div><strong>Instagram</strong><span>DMs e posts não são medidos dentro deste painel ainda.</span>
+      <button type="button" class="btn" onclick="adminTab('marketing')">Ver conteúdo</button></div>
+    </div>
+  </section>
+  <section class="card owner-health" aria-label="Saúde do sistema">
+    <div class="section-head"><div><h2>Saúde do sistema</h2></div></div>
+    <ul class="owner-health-list">
+      <li><span class="health-dot ok"></span>Site e painel no ar · versão ${esc(o.version || '')}</li>
+      <li><span class="health-dot ${data.mercadoPagoConfigured ? 'ok' : 'warn'}"></span>Mercado Pago ${data.mercadoPagoConfigured ? 'configurado' : 'aguardando token'}</li>
+      <li><span class="health-dot ${o.emailQueueFailed ? 'warn' : 'ok'}"></span>E-mails automáticos: ${o.emailQueuePending} na fila · ${o.emailQueueFailed} com falha</li>
+      <li><span class="health-dot ${o.whatsapp.needsHuman ? 'warn' : 'ok'}"></span>WhatsApp: ${o.whatsapp.needsHuman ? `${o.whatsapp.needsHuman} conversa(s) esperando pessoa` : 'nenhuma conversa esperando pessoa'}</li>
+    </ul>
+  </section>`;
+}
 function adminOverview(data) {
   const s = data.stats;
   const canFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
@@ -5285,20 +5342,17 @@ function adminOverview(data) {
     <div class="psych-row-badges">${badge(statusLabel(a.status), a.status)}${a.sessionLink ? badge('Link salvo', 'active') : badge('Sem link', 'pending')}</div>
   </div>`;
   const alerts = data.alerts || [];
-  return `
-  <div class="grid ux-kpi-grid">
-    ${canReception ? kpiCard('Consultas hoje', s.appointmentsToday, 'Operação do dia', 'appointments') : ''}
-    ${canReception ? kpiCard('Próximas consultas', s.appointmentsUpcoming, `${s.appointmentsHeld} reserva(s) aguardando pagamento`, 'appointments') : ''}
-    ${canFinance ? kpiCard('Pagamentos pendentes', s.paymentsPending, money(s.paymentsPendingAmount), 'finance') : ''}
-    ${canFinance ? kpiCard('Receita do mês', money(s.revenueMonth), `Total confirmado: ${money(s.revenuePaid)}`, 'finance') : ''}
-  </div>
-  <div class="grid ux-kpi-grid ux-kpi-secondary">
-    ${canReception ? kpiCard('Clientes', s.clients, `Site + manual · ${money(s.manualPendingAmount || 0)} a receber (manuais futuros)`, 'clients') : ''}
-    ${canFinance ? kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance') : ''}
-    ${hasAnyRoleUi(['administrador_geral','rh']) ? kpiCard('Equipe ativa', s.staffActive, `${s.staffPending} aguardando ativação · ${s.psychologistsBookable} psicóloga(s) agendável(is)`, 'team') : ''}
-  </div>
-  ${funnelHtml(data)}
-  ${notificationsHtml(data.notifications)}
+  return `${ownerSummaryHtml(data)}
+  ${canReception ? `<div class="grid two-cols ux-overview-cols">
+    <section class="card ux-list-card"><div class="section-head"><h2>Agenda de hoje</h2><button class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
+      ${(data.operationToday || []).length ? `<div class="psych-timeline">${data.operationToday.map(a => apptLine(a)).join('')}</div>`
+        : emptyState('Nenhuma consulta hoje', 'A agenda de hoje está livre ou ainda sem confirmações.')}
+    </section>
+    <section class="card ux-list-card"><div class="section-head"><h2>Próximas consultas</h2><button class="btn" onclick="adminTab('appointments')">Ver todas</button></div>
+      ${(data.upcoming || []).length ? `<div class="psych-timeline">${data.upcoming.slice(0, 8).map(a => apptLine(a, true)).join('')}</div>`
+        : emptyState('Nenhuma consulta futura', 'Quando houver agendamentos, eles aparecem aqui.')}
+    </section>
+  </div>` : ''}
   ${scheduleRequests.length ? `<section class="card ux-list-card"><div class="section-head"><div><h2>Solicitações de alteração de horário</h2>
     <p class="muted small">Pedidos aguardando autorização e reagendamentos autorizados aguardando contato com o paciente. Você não decide solicitação feita por você.</p></div></div>
     ${scheduleRequests.map(r => `<article class="psych-row"><div class="psych-row-main">
@@ -5311,6 +5365,12 @@ function adminOverview(data) {
         ${r.patientContactStatus !== 'done' ? `<button type="button" class="btn primary" onclick="registerPatientContact('${r.id}','done')">Registrar contato feito</button>` : `<button type="button" class="btn" onclick="registerPatientContact('${r.id}','pending')">Marcar contato pendente</button>`}`}
       </div></article>`).join('')}
   </section>` : ''}
+  ${notificationsHtml(data.notifications)}
+  <div class="grid ux-kpi-grid ux-kpi-secondary">
+    ${canReception ? kpiCard('Clientes', s.clients, `Site + manual · ${money(s.manualPendingAmount || 0)} a receber (manuais futuros)`, 'clients') : ''}
+    ${canFinance ? kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance') : ''}
+    ${hasAnyRoleUi(['administrador_geral','rh']) ? kpiCard('Equipe ativa', s.staffActive, `${s.staffPending} aguardando ativação · ${s.psychologistsBookable} psicóloga(s) agendável(is)`, 'team') : ''}
+  </div>
   ${canReception ? `<section class="card ux-list-card"><div class="section-head"><div><h2>Lista de espera</h2>
     <p class="muted small">Contatos administrativos aguardando horário. Sem conteúdo clínico.</p></div>
     <button type="button" class="btn primary" onclick="toggleWaitlistForm(true)">+ Adicionar à lista</button></div>
@@ -5334,22 +5394,8 @@ function adminOverview(data) {
       <button type="button" class="btn danger-outline" onclick="updateWaitlist('${e.id}','cancelled')">Cancelar</button>` : ''}
       </div></article>`).join('') : emptyState('Lista de espera vazia', 'Adicione pelo botão acima quando alguém aguardar horário.')}
   </section>` : ''}
+  ${funnelHtml(data)}
   ${roleMatrixHtml(data.roleMatrix)}
-  <section class="card ux-list-card"><div class="section-head"><div><h2>Pendências</h2>
-    <p class="muted small">O que precisa de ação agora. Toque para ir direto à tela.</p></div></div>
-    ${alerts.length ? `<div class="grid ux-alert-grid">${alerts.map(a => `<button type="button" class="card alert-card ${esc(a.level)}" onclick="adminTab('${esc(a.tab)}')"><strong>${esc(a.title)}</strong><span>${esc(a.detail)}</span></button>`).join('')}</div>`
-      : emptyState('Tudo certo por aqui', 'Nenhuma pendência operacional no momento.')}
-  </section>
-  ${canReception ? `<div class="grid two-cols ux-overview-cols">
-    <section class="card ux-list-card"><div class="section-head"><h2>Agenda de hoje</h2><button class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
-      ${(data.operationToday || []).length ? `<div class="psych-timeline">${data.operationToday.map(a => apptLine(a)).join('')}</div>`
-        : emptyState('Nenhuma consulta hoje', 'A agenda de hoje está livre ou ainda sem confirmações.')}
-    </section>
-    <section class="card ux-list-card"><div class="section-head"><h2>Próximas consultas</h2><button class="btn" onclick="adminTab('appointments')">Ver todas</button></div>
-      ${(data.upcoming || []).length ? `<div class="psych-timeline">${data.upcoming.slice(0, 8).map(a => apptLine(a, true)).join('')}</div>`
-        : emptyState('Nenhuma consulta futura', 'Quando houver agendamentos, eles aparecem aqui.')}
-    </section>
-  </div>` : ''}
   <p class="muted small">Banco: ${esc(data.store)} · Mercado Pago: ${data.mercadoPagoConfigured ? 'configurado' : 'aguardando token'} · Sigilo: anotações clínicas ficam somente com a psicóloga responsável.</p>`;
 }
 function adminAppointments(data) {
