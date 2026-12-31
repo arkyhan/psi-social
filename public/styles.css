@@ -4997,3 +4997,28 @@ body.panel-mode .chart-axis{font-size:12px}
   body.panel-mode .hbar-row{grid-template-columns:minmax(86px,110px) 1fr auto}
   body.panel-mode .hbar-value{font-size:.85rem}
 }
+
+/* ===== v154 — WhatsApp do painel: cara de WhatsApp Web, no painel novo ===== */
+body.panel-mode .wa-layout{gap:0;border:1px solid var(--pn-line,#e3eae7);border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 1px 3px rgba(23,50,47,.06)}
+body.panel-mode .wa-list-card{border:0;border-radius:0;box-shadow:none;background:#fff}
+body.panel-mode .wa-detail{border:0;border-left:1px solid var(--pn-line,#e3eae7);border-radius:0;box-shadow:none;background:#efeae2;position:relative}
+body.panel-mode .wa-list-head,body.panel-mode .wa-detail-head{background:#f0f2f5;border-bottom:1px solid #e3eae7}
+body.panel-mode .wa-conv{border-bottom:1px solid #f0f2f5}
+body.panel-mode .wa-conv:hover{background:#f5f6f6}
+body.panel-mode .wa-conv.active{background:#f0f2f5;box-shadow:inset 3px 0 0 #1f6355}
+body.panel-mode .wa-conv.unread .wa-conv-top time{color:#128c4a}
+body.panel-mode .wa-unread{background:#25d366;color:#fff;font-weight:800}
+body.panel-mode .wa-avatar{background:#1f6355;color:#fff}
+body.panel-mode .wa-messages{background:#efeae2}
+body.panel-mode .wa-msg{background:#fff;border:0;border-radius:8px 8px 8px 2px;box-shadow:0 1px 1px rgba(11,20,26,.13)}
+body.panel-mode .wa-msg.out{background:#d9fdd3;border-radius:8px 8px 2px 8px}
+body.panel-mode .wa-msg small{text-align:right;color:#667781}
+body.panel-mode .wa-composer{background:#f0f2f5;border-top:0}
+body.panel-mode .wa-composer textarea{border:0;border-radius:999px;background:#fff;box-shadow:0 1px 2px rgba(11,20,26,.08)}
+body.panel-mode .wa-send{border-radius:999px;background:#1f6355}
+body.panel-mode .wa-new-pill{position:absolute;left:50%;transform:translateX(-50%);bottom:96px;z-index:5;border:0;border-radius:999px;background:#1f6355;color:#fff;font-weight:700;padding:.5rem 1rem;box-shadow:0 4px 14px rgba(23,50,47,.28);cursor:pointer}
+body.panel-mode .wa-detail-empty{background:#f8f9fa}
+@media(max-width:899px){
+  body.panel-mode .wa-detail{border-left:0}
+  body.panel-mode .wa-msg{max-width:88%}
+}
