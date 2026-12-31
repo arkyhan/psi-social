@@ -1,4 +1,4 @@
-# WhatsApp Cloud API — PSI Social (v145)
+# WhatsApp Cloud API — PSI Social (v146)
 
 Painel em **Painel → WhatsApp**: conversas, histórico, resposta manual,
 ligar/desligar auto-resposta por conversa e marcação "precisa de pessoa".
@@ -11,6 +11,7 @@ opt-out e crise (CVV 188 + humano). Sem diagnóstico nem promessa.
 - `WHATSAPP_APP_SECRET` — segredo do app Meta (valida assinatura do webhook)
 - `WHATSAPP_ACCESS_TOKEN` — token permanente de usuário do sistema
 - `WHATSAPP_PHONE_NUMBER_ID` — ID do número na conta de mensageria
+- `WHATSAPP_WABA_ID`, `WHATSAPP_APP_ID` — IDs (não secretos) para diagnóstico do token
 - `WHATSAPP_GRAPH_VERSION=v21.0`, `WHATSAPP_AUTO_REPLY=true`
 Webhook: `https://psisocialonline.com.br/api/whatsapp/webhook` (campos `messages`, `history`, `smb_message_echoes`, `smb_app_state_sync`, `standby`).
 
@@ -37,3 +38,6 @@ e **nada é enviado**. Deploy desta versão não migra o número.
   template aprovado (o painel bloqueia e explica).
 - Respostas de atendimento: 1.000 grátis/mês por número; depois R$ 0,035.
 - Iniciar conversa (template marketing): R$ 0,3217 por mensagem entregue.
+
+## Token e ativo real (lição 2026-12-31)
+Token de usuário do sistema só enxerga os ativos atribuídos **antes** de ele ser gerado. Se a conta WhatsApp real for atribuída depois (ex.: coexistência após teste), atribua app + conta de mensageria + conta WhatsApp com controle total e **gere um token novo**, atualizando `WHATSAPP_ACCESS_TOKEN`. Diagnóstico logado: `GET /api/admin/whatsapp/diagnostic` (não expõe segredo).

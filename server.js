@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v145';
+const APP_VERSION = 'v146';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -69,6 +69,8 @@ const WA_VERIFY_TOKEN = String(process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
 const WA_APP_SECRET = String(process.env.WHATSAPP_APP_SECRET || '').trim();
 const WA_ACCESS_TOKEN = String(process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
 const WA_PHONE_NUMBER_ID = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+const WA_WABA_ID = String(process.env.WHATSAPP_WABA_ID || '').trim();
+const WA_APP_ID = String(process.env.WHATSAPP_APP_ID || '').trim();
 const WA_GRAPH_VERSION = /^v\d+\.\d+$/.test(String(process.env.WHATSAPP_GRAPH_VERSION || '')) ? process.env.WHATSAPP_GRAPH_VERSION : 'v21.0';
 const WA_API_BASE = (() => { const raw=String(process.env.WHATSAPP_API_BASE||'https://graph.facebook.com').replace(/\/$/,'');
   try{const u=new URL(raw); if(u.protocol==='https:'&&u.hostname==='graph.facebook.com')return raw;
@@ -1851,6 +1853,15 @@ app.get('/sitemap.xml', rateLimit({ windowMs: 60e3, max: 120, keyFn: ipKey('site
    Webhook assinado, conversas no painel e auto-resposta por regras.
    Sem credenciais Meta nas variáveis, webhook recusa e nada é enviado:
    a migração do número é etapa separada, com backup e confirmação. */
+function waMetaError(j, status) {
+  const e = j?.error || {};
+  const code = e.code ?? null, subcode = e.error_subcode ?? null;
+  const message = e.message || (status ? `HTTP ${status}` : 'Erro de rede ao falar com a Meta');
+  const auth = status === 401 || code === 190 || code === 200 || code === 10 || /authentication|permission|access token/i.test(message);
+  return { code, subcode, type: e.type || null, message,
+    hint: auth ? 'Token sem acesso à conta real: no Meta Business, atribua ao usuário do sistema o app, a conta de mensageria e a conta WhatsApp (controle total) e GERE UM TOKEN NOVO depois disso — token antigo não enxerga ativo atribuído depois. Atualize WHATSAPP_ACCESS_TOKEN na Hostinger e reinicie.' : null };
+}
+function waErrorText(err) { return err ? `${err.message}${err.code ? ` (código ${err.code}${err.subcode ? '/' + err.subcode : ''})` : ''}${err.hint ? ' — ' + err.hint : ''}` : null; }
 async function waSendText(to, text) {
   if (!waConfigured()) return { ok: false, status: 'not_configured' };
   const r = await fetch(`${WA_API_BASE}/${WA_GRAPH_VERSION}/${WA_PHONE_NUMBER_ID}/messages`, {
@@ -1859,7 +1870,7 @@ async function waSendText(to, text) {
     body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { body: text } }),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) return { ok: false, status: 'error', error: j?.error?.message || `HTTP ${r.status}` };
+  if (!r.ok) { const err = waMetaError(j, r.status); return { ok: false, status: 'error', error: waErrorText(err), errorDetail: err }; }
   return { ok: true, status: 'sent', waMessageId: j?.messages?.[0]?.id || null };
 }
 async function waRecordOutbound(conv, text, source, actor) {
@@ -1994,9 +2005,32 @@ async function waRequestSync(syncType) {
     body:JSON.stringify({ messaging_product:'whatsapp', sync_type:syncType }),
   });
   const j = await r.json().catch(()=>({}));
-  return { syncType, ok:r.ok, status:r.status, requestId:j.request_id || null, error:j?.error?.message || (r.ok?null:`HTTP ${r.status}`) };
+  const err = r.ok ? null : waMetaError(j, r.status); return { syncType, ok:r.ok, status:r.status, requestId:j.request_id || null, error: err ? waErrorText(err) : null, errorDetail: err };
 }
 const WA_STAFF = [ROLE_ADMINISTRADOR_GERAL, ROLE_RECEPCAO, ROLE_ADMINISTRATIVO];
+app.get('/api/admin/whatsapp/diagnostic', requireAuth(WA_STAFF), wrap(async (req, res) => {
+  const out = { configured: waConfigured(), autoReply: WA_AUTO_REPLY, graphVersion: WA_GRAPH_VERSION,
+    phoneNumberId: WA_PHONE_NUMBER_ID ? '…' + WA_PHONE_NUMBER_ID.slice(-4) : null,
+    wabaId: WA_WABA_ID ? '…' + WA_WABA_ID.slice(-4) : null, phone: null, token: null };
+  if (!waConfigured()) return res.json(out);
+  try {
+    const r = await fetch(`${WA_API_BASE}/${WA_GRAPH_VERSION}/${WA_PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,quality_rating,platform_type,status`, { headers:{authorization:`Bearer ${WA_ACCESS_TOKEN}`} });
+    const j = await r.json().catch(()=>({}));
+    out.phone = r.ok ? { ok:true, displayPhoneNumber:j.display_phone_number||null, verifiedName:j.verified_name||null, qualityRating:j.quality_rating||null, platformType:j.platform_type||null, status:j.status||null }
+      : { ok:false, status:r.status, error:waErrorText(waMetaError(j,r.status)), errorDetail:waMetaError(j,r.status) };
+  } catch (e) { out.phone = { ok:false, error:e.message }; }
+  if (WA_APP_ID && WA_APP_SECRET) {
+    try {
+      const u = `${WA_API_BASE}/${WA_GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(WA_ACCESS_TOKEN)}&access_token=${encodeURIComponent(WA_APP_ID + '|' + WA_APP_SECRET)}`;
+      const r = await fetch(u); const j = await r.json().catch(()=>({})); const d = j?.data || {};
+      out.token = r.ok ? { ok:true, isValid:Boolean(d.is_valid), type:d.type||null, appId:d.app_id||null,
+        expiresAt:d.expires_at ? new Date(d.expires_at*1000).toISOString() : null,
+        scopes:Array.isArray(d.scopes)?d.scopes:[], granularScopes:(d.granular_scopes||[]).map(g=>({scope:g.scope,targetIds:g.target_ids||[]})) }
+        : { ok:false, status:r.status, error:waErrorText(waMetaError(j,r.status)) };
+    } catch (e) { out.token = { ok:false, error:e.message }; }
+  } else out.token = { ok:null, error:'Defina WHATSAPP_APP_ID para validar validade/escopos do token.' };
+  return res.json(out);
+}));
 app.get('/api/admin/whatsapp/conversations', requireAuth(WA_STAFF), wrap(async (req, res) => {
   const convs = (await store.all('whatsapp_conversations').catch(() => []))
     .sort((a, b) => String(b.lastMessageAt || b.updatedAt).localeCompare(String(a.lastMessageAt || a.updatedAt))).slice(0, 500);

@@ -5,7 +5,7 @@ const assert=(c,m)=>{if(!c)throw new Error(m);console.log('ok -',m);};
 const hash=p=>{const s=crypto.randomBytes(16).toString('hex');return `scrypt:${s}:${crypto.scryptSync(p,s,64).toString('hex')}`;};
 async function main(){
  const sent=[];
- const stub=http.createServer((req,res)=>{let b='';req.on('data',d=>b+=d);req.on('end',()=>{const j=JSON.parse(b||'{}');res.setHeader('content-type','application/json');if(req.url.endsWith('/smb_app_data')){sent.push(j);res.end(JSON.stringify({request_id:'req-'+j.sync_type}));}else{sent.push(j);res.end(JSON.stringify({messages:[{id:'wamid.out'+sent.length}]}));}});});
+ const stub=http.createServer((req,res)=>{let b='';req.on('data',d=>b+=d);req.on('end',()=>{const j=JSON.parse(b||'{}');res.setHeader('content-type','application/json');if(req.method==='GET'&&req.url.includes('/123456')){res.statusCode=401;res.end(JSON.stringify({error:{message:'Authentication Error',code:190,type:'OAuthException'}}));}else if(req.url.endsWith('/smb_app_data')){sent.push(j);res.end(JSON.stringify({request_id:'req-'+j.sync_type}));}else{sent.push(j);res.end(JSON.stringify({messages:[{id:'wamid.out'+sent.length}]}));}});});
  await new Promise(r=>stub.listen(0,'127.0.0.1',r));
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'psi-wa-'));
  for(const f of ['server.js','package.json'])fs.copyFileSync(path.join(root,f),path.join(tmp,f));
@@ -58,6 +58,8 @@ async function main(){
   const before=sent.length;
   const sync=await req('POST','/api/admin/whatsapp/sync',{},login.cookie);
   assert(sync.status===200&&sent.length===before+2&&sent.at(-1).sync_type==='history','botão pede contatos e histórico à Meta');
+  const diag=JSON.parse((await req('GET','/api/admin/whatsapp/diagnostic',null,login.cookie)).text);
+  assert(diag.phone&&diag.phone.ok===false&&diag.phone.errorDetail.code===190&&/TOKEN NOVO/.test(diag.phone.error),'diagnóstico explica Authentication Error e regenerar token');
   console.log('PASS whatsapp-api');
  }catch(e){console.error(logs);throw e;}finally{child.kill();stub.close();}
 }

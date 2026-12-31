@@ -4997,6 +4997,7 @@ async function adminWhatsapp() {
         <header class="wa-list-head"><div><p class="eyebrow">Atendimento</p><h2>Conversas</h2></div>
           <div><button class="btn wa-refresh" type="button" onclick="waSyncHistory()">Sincronizar histórico</button>
           <button class="btn wa-refresh" type="button" onclick="adminTab('whatsapp')">Atualizar</button></div></header>
+        ${data.sync?.results?.some(r => !r.ok && r.error) ? `<div class="wa-notice" role="alert"><strong>Sincronização recusada pela Meta.</strong><span>${esc(data.sync.results.find(r=>!r.ok&&r.error).error)}</span></div>` : ''}
         ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<div class="wa-notice" role="status"><strong>Histórico antigo não compartilhado.</strong><span>Na conexão do WhatsApp, o compartilhamento do histórico ficou desligado; mensagens novas do app e recebidas continuam aparecendo.</span></div>' : ''}
         <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
         <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
@@ -5011,7 +5012,7 @@ async function adminWhatsapp() {
     </div></div>`;
 }
 window.waSyncHistory = async () => {
-  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : 'A Meta não aceitou a sincronização.'); }
+  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); const errs=(r.results||[]).filter(x=>!x.ok).map(x=>x.error).filter(Boolean); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : ('A Meta recusou: '+(errs[0]||'erro sem detalhe'))); }
   catch (err) { toast(err.message); }
   adminDashboard('whatsapp');
 };
