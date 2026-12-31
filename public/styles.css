@@ -4948,3 +4948,37 @@ body.panel-mode .hbar-value{font-variant-numeric:tabular-nums;white-space:nowrap
   body.panel-mode .hbar-row{grid-template-columns:96px 1fr auto;gap:.5rem}
   body.panel-mode .hbar-label{font-size:.82rem}
 }
+
+/* ===== v153 (1.0.1) — shell do painel corrigido =====
+   Causa do layout quebrado: camadas antigas (menu fixo com
+   margin-left:256px em .ux-main/#panelBar) somaram com a grade
+   nova dentro de main max-width:1280px centralizado. Resultado:
+   menu flutuante, vão enorme e conteúdo estreito à direita.
+   Esta camada final unifica: menu fixo encostado à esquerda em
+   altura total, barra e conteúdo alinhados ao lado dele. */
+html body.panel-mode main{max-width:none;margin:0;padding:0;width:100%}
+html body.panel-mode .ux-main{margin-left:0;width:auto;max-width:none;min-width:0}
+html body.panel-mode #panelBar{margin-left:0;width:100%;max-width:none}
+@media(min-width:1025px){
+  html body.panel-mode #panelBar{margin-left:256px;width:calc(100% - 256px);max-width:calc(100% - 256px)}
+  html body.panel-mode main{margin-left:256px;width:calc(100% - 256px)}
+  html body.panel-mode .ux-shell{display:block}
+  html body.panel-mode .ux-side{position:fixed;inset:0 auto 0 0;width:256px;max-width:256px;
+    height:100dvh;overflow-y:auto;border-radius:0;z-index:65;visibility:visible;transform:none}
+  html body.panel-mode .ux-main{padding:1.5rem clamp(1.25rem,2.5vw,2.25rem) 3rem;max-width:1320px}
+  html body.panel-mode .ux-shell.is-whatsapp .ux-side{width:256px}
+  html body.panel-mode .ux-shell.is-whatsapp .ux-main{margin-left:0;width:auto;max-width:none}
+  html body[data-admin-tab="whatsapp"] #panelBar{margin-left:256px;width:calc(100% - 256px);max-width:calc(100% - 256px)}
+}
+@media(min-width:761px) and (max-width:1024px){
+  html body.panel-mode .ux-shell{display:grid;grid-template-columns:208px minmax(0,1fr);gap:1rem;align-items:start}
+  html body.panel-mode .ux-side{position:sticky;top:76px;width:auto;max-width:none;height:auto;
+    max-height:calc(100dvh - 92px);overflow-y:auto;border-radius:18px;visibility:visible;transform:none}
+  html body.panel-mode main{padding:1rem 1rem 2.5rem}
+  html body.panel-mode .ux-main{padding:0}
+}
+@media(max-width:760px){
+  html body.panel-mode main{padding:.9rem .8rem 7.5rem;margin-left:0;width:100%}
+  html body.panel-mode .ux-shell{display:block}
+  html body.panel-mode .ux-main{padding:0}
+}
