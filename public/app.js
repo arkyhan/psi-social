@@ -1,7 +1,7 @@
 'use strict';
 const app = document.getElementById('app');
 const nav = document.getElementById('mainNav');
-let me = null, pub = null, panelMode = false, selectedSlot = null, selectedService = 'Terapia', selectedPsychologist = null;
+let me = null, pub = null, panelMode = false, selectedSlot = null, selectedSecondSlot = null, selectedService = 'Terapia', selectedPsychologist = null;
 const ROLE_LABELS_UI = { administrador_geral:'Administrador geral', administrativo:'Administrativo', rh:'RH', recepcao:'Recepção', psicologo:'Psicóloga/o', empresa:'Empresa parceira', cliente:'Cliente' };
 const PAYMENT_METHODS_UI = [['dinheiro','Dinheiro'],['pix','Pix'],['cartao_debito','Cartão de débito'],['cartao_credito','Cartão de crédito'],['transferencia','Transferência'],['boleto','Boleto'],['cheque','Cheque'],['outro','Outro']];
 const paymentMethodOptionsHtml = (selected = '', includeEmpty = true) => `${includeEmpty ? '<option value="">Não informar</option>' : ''}${PAYMENT_METHODS_UI.map(([v,l]) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${l}</option>`).join('')}`;
@@ -252,8 +252,9 @@ function mountModalInner(overlay) {
   // ficha), o anterior fecha de verdade — nada fica sobreposto atrás.
   // O nó anterior volta ao lugar original "segurado" (não reabre pelo
   // observador enquanto o novo estiver aberto) e reabre ao fechar o novo.
+  if (overlay.dataset.stackModal === '1') overlay.style.zIndex = '3000';
   modalOverlays().forEach(prev => {
-    if (prev === overlay) return;
+    if (prev === overlay || overlay.dataset.stackModal === '1') return;
     const node = prev._modalNode;
     const placeholder = prev._modalPlaceholder;
     if (node) {
@@ -265,7 +266,7 @@ function mountModalInner(overlay) {
     prev._modalCloseAction = null;
     unmountModal(prev);
   });
-  if (!modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
+  if (overlay.dataset.stackModal !== '1' && !modalOverlays().length && document.activeElement && document.activeElement !== document.body) modalReturnFocus = document.activeElement;
   enhanceModal(overlay);
   document.body.appendChild(overlay);
   if (overlay.dataset.historyModal === '1') registerModalHistory(overlay);
@@ -478,14 +479,14 @@ function promptModal({ title, label, placeholder = '', multiline = false, requir
     mountModal(overlay);
   });
 }
-function confirmModal(message, { confirmLabel = 'Confirmar', danger = false } = {}) {
+function confirmModal(message, { confirmLabel = 'Confirmar', cancelLabel = 'Voltar', danger = false } = {}) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay action-modal-overlay';
     overlay.innerHTML = `<div class="modal-card action-modal-card" role="alertdialog" aria-modal="true" aria-label="Confirmação">
       <div class="action-modal-head"><h2>Confirmar</h2></div>
       <p style="white-space:pre-line">${esc(message)}</p>
-      <div class="modal-actions"><button type="button" class="btn" data-confirm-no>Voltar</button>
+      <div class="modal-actions"><button type="button" class="btn" data-confirm-no>${esc(cancelLabel)}</button>
       <button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-confirm-yes>${esc(confirmLabel)}</button></div></div>`;
     let done=false; const finish=v=>{if(done)return;done=true;unmountModal(overlay);resolve(v);};
     overlay._modalCloseAction=()=>finish(false);
@@ -557,7 +558,7 @@ const HASH_VIEWS = { ...Object.fromEntries(Object.entries(PUBLIC_HASHES).map(([v
    plano de créditos. null = mostrar a escolha. */
 let bookingEntryMode = null;
 let bookingEntryRequested = false;
-const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', companies: 'empresas', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes' };
+const PANEL_TAB_SLUGS = { overview: 'visao-geral', appointments: 'agenda', clients: 'clientes', companies: 'empresas', manualPatients: 'clientes', psychAgenda: 'minha-agenda', finance: 'financeiro', team: 'equipe', marketing: 'marketing', settings: 'configuracoes', audit: 'auditoria', agenda: 'agenda', manual: 'clientes', notifications: 'notificacoes', whatsapp: 'whatsapp' };
 let currentView = 'home';
 let appReady = false;
 const STAFF_ROLES_UI = ['administrador_geral', 'administrativo', 'rh', 'recepcao', 'psicologo'];
@@ -804,7 +805,7 @@ document.addEventListener('click', (e) => {
   }
   navigateToView(v, { focusHeading: true });
 });
-async function logout() { await api('/api/auth/logout', { method: 'POST' }); me = null; setPanelMode(false); renderNav(); navigateToView('home'); toast('Você saiu da conta.'); }
+async function logout() { await api('/api/auth/logout', { method: 'POST' }); try { sessionStorage.removeItem('psiGuestBooking'); sessionStorage.removeItem('psi_pending_booking'); sessionStorage.removeItem('psi_pending_plan'); } catch(_){} pendingBookingRestore = null; me = null; setPanelMode(false); renderNav(); navigateToView('home'); toast('Você saiu da conta.'); }
 
 /* ---------- Repaginação UX v15: áreas com navegação própria ----------
    Desktop: menu lateral fixo. Celular: barra inferior fixa rolável.
@@ -853,14 +854,17 @@ window.setClientBookingMode = (mode) => {
   });
   const avulsa = document.getElementById('clientAvulsaSection');
   const planos = document.getElementById('clientPlanSection');
-  if (avulsa) avulsa.hidden = !['avulsa','corporate','family'].includes(mode);
+  if (avulsa) avulsa.hidden = !['avulsa','quinzenal','corporate','family'].includes(mode);
   if (planos) planos.hidden = mode !== 'planos';
   const head = document.getElementById('clientBookingSectionTitle');
-  if (head) head.textContent = mode === 'corporate' ? 'Convênio da empresa: escolha dia e horário' : mode === 'family' ? 'Familiar vinculado: escolha dia e horário' : 'Consulta avulsa: escolha dia e horário';
+  if (head) head.textContent = mode === 'corporate' ? 'Convênio da empresa: escolha dia e horário' : mode === 'family' ? 'Familiar vinculado: escolha dia e horário' : mode === 'quinzenal' ? 'Pacote quinzenal: escolha a primeira data e horário' : 'Consulta avulsa: escolha dia e horário';
+  document.dispatchEvent(new CustomEvent('psi-booking-mode', { detail: mode }));
   const note = document.getElementById('clientBookingChannelNote');
-  if (note && window.__clientCompanyOverview) {
-    const co = window.__clientCompanyOverview;
-    note.textContent = mode === 'corporate' && co.membership
+  if (note) {
+    const co = window.__clientCompanyOverview || {};
+    note.textContent = mode === 'quinzenal'
+      ? `Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. A segunda fica 15 dias depois da primeira, em horário livre que você escolhe naquele dia.`
+      : mode === 'corporate' && co.membership
       ? `Valor do convênio: ${money(co.membership.price)}. Você paga ${money(co.membership.employeeAmount)}${co.membership.companyAmount ? ` e a empresa subsidia ${money(co.membership.companyAmount)}` : ''}. Limite: 1 por semana e 4 por mês. Uso atual: ${co.membership.usageWeek}/1 nesta semana e ${co.membership.usageMonth}/4 neste mês.`
       : mode === 'family' && co.familyBenefit
         ? `Consulta de familiar vinculado: ${money(co.familyBenefit.price)}, paga integralmente por você. Sem subsídio e sem relatório à empresa.`
@@ -901,11 +905,33 @@ function paginationHtml(meta, handler, kind, label = 'registros') {
 
 /* Escolha inicial do Agendar: consulta avulsa ou plano de créditos.
    Preços factuais, sem promoção/chamariz; Bruna/CRP identificados. */
+const biweeklyPackageInfo = () => (pub && pub.biweeklyPackage) || { id: 'quinzenal-2', name: 'Pacote quinzenal', appointments: 2, price: 200, perAppointment: 100, intervalDays: 15 };
+const packageSecondDayKey = (slot) => { if (!slot) return ''; const [y, m, d] = dayKey(slot).split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + 15)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`; };
+const packageSecondDayLong = (slot) => slot ? fmtDayLong(new Date(new Date(slot).getTime() + 15 * 864e5).toISOString()) : '';
+// Grade de horários livres de um dia (reusada na 2ª consulta do pacote).
+function daySlotGridHtml(schedule, selected, attr) {
+  const label = { livre: 'Livre', ocupado: 'Ocupado', indisponivel: 'Indisponível' };
+  const cell = (item) => {
+    const free = item.status === 'livre';
+    const on = free && item.slot === selected;
+    return `<button type="button" class="day-slot ${item.status} ${on ? 'selected' : ''}" ${free ? `${attr}="${esc(item.slot)}"` : 'disabled'} aria-pressed="${on}" aria-label="${item.hour} horas, ${label[item.status]}"><strong>${esc(fmtTime(item.slot) || `${item.hour}:00`)}</strong><span>${label[item.status]}</span></button>`;
+  };
+  return `<p class="day-slot-legend"><span class="dot livre"></span> Livre <span class="dot ocupado"></span> Ocupado <span class="dot indisponivel"></span> Indisponível</p>
+    <section class="day-period"><p class="time-label">Manhã</p><div class="day-slot-grid">${schedule.filter(x => x.hour < 12).map(cell).join('')}</div></section>
+    <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>`;
+}
+const packageBadgeHtml = (a) => a && a.packageId ? `<span class="badge">Pacote quinzenal ${a.packageIndex || ''}/${a.packageOccurrences || 2}</span>` : '';
 function bookingChoiceHtml(selected = null, credits = 0, company = null) {
+  const pkg = biweeklyPackageInfo();
   return `<div class="booking-choice-grid" role="group" aria-label="Como você quer agendar?">
     <button type="button" class="booking-choice ${selected === 'avulsa' ? 'selected' : ''}" aria-pressed="${selected === 'avulsa'}" data-booking-choice="avulsa">
       <strong>Consulta avulsa</strong>
       <span>Marque uma consulta, sem contratar plano. Primeira consulta: ${money(pub.prices.first)}. Demais: ${money(pub.prices.follow)} cada (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes).</span>
+      <span class="booking-choice-cta">Escolher dia e hora →</span>
+    </button>
+    <button type="button" class="booking-choice ${selected === 'quinzenal' ? 'selected' : ''}" aria-pressed="${selected === 'quinzenal'}" data-booking-choice="quinzenal">
+      <strong>Pacote quinzenal</strong>
+      <span>2 consultas por ${money(pkg.price)}, pagas de uma vez. Você escolhe a primeira data e o horário da segunda, 15 dias depois.</span>
       <span class="booking-choice-cta">Escolher dia e hora →</span>
     </button>
     <button type="button" class="booking-choice ${selected === 'planos' ? 'selected' : ''}" aria-pressed="${selected === 'planos'}" data-booking-choice="planos">
@@ -932,9 +958,42 @@ function planCardsHtml() {
   <details class="faq-item"><summary>Cancelamento</summary><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois, retenção de 20% com mais de 72h, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Detalhes nos <button type="button" class="link-btn" data-nav="terms">Termos</button>.</p></details>`;
 }
 
+function termsHtml() {
+    // Valores vindos da API pública (mesma fonte do agendamento); o
+    // fallback é o factual vigente, caso a API não traga os campos.
+    const prices = { first: 100, follow: 160, deposit: 80, ...(pub && pub.prices ? pub.prices : {}) };
+    const plans = (pub && Array.isArray(pub.plans) && pub.plans.length) ? pub.plans : [
+      { name: 'Essencial', credits: 4, price: 610, validityLabel: '60 dias' },
+      { name: 'Continuidade', credits: 8, price: 1150, validityLabel: '90 dias' },
+      { name: 'Semestral', credits: 24, price: 3260, validityLabel: '6 meses' },
+      { name: 'Anual', credits: 48, price: 6140, validityLabel: '12 meses' },
+    ];
+    const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
+    const pkg = biweeklyPackageInfo();
+    return `<div class="card terms-card">
+    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
+    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
+    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
+    <h2>Pacote quinzenal</h2><p>O pacote quinzenal reúne 2 consultas por ${money(pkg.price)}, pagas de uma vez na contratação. As duas datas são escolhidas na compra: a segunda consulta fica 15 dias depois da primeira, em horário livre escolhido na compra. Para cancelamento e reembolso, cada consulta do pacote vale ${money(pkg.perAppointment)} e segue a escala de cancelamento destes Termos. Remarcar ou cancelar uma das consultas não altera a outra.</p>
+    <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
+    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
+    <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
+    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
+    <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
+    <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
+    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.5')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
+    </div>`;
+  }
+function openTermsModal() {
+  const overlay=document.createElement('div');
+  overlay.className='modal-overlay action-modal-overlay terms-modal-overlay'; overlay.dataset.stackModal='1';
+  overlay.innerHTML=`<div class="modal-card action-modal-card terms-modal-card" role="dialog" aria-modal="true" aria-label="Termos e privacidade"><h2>Termos e privacidade</h2>${termsHtml()}<div class="modal-actions"><button type="button" class="btn primary" data-close-terms>Voltar</button></div></div>`;
+  overlay.querySelector('[data-close-terms]').addEventListener('click',()=>unmountModal(overlay));
+  mountModal(overlay);
+}
+document.addEventListener('click',(e)=>{ if(e.target.closest('[data-open-terms]')){ e.preventDefault(); openTermsModal(); } });
 const views = {
   home() {
-    const next = (pub.nextSlots || []).slice(0, 3);
     app.innerHTML = `
     <div class="hero hero-clean">
       <div class="hero-copy">
@@ -951,14 +1010,16 @@ const views = {
           <li><strong>Horário marcado</strong><span>confirmação após o pagamento</span></li>
         </ul>
       </div>
-      <aside class="hero-card hero-next hero-photo-card" aria-label="Quem atende e próximos horários disponíveis">
+      <aside class="hero-card hero-photo-card" aria-label="Quem atende e horário de funcionamento da clínica">
         <figure class="hero-photo">
           <picture><source srcset="/bruna-rafaela-vieira-rocha.webp" type="image/webp"><img src="/bruna-rafaela-vieira-rocha.jpg" width="800" height="1000" alt="Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168, sentada em uma poltrona" fetchpriority="high" decoding="async"></picture>
           <figcaption><strong>Bruna Rafaela Vieira Rocha</strong><span>Psicóloga · CRP 04/87168</span></figcaption>
         </figure>
-        <p class="eyebrow">Próximos horários</p>
-        ${next.length ? next.map(x => `<div class="next-slot"><span>${fmtDayLong(x)}</span><strong>${fmtTime(x)}</strong></div>`).join('') : '<p class="muted">Novos horários em breve.</p>'}
-        <p class="muted small">Dias úteis, das 8h às 19h, horário de Brasília. O link da sessão chega entre 24h e 2h antes.</p>
+        <div class="hero-hours">
+          <span>Horário de funcionamento</span>
+          <strong>Dias úteis, das 8h às 19h</strong>
+          <small>Horário de Brasília · atendimento online</small>
+        </div>
       </aside>
     </div>
 
@@ -1044,30 +1105,7 @@ const views = {
     if (location.hash !== '#agendar') history.replaceState(null, '', '#agendar');
     return views.booking();
   },
-  terms() {
-    // Valores vindos da API pública (mesma fonte do agendamento); o
-    // fallback é o factual vigente, caso a API não traga os campos.
-    const prices = { first: 100, follow: 160, deposit: 80, ...(pub && pub.prices ? pub.prices : {}) };
-    const plans = (pub && Array.isArray(pub.plans) && pub.plans.length) ? pub.plans : [
-      { name: 'Essencial', credits: 4, price: 610, validityLabel: '60 dias' },
-      { name: 'Continuidade', credits: 8, price: 1150, validityLabel: '90 dias' },
-      { name: 'Semestral', credits: 24, price: 3260, validityLabel: '6 meses' },
-      { name: 'Anual', credits: 48, price: 6140, validityLabel: '12 meses' },
-    ];
-    const planLines = plans.map(pl => `${esc(pl.name)}: ${pl.credits} consultas por ${money(pl.price)}, com validade de ${esc(pl.validityLabel)}`).join('; ');
-    app.innerHTML = `<h1>Termos e privacidade</h1><div class="card terms-card">
-    <p><strong>PSI Social</strong> · Clínica de psicologia online. Quem atende: Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168.</p>
-    <h2>Serviço</h2><p>Atendimentos online de terapia, ansiedade, depressão e infantil, em sessões de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília. O link da sessão é enviado pela psicóloga entre 24h e 2h antes.</p>
-    <h2>Valores e pagamento</h2><p>Primeira consulta ${money(prices.first)}; demais ${money(prices.follow)} (${money(prices.deposit)} ao agendar + ${money(prices.follow - prices.deposit)} antes da sessão). Planos de créditos, sem mensalidade: ${planLines}. A validade dos créditos é contada da confirmação do pagamento e cada consulta usa 1 crédito dentro desse prazo. O pagamento é online, via Mercado Pago, por Pix ou cartão; não trabalhamos com boleto. Parcelamento em até 10x pode ter acréscimo do Mercado Pago/cartão por conta do cliente, mostrado antes do pagamento. A pré-marcação segura o horário por 10 minutos.</p>
-    <h2>Cancelamento e arrependimento</h2><p>Reembolso integral em até 7 dias da contratação online e antes da sessão. Depois: retenção de 20% do valor total com mais de 72h de antecedência, 30% entre 72h e 24h, e sem reembolso com menos de 24h ou falta. Créditos de plano são devolvidos em cancelamento com pelo menos 24h.</p>
-    <h2>Convênio com empresas e familiares</h2><p>Empresas parceiras têm login próprio e cadastram funcionários com nome completo, CPF, telefone e e-mail. O funcionário recebe convite individual, cria ou confirma a própria senha e aceita consentimento específico antes da ativação. As condições comerciais do convênio são definidas em proposta e contrato com a empresa e apresentadas ao funcionário vinculado antes do aceite e do agendamento. Conforme o modelo contratado, a empresa pode subsidiar integralmente, compartilhar o custo com o funcionário ou deixar o pagamento integral a cargo do funcionário pelo convênio. Limite de 1 consulta por semana e 4 por mês pelo convênio. Falta e cancelamento com menos de 24h contam no limite; cancelamento com pelo menos 24h reembolsa a parte paga pelo funcionário e não gera cobrança de subsídio. Toda segunda-feira, quando houve utilização na semana anterior, a empresa recebe por e-mail o relatório semanal e o boleto do subsídio com vencimento em 7 dias, somente com nome, quantidade de sessões e valor do subsídio, para controle e faturamento. Sem utilização, nenhum relatório é enviado. Conteúdo clínico, diagnóstico, tipo de atendimento e data/horário detalhado nunca são informados à empresa. Cada funcionário pode indicar até 2 familiares com contas próprias, nas condições apresentadas na conta vinculada, sem subsídio e sem relatório à empresa. O benefício do familiar termina se o funcionário ou a empresa forem desativados.</p>
-    <h2>Sigilo e LGPD</h2><p>Dados administrativos, financeiros e clínicos são tratados separadamente. Anotações clínicas são acessíveis somente à psicóloga responsável pelo atendimento; administração não acessa conteúdo clínico. Dados são usados para agendamento, pagamento e atendimento, conforme a LGPD. Você pode solicitar acesso, correção ou exclusão pelos canais oficiais da clínica, observadas as obrigações legais de guarda.</p>
-    <h2>Contato e seus direitos</h2><p>Contato administrativo: <a href="mailto:administrativo@psisocialonline.com.br">administrativo@psisocialonline.com.br</a> ou WhatsApp <a href="${CLINIC_WHATSAPP_URL}" target="_blank" rel="noopener noreferrer">${CLINIC_WHATSAPP_DISPLAY}</a>. Por esses canais você pode pedir acesso, correção ou exclusão dos seus dados, observadas as obrigações legais de guarda de prontuário e de registros financeiros.</p>
-    <h2>Cookies</h2><p>Usamos apenas um cookie essencial de sessão para manter você conectado(a) à sua área. Não usamos cookies de publicidade neste site.</p>
-    <h2>Emergência</h2><p>Este serviço não substitui atendimento de emergência. Em risco imediato, procure serviço de emergência ou ligue CVV 188 (24h, gratuito).</p>
-    <p class="muted small">Termos e política de privacidade da PSI Social, versão ${esc((pub && pub.termsVersion) || '1.3')}. Em caso de dúvida antes de contratar, fale com a clínica pelo WhatsApp.</p>
-    </div>`;
-  },
+  terms() { app.innerHTML = `<h1>Termos e privacidade</h1>${termsHtml()}`; },
   booking() { if (isClientUi()) { bookingEntryRequested = true; return navigateToView('clientArea'); } if (isStaff()) return navigateToView('dashboard', { replaceHash: true }); return guestBooking(); },
   login() { authForm(false); },
   forgot() { forgotForm(); },
@@ -1171,7 +1209,7 @@ const views = {
         : ['notificacoes', 'notifications'].includes(panelTab) ? 'notifications' : 'agenda';
       return psychologistDashboard(tab);
     }
-    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', empresas: 'companies', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit' };
+    const slugToTab = { 'visao-geral': 'overview', agenda: 'appointments', clientes: 'clients', 'pacientes-manuais': 'clients', 'minha-agenda': 'psychAgenda', empresas: 'companies', notificacoes: 'notifications', financeiro: 'finance', equipe: 'team', marketing: 'marketing', configuracoes: 'settings', auditoria: 'audit', whatsapp: 'whatsapp' };
     return adminDashboard(slugToTab[panelTab] || panelTab || 'overview');
   },
 };
@@ -1196,18 +1234,29 @@ const guestBookingState = (() => {
   return {
     service: saved.service || selectedService || 'Terapia',
     psychologistId: saved.psychologistId || '',
-    date: saved.date || '', slot: saved.slot || '',
-    month: saved.month || '', name: '', email: '', phone: '', termsAccepted: false,
+    date: saved.date || '', slot: saved.slot || '', secondSlot: saved.secondSlot || '',
+    month: saved.month || '', mode: saved.mode || '', name: '', email: '', phone: '', termsAccepted: false,
   };
 })();
 function saveGuestBookingChoices() {
   try {
     sessionStorage.setItem('psiGuestBooking', JSON.stringify({
       service: guestBookingState.service, psychologistId: guestBookingState.psychologistId,
-      date: guestBookingState.date, slot: guestBookingState.slot, month: guestBookingState.month,
+      date: guestBookingState.date, slot: guestBookingState.slot, secondSlot: guestBookingState.secondSlot, month: guestBookingState.month, mode: guestBookingState.mode,
     }));
   } catch (_) {}
 }
+function rememberPendingBooking() {
+  saveGuestBookingChoices();
+  try { sessionStorage.setItem('psi_pending_booking', JSON.stringify({
+    service: guestBookingState.service, psychologistId: guestBookingState.psychologistId,
+    date: guestBookingState.date, slot: guestBookingState.slot, secondSlot: guestBookingState.secondSlot, month: guestBookingState.month, mode: guestBookingState.mode,
+  })); } catch (_) {}
+}
+function consumePendingBooking() {
+  try { const v=JSON.parse(sessionStorage.getItem('psi_pending_booking')||'null'); sessionStorage.removeItem('psi_pending_booking'); return v; } catch(_){ return null; }
+}
+let pendingBookingRestore = null;
 function validCpfClient(value) {
   const cpf = String(value || '').replace(/\D/g, '');
   if (cpf.length !== 11 || /^(\d)\1+$/.test(cpf)) return false;
@@ -1242,16 +1291,17 @@ async function guestBooking() {
   }
   const psychologists = pub.psychologists || [];
   if (!psychologists.some(x => x.id === guestBookingState.psychologistId)) guestBookingState.psychologistId = psychologists[0]?.id || '';
-  if (guestBookingState.slot && new Date(guestBookingState.slot) <= new Date()) guestBookingState.slot = '';
+  if (guestBookingState.slot && new Date(guestBookingState.slot) <= new Date()) { guestBookingState.slot = ''; guestBookingState.secondSlot = ''; }
+  if (guestBookingState.secondSlot && (!guestBookingState.slot || dayKey(guestBookingState.secondSlot) !== packageSecondDayKey(guestBookingState.slot))) guestBookingState.secondSlot = '';
   const psych = psychologists.find(x => x.id === guestBookingState.psychologistId) || psychologists[0] || pub.psychologist;
   const bookingWindow = pub.bookingWindow || { minDate: new Date().toISOString().slice(0, 10), maxDate: '9999-12-31' };
-  if (bookingEntryMode !== 'avulsa') {
+  if (!['avulsa', 'quinzenal'].includes(bookingEntryMode)) {
     // Primeira etapa do Agendar: avulsa ou plano de créditos.
     app.innerHTML = `<section class="guest-booking" aria-label="Agendar consulta">
       <div class="page-head guest-booking-head">
         <p class="eyebrow">Agendar</p>
         <h1>${bookingEntryMode === 'planos' ? 'Planos de créditos' : 'Como você quer agendar?'}</h1>
-        <p class="lead">${bookingEntryMode === 'planos' ? 'Escolha um plano para revisar o resumo antes de pagar. Sem mensalidade.' : 'Consulta avulsa ou plano de créditos — você decide. Plano não é obrigatório.'}</p>
+        <p class="lead">${bookingEntryMode === 'planos' ? 'Escolha um plano para revisar o resumo antes de pagar. Sem mensalidade.' : 'Consulta avulsa, pacote quinzenal ou plano de créditos — você decide. Plano não é obrigatório.'}</p>
         <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
         <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
       </div>
@@ -1264,6 +1314,8 @@ async function guestBooking() {
     </section>`;
     document.querySelectorAll('[data-booking-choice]').forEach(btn => btn.addEventListener('click', () => {
       bookingEntryMode = btn.dataset.bookingChoice;
+      guestBookingState.mode = bookingEntryMode;
+      saveGuestBookingChoices();
       guestBooking();
       window.scrollTo({ top: 0 });
     }));
@@ -1273,9 +1325,9 @@ async function guestBooking() {
   if (!guestBookingState.date || guestBookingState.date < bookingWindow.minDate) guestBookingState.date = bookingWindow.minDate;
   app.innerHTML = `<section class="guest-booking" aria-label="Agendar consulta">
     <div class="page-head guest-booking-head">
-      <p class="eyebrow">Agendar · Consulta avulsa</p>
+      <p class="eyebrow">Agendar · ${bookingEntryMode === 'quinzenal' ? 'Pacote quinzenal' : 'Consulta avulsa'}</p>
       <h1>Escolha tipo, dia e hora</h1>
-      <p><button type="button" class="link-btn" id="guestChangeMode">← Trocar: consulta avulsa ou plano de créditos</button></p>
+      <p><button type="button" class="link-btn" id="guestChangeMode">← Trocar forma de agendamento</button></p>
       <p class="lead">Sem criar senha agora. Só no final pedimos nome, e-mail e telefone, na mesma tela.</p>
       <p class="who-line">Quem atende: <strong>${esc(psych.name || 'Bruna Rafaela Vieira Rocha')}</strong>, psicóloga · ${esc(psych.crp || 'CRP 04/87168')} · sessão online de 50 minutos.</p>
       <p class="muted small">Já é cliente? <button type="button" class="link-btn" data-nav="login">Entrar na minha conta</button></p>
@@ -1291,7 +1343,9 @@ async function guestBooking() {
       <div class="guest-service-grid" role="group" aria-label="Tipo de sessão">
         ${(pub.services || []).map(service => `<button type="button" class="guest-choice ${guestBookingState.service === service ? 'selected' : ''}" aria-pressed="${guestBookingState.service === service}" data-guest-service="${esc(service)}"><strong>${esc(service)}</strong><span>${esc(SERVICE_INFO[service] || '')}</span></button>`).join('')}
       </div>
-      <p class="muted small">Consulta avulsa: primeira ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Plano de créditos é opcional: toque em “Trocar” acima para ver os planos.</p>
+      ${bookingEntryMode === 'quinzenal'
+        ? `<p class="muted small">Pacote quinzenal: 2 consultas por ${money(biweeklyPackageInfo().price)}, pagas de uma vez. Escolha a primeira data e horário e depois o horário da segunda consulta, 15 dias depois.</p>`
+        : `<p class="muted small">Consulta avulsa: primeira ${money(pub.prices.first)}; demais ${money(pub.prices.follow)} (${money(pub.prices.deposit)} ao agendar + ${money(pub.prices.deposit)} antes). Plano de créditos é opcional: toque em “Trocar” acima para ver os planos.</p>`}
     </section>
     <section class="card guest-step-card">
       <h2>2. Dia</h2>
@@ -1312,6 +1366,11 @@ async function guestBooking() {
       <p class="muted small">Horário de Brasília. Só horários <strong>livres</strong> podem ser marcados; ocupados e indisponíveis aparecem desativados. A pré-marcação segura o horário por 10 minutos enquanto o pagamento é concluído.</p>
       <div class="guest-times" id="guestTimes" aria-label="Horários do dia"></div>
     </section>
+    <section class="card guest-step-card" id="guestSecondCard" hidden>
+      <h2 id="guestSecondTitle">4. Horário da segunda consulta</h2>
+      <p class="muted small">A segunda consulta do pacote é <strong>15 dias depois</strong> da primeira. Escolha um horário livre nesse dia — não precisa ser o mesmo horário.</p>
+      <div class="guest-times" id="guestSecondTimes" aria-label="Horários da segunda consulta"></div>
+    </section>
     <div class="guest-booking-footer">
       <div class="guest-booking-summary" id="guestBookingSummary" role="status"></div>
       <button type="button" class="btn primary btn-lg" id="guestFinish" disabled>Finalizar</button>
@@ -1326,7 +1385,7 @@ async function guestBooking() {
   const showTimesBtn = document.getElementById('guestShowTimes');
   const timesCard = document.getElementById('guestTimesCard');
   let timesOpen = Boolean(guestBookingState.slot);
-  let guestSeq = 0;
+  let guestMonthSeq = 0; let guestDaySeq = 0;
   const longDate = (key) => { const [y, m, d] = key.split('-').map(Number); return capFirst(new Date(Date.UTC(y, m - 1, d, 15)).toLocaleDateString('pt-BR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })); };
   const renderDayBar = () => {
     const inMonth = guestBookingState.date && guestBookingState.date.slice(0, 7) === guestBookingState.month;
@@ -1347,9 +1406,14 @@ async function guestBooking() {
     saveGuestBookingChoices();
   };
   const renderSummary = () => {
-    const ready = Boolean(guestBookingState.service && guestBookingState.date && guestBookingState.slot);
+    const packageReady = bookingEntryMode !== 'quinzenal' || Boolean(guestBookingState.secondSlot);
+    const ready = Boolean(guestBookingState.service && guestBookingState.date && guestBookingState.slot && packageReady);
     summaryEl.innerHTML = ready
-      ? `<strong>${esc(guestBookingState.service)}</strong><span>${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</span>`
+      ? bookingEntryMode === 'quinzenal'
+        ? `<strong>Pacote quinzenal · ${esc(guestBookingState.service)}</strong><span>1ª: ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))} · 2ª: ${esc(fmtDayLong(guestBookingState.secondSlot))} às ${esc(fmtTime(guestBookingState.secondSlot))} · ${money(biweeklyPackageInfo().price)} de uma vez</span>`
+        : `<strong>${esc(guestBookingState.service)}</strong><span>${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</span>`
+      : bookingEntryMode === 'quinzenal' && guestBookingState.slot && !guestBookingState.secondSlot
+        ? `<strong>1ª consulta: ${esc(fmtDayLong(guestBookingState.slot))} às ${esc(fmtTime(guestBookingState.slot))}</strong><span>Agora escolha o horário da 2ª consulta, em ${esc(packageSecondDayLong(guestBookingState.slot))}.</span>`
       : guestBookingState.date && !timesOpen
         ? `<strong>${esc(guestBookingState.service)} · ${esc(longDate(guestBookingState.date))}</strong><span>Toque em “Ver horários do dia”.</span>`
         : '<strong>Escolha tipo, dia e hora</strong><span>Depois toque em Finalizar.</span>';
@@ -1359,12 +1423,12 @@ async function guestBooking() {
     timesCard.hidden = false;
     document.getElementById('guestTimesTitle').textContent = `3. Horários de ${longDate(guestBookingState.date)}`;
     timesEl.innerHTML = '<p class="muted">Carregando horários…</p>';
-    const seq = ++guestSeq; const reqDate = guestBookingState.date;
+    const seq = ++guestDaySeq; const reqDate = guestBookingState.date; const reqPsych = guestBookingState.psychologistId;
     try {
       const out = await api(`/api/availability/day?date=${encodeURIComponent(reqDate)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
-      if (seq !== guestSeq || reqDate !== guestBookingState.date) return; // resposta fora de ordem não sobrescreve
+      if (seq !== guestDaySeq || reqDate !== guestBookingState.date || reqPsych !== guestBookingState.psychologistId || !timesEl.isConnected) return;
       const slots = out.slots || [];
-      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) guestBookingState.slot = '';
+      if (guestBookingState.slot && !slots.includes(guestBookingState.slot)) { guestBookingState.slot = ''; guestBookingState.secondSlot = ''; saveGuestBookingChoices(); }
       const schedule = (out.schedule && out.schedule.length)
         ? out.schedule
         : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
@@ -1380,6 +1444,7 @@ async function guestBooking() {
         <section class="day-period"><p class="time-label">Tarde</p><div class="day-slot-grid">${schedule.filter(x => x.hour >= 12).map(cell).join('')}</div></section>
         ${freeCount ? '' : `<p class="muted">${out.reason === 'closed' || out.reason === 'holiday' ? 'A clínica está fechada neste dia.' : out.reason === 'weekend' ? 'Sem atendimento em fim de semana.' : 'Nenhum horário livre neste dia.'}${out.nextAvailableDate ? ` Próximo dia com horário livre: <strong>${esc(out.nextAvailableDate.split('-').reverse().join('/'))}</strong> — escolha no calendário.` : ''}</p>`}`;
       timesEl.querySelectorAll('[data-guest-slot]').forEach(btn => btn.addEventListener('click', () => {
+        if (guestBookingState.slot !== btn.dataset.guestSlot) guestBookingState.secondSlot = '';
         guestBookingState.slot = btn.dataset.guestSlot;
         saveGuestBookingChoices();
         timesEl.querySelectorAll('[data-guest-slot]').forEach(x => {
@@ -1387,10 +1452,48 @@ async function guestBooking() {
           x.setAttribute('aria-pressed', String(x === btn));
         });
         renderSummary();
+        renderSecondTimes();
       }));
     } catch (err) {
+      if (seq !== guestDaySeq || !timesEl.isConnected) return;
       timesEl.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetryTimes">Tentar novamente</button>`;
       document.getElementById('guestRetryTimes')?.addEventListener('click', renderTimes);
+    }
+    renderSummary();
+  }
+  let guestSecondSeq = 0;
+  async function renderSecondTimes() {
+    const card = document.getElementById('guestSecondCard');
+    const box = document.getElementById('guestSecondTimes');
+    if (!card || !box) return;
+    if (bookingEntryMode !== 'quinzenal' || !guestBookingState.slot) { card.hidden = true; return; }
+    card.hidden = false;
+    const secondDay = packageSecondDayKey(guestBookingState.slot);
+    document.getElementById('guestSecondTitle').textContent = `4. Segunda consulta — ${packageSecondDayLong(guestBookingState.slot)}`;
+    box.innerHTML = '<p class="muted">Carregando horários…</p>';
+    const seq = ++guestSecondSeq; const reqPsych = guestBookingState.psychologistId;
+    try {
+      const out = await api(`/api/availability/day?date=${encodeURIComponent(secondDay)}&psychologistId=${encodeURIComponent(reqPsych || '')}`);
+      if (seq !== guestSecondSeq || !box.isConnected || packageSecondDayKey(guestBookingState.slot) !== secondDay) return;
+      const slots = out.slots || [];
+      if (guestBookingState.secondSlot && !slots.includes(guestBookingState.secondSlot)) { guestBookingState.secondSlot = ''; saveGuestBookingChoices(); }
+      const schedule = (out.schedule && out.schedule.length) ? out.schedule
+        : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+      box.innerHTML = daySlotGridHtml(schedule, guestBookingState.secondSlot, 'data-guest-second-slot')
+        + (slots.length ? '' : `<p class="muted">Nenhum horário livre em ${esc(packageSecondDayLong(guestBookingState.slot))}. Escolha outra data para a primeira consulta.</p>`);
+      box.querySelectorAll('[data-guest-second-slot]').forEach(btn => btn.addEventListener('click', () => {
+        guestBookingState.secondSlot = btn.dataset.guestSecondSlot;
+        saveGuestBookingChoices();
+        box.querySelectorAll('[data-guest-second-slot]').forEach(x => {
+          x.classList.toggle('selected', x === btn);
+          x.setAttribute('aria-pressed', String(x === btn));
+        });
+        renderSummary();
+      }));
+    } catch (err) {
+      if (seq !== guestSecondSeq || !box.isConnected) return;
+      box.innerHTML = `<p class="error" role="alert">${esc(err.message)}</p><button type="button" class="btn" id="guestRetrySecond">Tentar novamente</button>`;
+      document.getElementById('guestRetrySecond')?.addEventListener('click', renderSecondTimes);
     }
     renderSummary();
   }
@@ -1400,12 +1503,13 @@ async function guestBooking() {
     document.getElementById('guestNextMonth').disabled = guestBookingState.month >= bookingWindow.maxDate.slice(0, 7);
     calendarEl.innerHTML = '<p class="muted calendar-note">Carregando calendário…</p>';
     let days = {};
-    const seq = ++guestSeq; const reqMonth = guestBookingState.month;
+    const seq = ++guestMonthSeq; const reqMonth = guestBookingState.month; const reqPsych = guestBookingState.psychologistId;
     try {
       const out = await api(`/api/availability/month?month=${encodeURIComponent(reqMonth)}&psychologistId=${encodeURIComponent(guestBookingState.psychologistId || '')}`);
-      if (seq !== guestSeq || reqMonth !== guestBookingState.month) return;
+      if (seq !== guestMonthSeq || reqMonth !== guestBookingState.month || reqPsych !== guestBookingState.psychologistId || !calendarEl.isConnected) return;
       days = out.days || {};
     } catch (err) {
+      if (seq !== guestMonthSeq || !calendarEl.isConnected) return;
       calendarEl.innerHTML = `<p class="error calendar-note" role="alert">${esc(err.message)}</p><button type="button" class="btn calendar-note" id="guestRetryCalendar">Tentar novamente</button>`;
       document.getElementById('guestRetryCalendar')?.addEventListener('click', renderCalendar);
       return;
@@ -1428,6 +1532,7 @@ async function guestBooking() {
     calendarEl.querySelectorAll('[data-guest-date]').forEach(btn => btn.addEventListener('click', () => {
       guestBookingState.date = btn.dataset.guestDate;
       guestBookingState.slot = '';
+      guestBookingState.secondSlot = '';
       timesOpen = false;
       timesCard.hidden = true;
       saveGuestBookingChoices();
@@ -1452,7 +1557,7 @@ async function guestBooking() {
   }));
   document.getElementById('guestPrevMonth').addEventListener('click', async () => { shiftMonth(-1); await renderCalendar(); });
   document.getElementById('guestNextMonth').addEventListener('click', async () => { shiftMonth(1); await renderCalendar(); });
-  document.getElementById('guestChangeMode')?.addEventListener('click', () => { bookingEntryMode = null; guestBooking(); window.scrollTo({ top: 0 }); });
+  document.getElementById('guestChangeMode')?.addEventListener('click', () => { bookingEntryMode = null; guestBookingState.mode = ''; saveGuestBookingChoices(); guestBooking(); window.scrollTo({ top: 0 }); });
   showTimesBtn.addEventListener('click', async () => {
     timesOpen = true;
     renderDayBar();
@@ -1465,6 +1570,7 @@ async function guestBooking() {
   renderDayBar();
   await renderCalendar();
   if (timesOpen) await renderTimes();
+  await renderSecondTimes();
 }
 function guestBookingPayload() {
   return {
@@ -1472,7 +1578,9 @@ function guestBookingPayload() {
     psychologistId: guestBookingState.psychologistId || undefined,
     name: guestBookingState.name.trim(),
     email: guestBookingState.email.trim(), phone: guestBookingState.phone.replace(/\D/g, ''),
+    ...(bookingEntryMode === 'quinzenal' || guestBookingState.mode === 'quinzenal' ? { bookingPackage: biweeklyPackageInfo().id, secondSlot: guestBookingState.secondSlot } : {}),
     termsAccepted: guestBookingState.termsAccepted === true,
+    verificationCode: guestBookingState.verificationCode || undefined,
   };
 }
 function openGuestQuickRegisterModal() {
@@ -1482,7 +1590,7 @@ function openGuestQuickRegisterModal() {
     <div class="action-modal-head">
       <div><p class="eyebrow">Cadastro rápido · sem senha agora</p><h2 id="guestRegisterTitle">Só seus dados de contato</h2></div>
     </div>
-    <p class="guest-register-choice"><strong>${esc(guestBookingState.service)} · ${esc(fmtDate(guestBookingState.slot))}</strong><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
+    <p class="guest-register-choice"><strong>${bookingEntryMode === 'quinzenal' ? `Pacote quinzenal · ${esc(guestBookingState.service)}` : esc(guestBookingState.service)}</strong><span>${bookingEntryMode === 'quinzenal' ? `1ª consulta: ${esc(fmtDate(guestBookingState.slot))} · 2ª consulta: ${esc(fmtDate(guestBookingState.secondSlot))} · ${money(biweeklyPackageInfo().price)} de uma vez` : esc(fmtDate(guestBookingState.slot))}</span><span>Psicóloga Bruna Rafaela Vieira Rocha · CRP 04/87168</span></p>
     <form id="guestQuickForm" novalidate>
       <div class="guest-register-scroll">
         <label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next" value="${esc(guestBookingState.name)}" placeholder="Seu nome completo"></label>
@@ -1514,12 +1622,7 @@ function openGuestQuickRegisterModal() {
     syncState();
   });
   overlay.querySelectorAll('[data-guest-close]').forEach(btn => btn.addEventListener('click', () => { syncState(); unmountModal(overlay); }));
-  overlay.querySelector('[data-guest-terms]').addEventListener('click', () => {
-    syncState();
-    unmountModal(overlay);
-    navigateToView('terms', { focusHeading: true });
-    toast('Suas escolhas ficaram guardadas. Volte em Agendar para continuar de onde parou.');
-  });
+  overlay.querySelector('[data-guest-terms]').addEventListener('click', () => { syncState(); openTermsModal(); });
   overlay._modalCloseAction = () => { syncState(); unmountModal(overlay); };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1539,12 +1642,17 @@ function openGuestQuickRegisterModal() {
       showGuestPrepayment(quote);
     } catch (err) {
       errorEl.textContent = err.message;
-      if (err.code === 'ACCOUNT_EXISTS') {
-        actionsEl.innerHTML = '<button type="button" class="btn primary btn-block" data-guest-login>Entrar na minha conta</button><p class="muted small">Suas escolhas de tipo, dia e hora ficam guardadas nesta tela.</p>';
-        actionsEl.querySelector('[data-guest-login]').addEventListener('click', () => { syncState(); unmountModal(overlay); navigateToView('login'); });
+      if (err.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        actionsEl.innerHTML = '<label>Código enviado ao seu e-mail<input name="verificationCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></label><p class="muted small">Confira também spam/lixo eletrônico. O código vale por 15 minutos.</p>';
+        actionsEl.querySelector('[name="verificationCode"]').addEventListener('input', (ev) => { guestBookingState.verificationCode = ev.target.value.replace(/\D/g,'').slice(0,6); });
+        submitBtn.textContent = 'Confirmar código e continuar';
+        actionsEl.querySelector('[name="verificationCode"]').focus();
+      } else if (err.code === 'ACCOUNT_EXISTS' || err.code === 'ACCOUNT_REVIEW') {
+        actionsEl.innerHTML = '<button type="button" class="btn primary btn-block" data-guest-login>Entrar na minha conta</button><p class="muted small">Suas escolhas de tipo, dia e hora ficam guardadas.</p>';
+        actionsEl.querySelector('[data-guest-login]').addEventListener('click', () => { syncState(); rememberPendingBooking(); unmountModal(overlay); navigateToView('login'); });
       } else if (err.code === 'SLOT_UNAVAILABLE') {
         actionsEl.innerHTML = '<button type="button" class="btn btn-block" data-guest-change-slot>Escolher outro horário</button>';
-        actionsEl.querySelector('[data-guest-change-slot]').addEventListener('click', () => { syncState(); guestBookingState.slot = ''; saveGuestBookingChoices(); unmountModal(overlay); guestBooking(); });
+        actionsEl.querySelector('[data-guest-change-slot]').addEventListener('click', () => { syncState(); guestBookingState.slot = ''; guestBookingState.secondSlot = ''; saveGuestBookingChoices(); unmountModal(overlay); guestBooking(); });
       }
       submitBtn.disabled = false;
       submitBtn.textContent = 'Ir para o pagamento';
@@ -1589,7 +1697,7 @@ function authForm(isRegister) {
     ${isRegister ? '<label>Nome completo<input name="name" required autocomplete="name" enterkeyhint="next"></label><label>Telefone/WhatsApp<input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(00) 00000-0000"></label>' : ''}
     <label>E-mail<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
     <label>Senha<input name="password" type="password" required minlength="10" autocomplete="${isRegister ? 'new-password' : 'current-password'}">${isRegister ? '<span class="muted small">Mínimo de 10 caracteres, com letra e número. Não reutilize a senha do seu e-mail.</span>' : ''}</label>
-    ${isRegister ? '<label class="small check"><input type="checkbox" name="termsAccepted" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-nav="terms">Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
+    ${isRegister ? '<label class="small check"><input type="checkbox" name="termsAccepted" required style="width:auto"> <span>Li e aceito os Termos e a política de privacidade.</span></label><p class="muted small"><button type="button" class="link-btn" data-open-terms>Ler os Termos e a privacidade (LGPD)</button></p>' : ''}
     <p class="error" id="authError" role="alert"></p>
     <button class="btn primary btn-block" id="authSubmit">${isRegister ? 'Criar conta' : 'Entrar'}</button>
     ${isRegister ? '' : '<p><button type="button" class="link-btn" data-nav="forgot">Esqueci minha senha</button></p>'}
@@ -1607,6 +1715,11 @@ function authForm(isRegister) {
       me = out.user; renderNav(); toast(`Olá, ${me.name.split(' ')[0]}!`); navigateToView(me.mustChangePassword ? 'profile' : isCompanyUi() ? 'companyArea' : isStaff() ? 'dashboard' : 'clientArea');
       const pendingPlan = (() => { try { const v = sessionStorage.getItem('psi_pending_plan'); sessionStorage.removeItem('psi_pending_plan'); return v; } catch (_) { return null; } })();
       if (pendingPlan && !isStaff()) setTimeout(() => buyPlan(pendingPlan), 350);
+      const pendingBooking = consumePendingBooking();
+      if (pendingBooking && !isStaff() && !isCompanyUi()) {
+        pendingBookingRestore = pendingBooking; bookingEntryMode = pendingBooking.mode === 'quinzenal' ? 'quinzenal' : 'avulsa'; bookingEntryRequested = true;
+        navigateToView('clientArea');
+      }
     } catch (err) {
       document.getElementById('authError').textContent = err.message;
       submitBtn.disabled = false; submitBtn.textContent = isRegister ? 'Criar conta' : 'Entrar';
@@ -1695,7 +1808,7 @@ async function activateForm(token = '') {
   });
 }
 function testProductCardHtml() {
-  if (!pub || pub.testProductEnabled !== true || !me || !(!isStaff() || hasRoleUi('administrador_geral'))) return '';
+  if (!me || !hasRoleUi('administrador_geral')) return '';
   return `<section class="card test-product-card" aria-label="Produto de teste interno">
     <div>
       <p class="eyebrow">Teste interno temporário</p>
@@ -1707,7 +1820,7 @@ function testProductCardHtml() {
   </section>`;
 }
 async function hydrateTestProductCards(autoCheck = true) {
-  if (!pub || pub.testProductEnabled !== true) return;
+  if (!me || !hasRoleUi('administrador_geral')) return;
   const cards = document.querySelectorAll('.test-product-card');
   if (!cards.length || !me) return;
   let latest = null;
@@ -1717,7 +1830,7 @@ async function hydrateTestProductCards(autoCheck = true) {
       const out = await api(`/api/payments/${latest.id}/check`, { method: 'POST' }).catch(() => null);
       if (out && out.confirmed) latest = (await api('/api/test-product/status')).latest;
     }
-  } catch (_) { /* status é complementar; card continua utilizável */ }
+  } catch (_) { document.querySelectorAll('.test-product-card').forEach(c => c.remove()); return; }
   cards.forEach(card => {
     const statusEl = card.querySelector('[data-test-status]');
     const actionsEl = card.querySelector('[data-test-actions]');
@@ -1756,12 +1869,12 @@ async function payButton(payment) {
 }
 window.payBalance = (id) => guarded('payBalance'+id, async () => { try { const out=await api(`/api/appointments/${id}/balance-payment`,{method:'POST'}); await checkout(out.payment.id); } catch(err){ toast(err.message); } });
 function showPaymentTransition(summary, initPoint, options = {}) {
-  document.getElementById('paymentTransition')?.remove();
-  const appt = summary?.appointment; const plan = summary?.plan;
+  { const old=document.getElementById('paymentTransition'); if(old) unmountModal(old); }
+  const appt = summary?.appointment; const plan = summary?.plan; const pkgAppts = Array.isArray(summary?.appointments) ? summary.appointments : null;
   const when = appt?.slot ? `${fmtDayLong(appt.slot)} às ${fmtTime(appt.slot)}` : '';
   const holdUntil = appt?.holdExpiresAt ? fmtDate(appt.holdExpiresAt) : '';
   const holdText = options.preview && appt
-    ? 'O horário ainda <strong>não está reservado</strong>: a trava de 10 minutos começa ao tocar em Continuar pagamento.'
+    ? (pkgAppts ? 'Os dois horários ainda <strong>não estão reservados</strong>: a trava de 10 minutos começa ao tocar em Continuar pagamento.' : 'O horário ainda <strong>não está reservado</strong>: a trava de 10 minutos começa ao tocar em Continuar pagamento.')
     : holdUntil
     ? `⏳ Horário travado até <strong>${esc(holdUntil)}</strong>. A consulta é confirmada após o pagamento.`
     : plan
@@ -1780,7 +1893,9 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         <p class="payment-summary-title"><strong>${esc(summary?.title || 'Pagamento PSI Social')}</strong></p>
         ${appt ? `<p><span>Atendimento</span><strong>${esc(appt.service || 'Consulta online')}</strong></p>
         <p><span>Profissional</span><strong>${esc(appt.psychologistName || '')}${appt.psychologistCrp ? ` · ${esc(appt.psychologistCrp)}` : ''}</strong></p>
-        ${when ? `<p><span>Data e horário</span><strong>${esc(when)}<small>horário de Brasília</small></strong></p>` : ''}` : ''}
+        ${pkgAppts && pkgAppts.length > 1
+          ? pkgAppts.map((a, i) => `<p><span>${i + 1}ª consulta</span><strong>${esc(fmtDayLong(a.slot))} às ${esc(fmtTime(a.slot))}<small>horário de Brasília</small></strong></p>`).join('')
+          : when ? `<p><span>Data e horário</span><strong>${esc(when)}<small>horário de Brasília</small></strong></p>` : ''}` : ''}
         ${plan ? `<p><span>Profissional</span><strong>Bruna Rafaela Vieira Rocha, psicóloga · CRP 04/87168</strong></p>
         <p><span>Plano</span><strong>${esc(plan.name)}</strong></p>
         <p><span>Consultas</span><strong>${plan.credits} créditos de consulta</strong></p>
@@ -1788,7 +1903,7 @@ function showPaymentTransition(summary, initPoint, options = {}) {
         <p><span>Forma de pagamento</span><strong>Pix ou cartão</strong></p>
         ${plan ? '<p><span>Parcelamento</span><strong>Até 10x no cartão<small>possível acréscimo do Mercado Pago/cartão</small></strong></p>' : ''}
         <p class="payment-total"><span>A pagar agora</span><strong>${money(summary?.amount || 0)}</strong></p>
-        ${appt && Math.max(0, (appt.remainingDue || 0) - (summary?.amount || 0)) > 0 && appt.status !== 'confirmed' ? `<p><span>Saldo restante depois</span><strong>${money(Math.max(0, appt.remainingDue - summary.amount))}</strong></p>` : appt?.status === 'confirmed' && appt.remainingDue > 0 ? '<p><span>Saldo restante depois</span><strong>R$ 0,00</strong></p>' : ''}
+        ${!pkgAppts && appt && Math.max(0, (appt.remainingDue || 0) - (summary?.amount || 0)) > 0 && appt.status !== 'confirmed' ? `<p><span>Saldo restante depois</span><strong>${money(Math.max(0, appt.remainingDue - summary.amount))}</strong></p>` : appt?.status === 'confirmed' && appt.remainingDue > 0 ? '<p><span>Saldo restante depois</span><strong>R$ 0,00</strong></p>' : ''}
       </div>
       ${holdText ? `<p class="payment-hold">${holdText}</p>` : ''}
       <p class="payment-methods-note"><strong>Mercado Pago seguro</strong> · Pix ou cartão, sem boleto.${plan ? ' Até 10x pode ter acréscimo — confira o total final.' : ''}</p>
@@ -1852,11 +1967,13 @@ window.checkPayment = (id) => guarded('check'+id, async () => {
   try { const out = await api(`/api/payments/${id}/check`, { method: 'POST' }); toast(out.confirmed ? 'Pagamento confirmado!' : out.message); views.clientArea(); }
   catch (err) { toast(err.message); }
 });
-function openCancelModal({ id, service = '', slot = '', status = '', clientName = '', price = 0, paidAmount = 0, paymentMethod = '', createdAt = '', channel = '', employeeAmount = 0, companyAmount = 0 } = {}) {
+function openCancelModal({ id, service = '', slot = '', status = '', clientName = '', price = 0, paidAmount = 0, paymentMethod = '', createdAt = '', channel = '', employeeAmount = 0, companyAmount = 0, packageId = '' } = {}) {
   const hoursUntil = slot ? (new Date(slot) - Date.now()) / 3600e3 : 0;
   const daysSince = createdAt ? (Date.now() - new Date(createdAt)) / 864e5 : 99;
   let preview = '';
-  if (status === 'held') preview = 'Nenhum pagamento confirmado: nada é cobrado e o horário é liberado.';
+  if (status === 'held') preview = packageId
+    ? 'Pacote quinzenal ainda não pago: cancelar libera os dois horários e cancela o pagamento pendente do pacote. Nada é cobrado.'
+    : 'Nenhum pagamento confirmado: nada é cobrado e o horário é liberado.';
   else if (paymentMethod === 'credit') preview = hoursUntil >= 24 ? 'O crédito volta para o seu plano.' : 'Com menos de 24h, o crédito é consumido.';
   else if (paidAmount > 0 && daysSince <= 7 && hoursUntil > 0) preview = `Reembolso integral previsto: ${money(paidAmount)} (até 7 dias da contratação, antes da sessão).`;
   else if (paidAmount > 0 && hoursUntil > 72) preview = `Reembolso previsto: ${money(Math.max(0, paidAmount - Math.round(price * 0.20)))} (retenção de 20% do valor total).`;
@@ -1872,6 +1989,7 @@ function openCancelModal({ id, service = '', slot = '', status = '', clientName 
     : hoursUntil >= 24 ? `Familiar vinculado: reembolso integral${paidAmount ? ` de ${money(paidAmount)}` : ''}. Sem relatório à empresa.`
       : 'Familiar vinculado com menos de 24h: sem reembolso. Sem relatório à empresa.';
   else if (clientName) preview = 'Cancelamento pela clínica: reembolso integral/crédito devolvido ao paciente.';
+  if (packageId && status === 'confirmed') preview += ' Pacote quinzenal: vale só para esta consulta (R$ 100); a outra continua confirmada.';
   document.getElementById('cancelModal')?.remove();
   const isHeld = status === 'held';
   const when = slot ? `${fmtDayLong(slot)} às ${fmtTime(slot)}` : '';
@@ -1939,7 +2057,7 @@ document.addEventListener('click', (e) => {
     slot: btn.dataset.slot || '',
     status: btn.dataset.status || '',
     clientName: btn.dataset.clientName || '',
-    price: Number(btn.dataset.price || 0), paidAmount: Number(btn.dataset.paid || 0),
+    price: Number(btn.dataset.price || 0), paidAmount: Number(btn.dataset.paid || 0), packageId: btn.dataset.packageId || '',
     paymentMethod: btn.dataset.method || '', createdAt: btn.dataset.created || '', channel: btn.dataset.channel || '', employeeAmount: Number(btn.dataset.employeeAmount || 0), companyAmount: Number(btn.dataset.companyAmount || 0),
   });
 });
@@ -2157,7 +2275,7 @@ function openRescheduleModal({ id, service = '', slot = '', status = '', clientN
     }
     if (seq !== dayRequestSeq || !overlay.isConnected) return;
     const slots = (out.slots || []).filter(x => !slot || new Date(x).getTime() !== new Date(slot).getTime());
-    if (chosenSlot && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
+    if (chosenSlot && !$('mpSpecificToggle')?.checked && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
     if (!slots.length) {
       const next = out.nextAvailableDate;
       if (autoAdvance && next && next !== selectedDay && next >= bookingWindow.minDate && next <= bookingWindow.maxDate) {
@@ -2326,7 +2444,7 @@ async function clientDashboard() {
         <div class="ux-next-main">
           <div class="ux-next-when"><strong>${fmtTime(nextAppt.slot)}</strong><span>${fmtDayLong(nextAppt.slot)}</span></div>
           <div class="ux-next-info">
-            <p class="summary-main">${esc(nextAppt.service)} ${nextAppt.bookingChannel === 'corporate' ? '<span class="badge">Convênio da empresa</span>' : nextAppt.bookingChannel === 'family' ? '<span class="badge">Familiar vinculado</span>' : ''} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
+            <p class="summary-main">${esc(nextAppt.service)} ${nextAppt.bookingChannel === 'corporate' ? '<span class="badge">Convênio da empresa</span>' : nextAppt.bookingChannel === 'family' ? '<span class="badge">Familiar vinculado</span>' : ''} ${packageBadgeHtml(nextAppt)} ${badge(statusLabel(nextAppt.status), nextAppt.status)}</p>
             <p class="muted">Online, 50 minutos, com <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168.</p>
             ${nextAppt.sessionLink
               ? `<a class="btn primary btn-lg" href="${esc(nextAppt.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>`
@@ -2337,7 +2455,7 @@ async function clientDashboard() {
         </div>
         <div class="row-actions ux-next-actions">
           ${rescheduleBtnHtml(nextAppt)}
-          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}" data-price="${nextAppt.price||0}" data-paid="${nextAppt.paidAmount||0}" data-method="${esc(nextAppt.paymentMethod||'')}" data-created="${esc(nextAppt.createdAt||'')}" data-channel="${esc(nextAppt.bookingChannel||'')}" data-employee-amount="${nextAppt.corporate?.employeeAmount||0}" data-company-amount="${nextAppt.corporate?.companyAmount||0}">Cancelar consulta</button>
+          <button class="btn danger-outline" data-cancel-appt="${nextAppt.id}" data-service="${esc(nextAppt.service)}" data-slot="${nextAppt.slot}" data-status="${nextAppt.status}" data-price="${nextAppt.price||0}" data-paid="${nextAppt.paidAmount||0}" data-method="${esc(nextAppt.paymentMethod||'')}" data-created="${esc(nextAppt.createdAt||'')}" data-channel="${esc(nextAppt.bookingChannel||'')}" data-employee-amount="${nextAppt.corporate?.employeeAmount||0}" data-company-amount="${nextAppt.corporate?.companyAmount||0}" data-package-id="${esc(nextAppt.packageId||'')}">Cancelar consulta</button>
         </div>
         <p class="muted small">${canRescheduleAppt(nextAppt)
           ? 'Precisa mudar? Remarque online até 24 horas antes, sem perder o pagamento ou crédito.'
@@ -2348,7 +2466,7 @@ async function clientDashboard() {
     </section>
 
     <div class="grid ux-quick-grid">
-      <button type="button" class="card ux-quick" onclick="uxTab(this,'agendar');setClientBookingMode(null)"><span class="ux-quick-icon" aria-hidden="true">▦</span><strong>Agendar consulta</strong><small>Consulta avulsa ou plano de créditos</small></button>
+      <button type="button" class="card ux-quick" onclick="uxTab(this,'agendar');setClientBookingMode(null)"><span class="ux-quick-icon" aria-hidden="true">▦</span><strong>Agendar consulta</strong><small>Avulsa, pacote quinzenal ou plano</small></button>
       <button type="button" class="card ux-quick" onclick="uxTab(this,'consultas')"><span class="ux-quick-icon" aria-hidden="true">☰</span><strong>Minhas consultas</strong><small>${upcomingCount} futura(s) · ${data.appointments.length} no total</small></button>
       <button type="button" class="card ux-quick" onclick="uxTab(this,'agendar');setClientBookingMode('planos')"><span class="ux-quick-icon" aria-hidden="true">◈</span><strong>Créditos: ${credits}</strong><small>${credits ? 'Use 1 crédito ao agendar' : 'Planos sem mensalidade'}</small></button>
     </div>
@@ -2419,6 +2537,12 @@ async function clientDashboard() {
         </div>
       </div>
 
+      <section class="card guest-step-card" id="clientSecondCard" hidden>
+        <h2 id="clientSecondTitle">3. Horário da segunda consulta</h2>
+        <p class="muted small">A segunda consulta do pacote é <strong>15 dias depois</strong> da primeira. Escolha um horário livre nesse dia — não precisa ser o mesmo horário.</p>
+        <div class="guest-times" id="clientSecondTimes" aria-label="Horários da segunda consulta"></div>
+      </section>
+
       <div class="booking-footer" aria-live="polite">
         <div class="booking-chosen">
           <strong id="sumWhen">Nenhum horário escolhido</strong>
@@ -2442,9 +2566,9 @@ async function clientDashboard() {
     <section class="card ux-list-card">
       ${data.appointments.length ? `<div class="list-rows">${[...data.appointments].sort((a, b) => new Date(b.slot) - new Date(a.slot)).map(a => `
         <div class="list-row">
-          <div><strong>${esc(a.service)}</strong> ${a.bookingChannel === 'corporate' ? '<span class="badge">Convênio</span>' : a.bookingChannel === 'family' ? '<span class="badge">Familiar</span>' : ''} ${badge(statusLabel(a.status), a.status)}
+          <div><strong>${esc(a.service)}</strong> ${a.bookingChannel === 'corporate' ? '<span class="badge">Convênio</span>' : a.bookingChannel === 'family' ? '<span class="badge">Familiar</span>' : ''} ${packageBadgeHtml(a)} ${badge(statusLabel(a.status), a.status)}
           <span class="muted small">${fmtDayLong(a.slot)} · ${fmtTime(a.slot)}${a.remainingDue ? ` · restam ${money(a.remainingDue)}` : ''}${['confirmed','held'].includes(a.status) && new Date(a.slot) > new Date() && !canRescheduleAppt(a) ? ' · remarcação online encerrada (menos de 24h)' : ''}</span></div>
-          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}" data-price="${a.price||0}" data-paid="${a.paidAmount||0}" data-method="${esc(a.paymentMethod||'')}" data-created="${esc(a.createdAt||'')}" data-channel="${esc(a.bookingChannel||'')}" data-employee-amount="${a.corporate?.employeeAmount||0}" data-company-amount="${a.corporate?.companyAmount||0}">Cancelar</button></div>` : ''}
+          ${['confirmed','held'].includes(a.status) ? `<div class="row-actions">${a.sessionLink ? `<a class="btn primary" href="${esc(a.sessionLink)}" target="_blank" rel="noopener noreferrer">Entrar na sessão</a>` : ''}${rescheduleBtnHtml(a)}<button class="btn danger-outline" data-cancel-appt="${a.id}" data-service="${esc(a.service)}" data-slot="${a.slot}" data-status="${a.status}" data-price="${a.price||0}" data-paid="${a.paidAmount||0}" data-method="${esc(a.paymentMethod||'')}" data-created="${esc(a.createdAt||'')}" data-channel="${esc(a.bookingChannel||'')}" data-employee-amount="${a.corporate?.employeeAmount||0}" data-company-amount="${a.corporate?.companyAmount||0}" data-package-id="${esc(a.packageId||'')}">Cancelar</button></div>` : ''}
         </div>`).join('')}</div>`
       : '<div class="empty-state"><strong>Nenhuma consulta ainda</strong><p class="muted">Quando você agendar, a consulta aparece aqui.</p></div>'}
     </section>
@@ -2484,7 +2608,20 @@ async function clientDashboard() {
     <div class="row-actions">${await payButton(p)}</div></div>`))).join('');
 
   // ---- Agendamento: calendário mensal -> horários do dia (sob demanda) ----
-  selectedSlot = null;
+  selectedSlot = null; selectedSecondSlot = null;
+  const restore = pendingBookingRestore; pendingBookingRestore = null;
+  if (restore) {
+    if (pub.services.includes(restore.service)) selectedService = restore.service;
+    if (restore.psychologistId) selectedPsychologist = restore.psychologistId;
+    if (restore.slot && new Date(restore.slot) > new Date()) selectedSlot = restore.slot;
+    if (selectedSlot && restore.secondSlot && dayKey(restore.secondSlot) === packageSecondDayKey(selectedSlot)) selectedSecondSlot = restore.secondSlot;
+    bookingEntryMode = restore.mode === 'quinzenal' ? 'quinzenal' : 'avulsa'; bookingEntryRequested = true;
+    document.querySelectorAll('[data-service-choice]').forEach(x => {
+      const on = x.dataset.serviceChoice === selectedService;
+      x.classList.toggle('selected', on); x.setAttribute('aria-pressed', String(on));
+    });
+    const psychSel = document.getElementById('psicologo'); if (psychSel) psychSel.value = selectedPsychologist;
+  }
   if (!pub.services.includes(selectedService)) selectedService = pub.services[0];
   const psychs = data.psychologists || [];
   if (!psychs.some(x => x.id === selectedPsychologist)) selectedPsychologist = psychs[0] && psychs[0].id;
@@ -2511,7 +2648,7 @@ async function clientDashboard() {
 
   // Começa no primeiro dia com horário (ou hoje), já com o calendário aberto nele.
   const firstSlot = ((data.slotsByPsychologist && data.slotsByPsychologist[selectedPsychologist]) || data.slots || [])[0];
-  let selectedDay = firstSlot ? dayKey(firstSlot) : todayKey;
+  let selectedDay = (restore && restore.date) || (selectedSlot ? dayKey(selectedSlot) : firstSlot ? dayKey(firstSlot) : todayKey);
   if (selectedDay < bookingWindow.minDate) selectedDay = bookingWindow.minDate;
   let calYear = parseKey(selectedDay).y;
   let calMonth = parseKey(selectedDay).m;
@@ -2524,16 +2661,24 @@ async function clientDashboard() {
     $('sumService').textContent = selectedService || '—';
     $('sumPsych').textContent = psych ? `${psych.name} · ${psych.crp}` : '—';
     const occ = Number($('bookRecurrence')?.value || 1);
-    $('sumWhen').textContent = selectedSlot ? `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''}` : 'Nenhum horário escolhido';
+    const packageMode = bookingEntryMode === 'quinzenal';
+    $('sumWhen').textContent = selectedSlot
+      ? packageMode
+        ? selectedSecondSlot
+          ? `Pacote quinzenal — 1ª: ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)} · 2ª: ${fmtDayLong(selectedSecondSlot)} às ${fmtTime(selectedSecondSlot)}`
+          : `Pacote quinzenal — 1ª: ${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)} · escolha o horário da 2ª em ${packageSecondDayLong(selectedSlot)}`
+        : `${fmtDayLong(selectedSlot)} às ${fmtTime(selectedSlot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''}`
+      : 'Nenhum horário escolhido';
     const channelMode = ['corporate','family'].includes(bookingEntryMode);
-    $('bookPay').disabled = !selectedSlot || (!channelMode && occ > 1);
+    $('bookPay').disabled = !selectedSlot || (packageMode && !selectedSecondSlot) || (!channelMode && !packageMode && occ > 1);
     const co = window.__clientCompanyOverview;
     $('bookPay').textContent = bookingEntryMode === 'corporate'
       ? (co?.membership?.employeeAmount > 0 ? `Agendar pelo convênio e pagar ${money(co.membership.employeeAmount)}` : 'Confirmar pelo convênio')
       : bookingEntryMode === 'family' ? (co?.familyBenefit?.price ? `Agendar familiar e pagar ${money(co.familyBenefit.price)}` : 'Agendar como familiar')
+      : packageMode ? `Agendar pacote quinzenal e pagar ${money(biweeklyPackageInfo().price)}`
       : occ > 1 ? 'Avulsa: uma por vez' : 'Agendar avulsa e pagar';
-    const rec = $('bookRecurrence'); if (rec) rec.disabled = channelMode;
-    const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) { bookCreditBtn.disabled = !selectedSlot || credits < occ; bookCreditBtn.textContent = occ > 1 ? `Usar ${occ} créditos (${credits} disponíveis)` : `Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})`; }
+    const rec = $('bookRecurrence'); if (rec) rec.disabled = channelMode || packageMode;
+    const bookCreditBtn = $('bookCredit'); if (bookCreditBtn) { bookCreditBtn.disabled = packageMode || !selectedSlot || credits < occ; bookCreditBtn.textContent = occ > 1 ? `Usar ${occ} créditos (${credits} disponíveis)` : `Usar 1 crédito (${credits} disponíve${credits === 1 ? 'l' : 'is'})`; }
     const info = $('psychInfo');
     if (info && psych) info.innerHTML = `Com <strong>${esc(psych.name)}</strong>, psicóloga · ${esc(psych.crp)}.`;
   }
@@ -2604,7 +2749,12 @@ async function clientDashboard() {
       if (seq !== monthRequestSeq) return;
       monthAvailability = out.days || {};
       renderCalendar();
-    } catch (_) { /* calendário continua utilizável pelas regras locais */ }
+    } catch (_) {
+      if (seq !== monthRequestSeq) return;
+      const grid = $('calendarGrid');
+      if (grid) grid.innerHTML = '<p class="error calendar-note" role="alert">Não foi possível carregar o calendário.</p><button type="button" class="btn" id="retryMonth">Tentar novamente</button>';
+      $('retryMonth')?.addEventListener('click', loadMonthAvailability);
+    }
   }
 
   function setCalendarMonth(y, m, focusKey = null) {
@@ -2633,10 +2783,44 @@ async function clientDashboard() {
     if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
   }
   function hideDayTimes() {
+    dayRequestSeq++;
     timesOpen = false;
     $('timesTitle').textContent = '2. Horários do dia';
     $('timeGroups').innerHTML = '<p class="muted">Toque em “Ver horários do dia” para abrir a grade deste dia.</p>';
     renderDayBar();
+  }
+  let secondRequestSeq = 0;
+  async function loadSecondTimes() {
+    const card = $('clientSecondCard'); const box = $('clientSecondTimes');
+    if (!card || !box) return;
+    if (bookingEntryMode !== 'quinzenal' || !selectedSlot) { card.hidden = true; return; }
+    card.hidden = false;
+    const secondDay = packageSecondDayKey(selectedSlot);
+    $('clientSecondTitle').textContent = `3. Segunda consulta — ${packageSecondDayLong(selectedSlot)}`;
+    box.innerHTML = '<p class="muted">Carregando horários…</p>';
+    const seq = ++secondRequestSeq;
+    try {
+      const out = await api(`/api/availability/day?date=${secondDay}&psychologistId=${encodeURIComponent(selectedPsychologist || '')}`);
+      if (seq !== secondRequestSeq || !box.isConnected || packageSecondDayKey(selectedSlot) !== secondDay) return;
+      const slots = out.slots || [];
+      if (selectedSecondSlot && !slots.includes(selectedSecondSlot)) { selectedSecondSlot = null; updateSummary(); }
+      const schedule = (out.schedule && out.schedule.length) ? out.schedule
+        : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
+      box.innerHTML = daySlotGridHtml(schedule, selectedSecondSlot, 'data-second-slot')
+        + (slots.length ? '' : `<p class="muted">Nenhum horário livre em ${esc(packageSecondDayLong(selectedSlot))}. Escolha outra data para a primeira consulta.</p>`);
+      box.querySelectorAll('[data-second-slot]').forEach(b => b.addEventListener('click', () => {
+        selectedSecondSlot = b.dataset.secondSlot;
+        box.querySelectorAll('[data-second-slot]').forEach(x => {
+          const on = x === b; x.classList.toggle('selected', on); x.setAttribute('aria-pressed', on);
+        });
+        updateSummary();
+      }));
+    } catch (err) {
+      if (seq !== secondRequestSeq || !box.isConnected) return;
+      box.innerHTML = `<p class="muted">Não foi possível carregar os horários. ${esc(err.message)}</p><button type="button" class="btn" id="retrySecondDay">Tentar de novo</button>`;
+      $('retrySecondDay').addEventListener('click', loadSecondTimes);
+    }
+    updateSummary();
   }
   async function loadDayTimes() {
     timesOpen = true;
@@ -2658,7 +2842,7 @@ async function clientDashboard() {
     }
     if (seq !== dayRequestSeq) return;
     const slots = out.slots || [];
-    if (selectedSlot && !slots.includes(selectedSlot)) { selectedSlot = null; updateSummary(); }
+    if (selectedSlot && !slots.includes(selectedSlot)) { selectedSlot = null; selectedSecondSlot = null; updateSummary(); }
     const schedule = (out.schedule && out.schedule.length)
       ? out.schedule
       : [8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => ({ slot: '', hour: h, status: 'indisponivel' }));
@@ -2683,22 +2867,25 @@ async function clientDashboard() {
       loadDayTimes(); updateSummary();
     });
     box.querySelectorAll('[data-slot]').forEach(b => b.addEventListener('click', () => {
+      if (selectedSlot !== b.dataset.slot) selectedSecondSlot = null;
       selectedSlot = b.dataset.slot;
       box.querySelectorAll('[data-slot]').forEach(x => {
         const on = x === b; x.classList.toggle('selected', on); x.setAttribute('aria-pressed', on);
       });
       updateSummary();
+      loadSecondTimes();
     }));
   }
 
   function selectDay(key) {
     selectedDay = key;
-    selectedSlot = null;
+    selectedSlot = null; selectedSecondSlot = null;
     renderCalendar(key);
     hideDayTimes();
     updateSummary();
   }
   $('showDayTimes').addEventListener('click', loadDayTimes);
+  document.addEventListener('psi-booking-mode', () => { updateSummary(); loadSecondTimes(); });
 
   $('calPrev').addEventListener('click', () => setCalendarMonth(calYear, calMonth - 1));
   $('calNext').addEventListener('click', () => setCalendarMonth(calYear, calMonth + 1));
@@ -2745,12 +2932,17 @@ async function clientDashboard() {
   }));
   const psychSelect = $('psicologo');
   if (psychSelect) psychSelect.addEventListener('change', () => {
-    selectedPsychologist = psychSelect.value; selectedSlot = null;
+    selectedPsychologist = psychSelect.value; selectedSlot = null; selectedSecondSlot = null;
     monthAvailability = {};
     renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
   });
   $('bookRecurrence')?.addEventListener('change', updateSummary);
   renderCalendar(); loadMonthAvailability(); hideDayTimes(); updateSummary();
+  if (restore && selectedSlot) {
+    const panel0 = $('bookingPanel'); if (panel0) panel0.hidden = false;
+    loadDayTimes();
+    loadSecondTimes();
+  }
   const panel = $('bookingPanel');
   const openBtn = $('openBooking');
   openBtn.addEventListener('click', () => {
@@ -2772,12 +2964,14 @@ async function clientDashboard() {
 
   const book = async (useCredit) => {
     if (!selectedSlot) return toast('Escolha dia e horário.');
+    if (bookingEntryMode === 'quinzenal' && !selectedSecondSlot) { loadSecondTimes(); return toast('Escolha também o horário da segunda consulta, 15 dias depois.'); }
     $('bookError').textContent = '';
     $('bookPay').disabled = true; const bc = $('bookCredit'); if (bc) bc.disabled = true;
     try {
       const occ = Number($('bookRecurrence')?.value || 1);
       const channel = ['corporate','family'].includes(bookingEntryMode) ? bookingEntryMode : null;
-      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit: channel ? false : useCredit, psychologistId: selectedPsychologist, ...(channel ? { bookingChannel: channel } : {}), ...(!channel && occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
+      const packageMode = bookingEntryMode === 'quinzenal';
+      const out = await api('/api/appointments', { method: 'POST', body: JSON.stringify({ service: selectedService, slot: selectedSlot, useCredit: channel || packageMode ? false : useCredit, psychologistId: selectedPsychologist, ...(channel ? { bookingChannel: channel } : {}), ...(packageMode ? { bookingPackage: biweeklyPackageInfo().id, secondSlot: selectedSecondSlot } : {}), ...(!channel && !packageMode && occ > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: occ } : {}) }) });
       toast(out.message || 'Consulta confirmada com crédito!');
       if (out.payment) checkout(out.payment.id); else await views.clientArea();
     } catch (err) {
@@ -2817,8 +3011,7 @@ window.buyPlan = (planId) => {
       if (!me) {
         try { sessionStorage.setItem('psi_pending_plan', planId); } catch (_) {}
         toast('Crie sua conta ou entre para contratar o plano. Nenhum pedido foi criado. Voltaremos ao plano escolhido.');
-        document.getElementById('paymentTransition')?.remove();
-        document.body.classList.remove('modal-open');
+        { const ov=document.getElementById('paymentTransition'); if(ov) unmountModal(ov); }
         navigateToView('register');
         return;
       }
@@ -2833,8 +3026,7 @@ window.buyPlan = (planId) => {
       const checkoutOut = await api(`/api/payments/${createdPaymentId}/checkout`, { method: 'POST' });
       if (!checkoutOut.initPoint) {
         toast('Pagamento já confirmado.');
-        document.getElementById('paymentTransition')?.remove();
-        document.body.classList.remove('modal-open');
+        { const ov=document.getElementById('paymentTransition'); if(ov) unmountModal(ov); }
         if (isPureClientUi()) views.clientArea();
         return;
       }
@@ -3193,7 +3385,11 @@ window.openQuickAdd = async (presetSlot = '') => {
       <fieldset><legend>2. Consulta</legend>
         <div class="form-grid">
           <label>Data<input id="qaDate" type="date" value="${psychState.date}"></label>
-          <label>Horário livre (Brasília)<select id="qaSlot"><option value="">Carregando horários…</option></select></label>
+          <label>Horário da grade (Brasília)<select id="qaSlot"><option value="">Carregando horários…</option></select></label>
+          <label class="check span-2"><input type="checkbox" id="qaSpecificToggle">
+            <span>Horário específico fora da grade <span class="muted small">(qualquer hora/minuto, só neste agendamento manual; não abre a grade pública)</span></span></label>
+          <label id="qaSpecificRow" hidden>Hora específica (Brasília)<input id="qaSpecificTime" type="time" step="60">
+            <span class="muted small">Ex.: 07:35, 12:20 ou 19:40. O sistema confere conflito de 50 minutos.</span></label>
           <label>Atendimento<select id="qaService">${services.map(sv => `<option value="${esc(sv)}">${esc(sv)}</option>`).join('')}</select></label>
           <label>Valor (R$)<input id="qaPrice" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(prices.follow).toFixed(2)}">
             <span class="muted small">Referência: primeira ${money(prices.first)} · demais ${money(prices.follow)}. Pode personalizar.</span></label>
@@ -3237,14 +3433,19 @@ window.openQuickAdd = async (presetSlot = '') => {
   $('qaClose').addEventListener('click', close);
   $('qaCancel').addEventListener('click', close);
 
+  const qaChosenSlot = () => {
+    if (!$('qaSpecificToggle').checked) return $('qaSlot').value;
+    const date = $('qaDate').value; const time = $('qaSpecificTime').value;
+    return date && time ? new Date(`${date}T${time}:00-03:00`).toISOString() : '';
+  };
   const summary = () => {
-    const slot = $('qaSlot').value;
+    const slot = qaChosenSlot();
     const status = $('qaPayStatus').value;
     const who = selectedPatient ? selectedPatient.name : ($('qaName').value.trim() || 'novo paciente');
     const occ = Number($('qaRecurrence')?.value || 1);
     $('qaSummary').textContent = slot
       ? `${who} · ${$('qaService').value} · ${fmtDayLong(slot)} às ${fmtTime(slot)}${occ > 1 ? ` · a cada 15 dias (${occ} consultas)` : ''} · ${status === 'courtesy' ? 'Cortesia' : `${money(Number($('qaPrice').value) || 0)} por consulta${occ > 1 ? ` · total ${money((Number($('qaPrice').value) || 0) * occ)}` : ''}`} · ${MANUAL_PAYMENT_LABELS[status]}`
-      : 'Escolha um horário livre para continuar.';
+      : 'Escolha um horário da grade ou informe um horário específico.';
     $('qaSubmit').disabled = submitting || !slot;
   };
   const syncPay = () => {
@@ -3299,20 +3500,22 @@ window.openQuickAdd = async (presetSlot = '') => {
       } catch (err) { $('qaResults').innerHTML = `<p class="error small">${esc(err.message)}</p>`; }
     }, 300);
   });
-  ['qaName', 'qaService', 'qaPrice', 'qaSlot'].forEach(id => $(id).addEventListener('input', summary));
+  ['qaName', 'qaService', 'qaPrice', 'qaSlot', 'qaSpecificTime'].forEach(id => $(id).addEventListener('input', summary));
+  $('qaSpecificToggle').addEventListener('change', () => { $('qaSpecificRow').hidden = !$('qaSpecificToggle').checked; $('qaSlot').disabled = $('qaSpecificToggle').checked; if ($('qaSpecificToggle').checked) $('qaSpecificTime').focus(); summary(); });
   $('qaSlot').addEventListener('change', summary);
   $('qaPayStatus').addEventListener('change', syncPay);
   $('qaRecurrence').addEventListener('change', summary);
-  $('qaDate').addEventListener('change', () => { presetSlot = ''; loadSlots(); });
+  $('qaDate').addEventListener('change', () => { presetSlot = ''; loadSlots(); summary(); });
 
   $('qaForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errorEl = $('qaError');
     const fail = (msg) => { errorEl.textContent = msg; toast(msg); };
-    const slot = $('qaSlot').value;
+    const slot = qaChosenSlot();
     const status = $('qaPayStatus').value;
     const price = status === 'courtesy' ? 0 : Number(String($('qaPrice').value).replace(',', '.')) || 0;
-    if (!slot) return fail('Escolha um horário livre.');
+    if (!slot) return fail('Escolha um horário da grade ou informe o horário específico.');
+    if (new Date(slot) <= new Date()) return fail('Escolha um horário futuro.');
     if (status !== 'courtesy' && !(price > 0)) return fail('Informe um valor maior que zero ou escolha Cortesia.');
     if (!selectedPatient && $('qaName').value.trim().length < 2) return fail('Busque um paciente existente ou informe o nome do novo paciente.');
     submitting = true;
@@ -3334,7 +3537,7 @@ window.openQuickAdd = async (presetSlot = '') => {
       const payload = {
         psychologistId: me.id,
         service: $('qaService').value,
-        slot, price, amount: price,
+        slot, manualSpecificTime: $('qaSpecificToggle').checked, price, amount: price,
         paymentStatus: status,
         ...(Number($('qaRecurrence').value) > 1 ? { recurrence: 'biweekly', recurrenceOccurrences: Number($('qaRecurrence').value) } : {}),
         generatePaymentLink: ['pending', 'pay_later'].includes(status) && $('qaGenLink').checked,
@@ -3362,7 +3565,7 @@ window.openQuickAdd = async (presetSlot = '') => {
       $('qaSubmit').textContent = 'Adicionar à agenda';
       summary();
       fail(err.message);
-      if (err.status === 409) loadSlots();
+      if (err.status === 409 && !$('qaSpecificToggle').checked) loadSlots();
     }
   });
 
@@ -4001,7 +4204,7 @@ function openManualScheduleModal(patient) {
             </div>
             <div class="calendar-weekdays" aria-hidden="true"><span>dom</span><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span></div>
             <div class="calendar-grid" id="mpCalendarGrid" role="group" aria-labelledby="mpCalendarLabel"></div>
-            <p class="muted small calendar-legend">Dias úteis · horário de Brasília.</p>
+            <p class="muted small calendar-legend">Grade pública em dias úteis. No manual, horário específico pode ser qualquer hora/minuto.</p>
           </div>
           <div class="schedule-times">
             <p class="schedule-label">3. Horários do dia</p>
@@ -4010,6 +4213,10 @@ function openManualScheduleModal(patient) {
               <button type="button" class="btn primary" id="mpShowTimes">Ver horários do dia</button>
             </div>
             <div id="mpTimes" aria-live="polite"><p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p></div>
+            <label class="check manual-specific-toggle"><input type="checkbox" id="mpSpecificToggle">
+              <span>Horário específico fora da grade <span class="muted small">(qualquer hora/minuto neste dia, só no manual; não abre a grade pública)</span></span></label>
+            <label id="mpSpecificRow" hidden>Hora específica (Brasília)<input id="mpSpecificTime" type="time" step="60">
+              <span class="muted small">Ex.: 07:35, 12:20 ou 19:40. Conflito de 50 minutos é conferido ao confirmar.</span></label>
           </div>
         </div>
       </section>
@@ -4120,25 +4327,30 @@ function openManualScheduleModal(patient) {
     renderCalendar(focusKey);
     loadMonthAvailability();
   }
+  let manualMonthSeq = 0; let manualDaySeq = 0;
   async function loadMonthAvailability() {
     if (fallback || !psychologistId) return;
+    const seq = ++manualMonthSeq; const reqMonth = `${calYear}-${pad2(calMonth)}`; const reqPsych = psychologistId;
     try {
-      const out = await api(`/api/availability/month?month=${calYear}-${pad2(calMonth)}&psychologistId=${encodeURIComponent(psychologistId)}`);
+      const out = await api(`/api/availability/month?month=${reqMonth}&psychologistId=${encodeURIComponent(reqPsych)}`);
+      if (seq !== manualMonthSeq || reqPsych !== psychologistId || !overlay.isConnected) return;
       monthAvailability = out.days || {};
       renderCalendar();
-    } catch (e) { showFallback(e.message); }
+    } catch (e) { if (seq === manualMonthSeq && overlay.isConnected) showFallback(e.message); }
   }
   async function loadDayTimes() {
     if (fallback) return;
     const box = $('mpTimes');
     if (!psychologistId) { box.innerHTML = '<p class="muted">Nenhuma profissional disponível para agendar.</p>'; return; }
+    const seq = ++manualDaySeq; const reqDay = selectedDay; const reqPsych = psychologistId;
     box.innerHTML = '<p class="muted">Carregando horários…</p>';
     let out;
     try {
-      out = await api(`/api/availability/day?date=${selectedDay}&psychologistId=${encodeURIComponent(psychologistId)}`);
-    } catch (e) { showFallback(e.message); return; }
+      out = await api(`/api/availability/day?date=${reqDay}&psychologistId=${encodeURIComponent(reqPsych)}`);
+    } catch (e) { if (seq === manualDaySeq && overlay.isConnected) showFallback(e.message); return; }
+    if (seq !== manualDaySeq || reqDay !== selectedDay || reqPsych !== psychologistId || !overlay.isConnected) return;
     const slots = out.slots || [];
-    if (chosenSlot && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
+    if (chosenSlot && !$('mpSpecificToggle')?.checked && !slots.includes(chosenSlot)) { chosenSlot = null; updateSummary(); }
     timesOpen = true;
     const showBtn = $('mpShowTimes');
     if (showBtn) showBtn.textContent = 'Atualizar horários do dia';
@@ -4183,13 +4395,21 @@ function openManualScheduleModal(patient) {
     const btn = $('mpShowTimes');
     if (btn) btn.textContent = timesOpen ? 'Atualizar horários do dia' : 'Ver horários do dia';
   }
+  function syncSpecificSlot() {
+    if (!$('mpSpecificToggle')?.checked) return;
+    const time = $('mpSpecificTime')?.value;
+    chosenSlot = time ? new Date(`${selectedDay}T${time}:00-03:00`).toISOString() : null;
+    updateSummary();
+  }
   function resetTimes() {
+    manualDaySeq++;
     chosenSlot = null;
     timesOpen = false;
     const box = $('mpTimes');
     if (box) box.innerHTML = '<p class="muted small manual-times-hint">Toque em “Ver horários do dia” para ver livres, ocupados e indisponíveis. Só horário livre pode ser marcado.</p>';
     updateDayBar();
     updateSummary();
+    syncSpecificSlot();
   }
   function selectDay(key) {
     selectedDay = key;
@@ -4202,13 +4422,11 @@ function openManualScheduleModal(patient) {
     chosenSlot = null;
     $('mpScheduleArea').innerHTML = `<div class="empty-state manual-fallback">
       <strong>Calendário indisponível agora</strong>
-      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e o horário manualmente — o servidor confirma a disponibilidade ao agendar. Atendimento em dias úteis, das 8h às 19h, horário de Brasília.</p>
+      <p class="muted">Não foi possível carregar os horários livres${reason ? ` (${esc(reason)})` : ''}. Escolha a data e qualquer horário específico — o servidor confere conflito ao agendar. Isso não abre a grade pública.</p>
       <div class="form-grid">
         <label>Data<input type="date" id="mpFallbackDate" min="${bookingWindow.minDate}" max="${bookingWindow.maxDate}" value="${selectedDay}"></label>
-        <label>Horário (Brasília)<select id="mpFallbackTime">
-          <option value="">Escolha o horário</option>
-          ${[8, 9, 10, 11, 14, 15, 16, 17, 18].map(h => `<option value="${pad2(h)}:00">${pad2(h)}:00</option>`).join('')}
-        </select></label>
+        <label>Horário específico (Brasília)<input type="time" id="mpFallbackTime" step="60">
+          <span class="muted small">Qualquer hora/minuto; o servidor confere conflito.</span></label>
       </div></div>`;
     const syncFallbackSlot = () => {
       const date = $('mpFallbackDate').value;
@@ -4300,13 +4518,13 @@ function openManualScheduleModal(patient) {
     if (!psychologistId) return fail('Escolha a psicóloga/o responsável.');
     if (!chosenSlot) return fail('Escolha a data e o horário da consulta.');
     if (new Date(chosenSlot) <= new Date()) return fail('Escolha um horário futuro.');
-    if (fallback && [0, 6].includes(weekdayOf(selectedDay))) return fail('Sem atendimento em fins de semana. Escolha um dia útil.');
     if (status !== 'courtesy' && !(price > 0)) return fail('Informe um valor maior que zero ou escolha Cortesia.');
     if (status === 'paid' && !$('mpPaidAt').value) return fail('Informe a data em que o pagamento foi recebido.');
     const payload = {
       psychologistId,
       service: $('mpService').value,
       slot: chosenSlot,
+      manualSpecificTime: Boolean(fallback || $('mpSpecificToggle')?.checked),
       price,
       amount: price,
       paymentStatus: status,
@@ -4339,6 +4557,12 @@ function openManualScheduleModal(patient) {
     }
   });
 
+  $('mpSpecificToggle')?.addEventListener('change', () => {
+    $('mpSpecificRow').hidden = !$('mpSpecificToggle').checked;
+    if ($('mpSpecificToggle').checked) { syncSpecificSlot(); $('mpSpecificTime').focus(); }
+    else { chosenSlot = null; updateSummary(); }
+  });
+  $('mpSpecificTime')?.addEventListener('input', syncSpecificSlot);
   $('mpShowTimes')?.addEventListener('click', () => { if (!fallback) loadDayTimes(); });
   serviceOptions();
   syncPaymentFields();
@@ -4688,18 +4912,154 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+
+let waState = { selected: null, query: '', filter: 'all' };
+const waInitials = (c) => {
+  const name = String(c.contactName || '').trim();
+  if (name) return name.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toLocaleUpperCase('pt-BR');
+  const d = String(c.waId || '').replace(/\D/g, '');
+  return d.slice(-2) || 'WA';
+};
+const waWindowInfo = (c) => {
+  const last = c.lastInboundAt ? Date.parse(c.lastInboundAt) : 0;
+  if (!last) return { open: false, label: 'Janela de 24h fechada', detail: 'A pessoa ainda não chamou a clínica.' };
+  const left = 24 * 3600e3 - (Date.now() - last);
+  if (left <= 0) return { open: false, label: 'Janela de 24h fechada', detail: 'Para retomar, a pessoa precisa chamar ou é preciso um modelo aprovado.' };
+  const h = Math.floor(left / 3600e3), m = Math.max(1, Math.round((left % 3600e3) / 60e3));
+  return { open: true, label: 'Janela de 24h aberta', detail: `Dá para responder livremente por mais ${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m}min.` };
+};
+const waStatusChips = (c, win) => [
+  c.needsHuman ? '<span class="wa-chip warn">Precisa de pessoa</span>' : '',
+  win.open ? '' : `<span class="wa-chip muted-chip">${win.label}</span>`,
+  c.optOut ? '<span class="wa-chip danger">Não quer divulgação</span>' : '',
+].join('');
+const waTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return dayKey(iso) === dayKey(new Date().toISOString()) ? fmtTime(iso) : d.toLocaleDateString('pt-BR', { timeZone: CLINIC_TIME_ZONE, day: '2-digit', month: '2-digit' });
+};
+async function adminWhatsapp() {
+  const data = await api('/api/admin/whatsapp/conversations');
+  const all = data.conversations || [];
+  const q = waState.query.trim().toLocaleLowerCase('pt-BR');
+  const convs = all.filter(c => {
+    if (waState.filter === 'unread' && !c.unread) return false;
+    if (waState.filter === 'human' && !c.needsHuman) return false;
+    if (!q) return true;
+    return [c.contactName, c.waId, c.lastMessagePreview].join(' ').toLocaleLowerCase('pt-BR').includes(q);
+  });
+  const unreadTotal = all.reduce((n, c) => n + (Number(c.unread) || 0), 0);
+  const humanTotal = all.filter(c => c.needsHuman).length;
+  let detail = `<section class="wa-detail wa-detail-empty" aria-label="Conversa selecionada">
+    <div class="wa-empty-mark" aria-hidden="true">${WHATSAPP_ICON}</div>
+    <h2>Escolha uma conversa</h2>
+    <p>As mensagens da clínica aparecem aqui, com o histórico e a resposta da equipe no mesmo lugar.</p></section>`;
+  if (waState.selected) {
+    try {
+      const d = await api(`/api/admin/whatsapp/conversations/${waState.selected}`);
+      const c = d.conversation;
+      const win = waWindowInfo(c);
+      const messages = d.messages || [];
+      detail = `<section class="wa-detail" aria-label="Conversa com ${esc(c.contactName || ('+' + c.waId))}">
+        <header class="wa-detail-head">
+          <button class="wa-back" type="button" onclick="waBack()" aria-label="Voltar para a lista de conversas">‹</button>
+          <span class="wa-avatar" aria-hidden="true">${esc(waInitials(c))}</span>
+          <div class="wa-detail-title"><h2>${esc(c.contactName || ('+' + c.waId))}</h2><p>+${esc(c.waId)}</p></div>
+          <button class="wa-icon-btn" type="button" onclick="adminTab('whatsapp')" aria-label="Atualizar conversa" title="Atualizar">↻</button>
+        </header>
+        ${(c.needsHuman || c.optOut || !win.open) ? `<div class="wa-statusbar"><div class="wa-chips">${waStatusChips(c, win)}</div>${win.open ? '' : `<p>${esc(win.detail)}</p>`}</div>` : ''}
+        <div class="wa-messages" id="waMessages" aria-live="polite">${messages.map(m => `<article class="wa-msg ${m.direction === 'out' ? 'out' : 'in'} ${m.status === 'error' ? 'is-error' : ''}">
+          <p>${esc(m.text)}</p>
+          <small>${esc(waTime(m.createdAt))} · ${m.direction === 'out' ? (m.source === 'auto' ? 'resposta automática' : m.source === 'app' ? 'enviada pelo app' : m.source === 'history' ? 'histórico' : 'equipe') : 'recebida'}${m.status ? ` · ${esc({ received: 'recebida', sent: 'enviada', delivered: 'entregue', read: 'lida', played: 'ouvida', pending: 'pendente', error: 'não enviada', not_configured: 'API não conectada' }[m.status] || m.status)}` : ''}</small>
+          ${m.error ? `<small class="wa-msg-error">${esc(m.error)}</small>` : ''}</article>`).join('') || '<div class="wa-empty-inline"><strong>Ainda sem mensagens</strong><p>Quando houver contato, o histórico fica guardado aqui.</p></div>'}</div>
+        <form id="waReplyForm" class="wa-composer">
+          <label class="wa-sr-only" for="waReplyText">Responder como equipe da PSI Social</label>
+          <div class="wa-composer-row">
+            <textarea id="waReplyText" name="text" rows="2" maxlength="4096" required ${win.open && data.configured ? '' : 'disabled'} placeholder="${win.open ? 'Mensagem…' : 'Janela fechada — aguarde a pessoa chamar.'}"></textarea>
+            <button class="btn primary wa-send" type="submit" ${win.open && data.configured ? '' : 'disabled'}>Enviar</button>
+          </div>
+          <div class="wa-composer-actions">
+            <span class="wa-auto-state"><i aria-hidden="true"></i>Automática ${c.autoReply === false ? 'desligada' : 'ligada'}</span>
+            <button class="link-btn" type="button" onclick="waToggleAuto('${c.id}', ${c.autoReply === false})">${c.autoReply === false ? 'Ligar' : 'Desligar'}</button>
+          </div>
+        </form></section>`;
+    } catch (e) {
+      detail = `<section class="wa-detail wa-detail-empty"><h2>Conversa indisponível</h2><p>${esc(e.message)}</p><button class="btn" type="button" onclick="waBack()">Voltar para a lista</button></section>`;
+    }
+  }
+  const syncError = data.sync?.results?.find(r => !r.ok && r.error)?.error || '';
+  const syncUnavailable = /only available to WhatsApp Business App|131000\/10/i.test(syncError);
+  const filterBtn = (value, label, count) => `<button type="button" class="wa-filter ${waState.filter === value ? 'active' : ''}" onclick="waSetFilter('${value}')" aria-pressed="${waState.filter === value}">${label}${count ? ` <span>${count}</span>` : ''}</button>`;
+  return `<div class="wa-shell ${waState.selected ? 'has-selected' : ''}">
+    ${data.configured ? '' : '<div class="wa-notice" role="status"><strong>API ainda não conectada.</strong><span>A tela está pronta; nada é enviado até as credenciais da Meta estarem ativas.</span></div>'}
+    <div class="wa-layout">
+      <section class="wa-list-card" aria-label="Lista de conversas">
+        <header class="wa-list-head"><div class="wa-list-title"><h2>Conversas</h2>${all.length ? `<span>${all.length}</span>` : ''}</div>
+          <div class="wa-list-actions">${syncUnavailable ? '' : '<button class="wa-icon-btn" type="button" onclick="waSyncHistory()" aria-label="Sincronizar histórico" title="Sincronizar histórico">⇅</button>'}
+          <button class="wa-icon-btn" type="button" onclick="adminTab('whatsapp')" aria-label="Atualizar conversas" title="Atualizar">↻</button></div></header>
+        ${syncUnavailable ? '<details class="wa-history-note"><summary>Histórico antigo indisponível neste número</summary><p>A Meta não libera importar conversas antigas para esta conexão. Mensagens novas aparecem aqui normalmente.</p></details>' : (syncError ? `<details class="wa-history-note is-error"><summary>Não foi possível sincronizar agora</summary><p>${esc(syncError)}</p></details>` : '')}
+        ${data.sync?.history?.errors?.some(e => String(e.code) === '2593109') ? '<details class="wa-history-note"><summary>Histórico antigo não compartilhado</summary><p>Na conexão, o compartilhamento ficou desligado; mensagens novas continuam aparecendo.</p></details>' : ''}
+        <label class="wa-search"><span>Buscar conversa</span><input id="waSearch" type="search" value="${esc(waState.query)}" placeholder="Nome, telefone ou mensagem" autocomplete="off" oninput="waSearch(this.value)"></label>
+        <div class="wa-filters" aria-label="Filtrar conversas">${filterBtn('all', 'Todas', all.length)}${filterBtn('unread', 'Não lidas', unreadTotal)}${filterBtn('human', 'Precisa de pessoa', humanTotal)}</div>
+        <div class="wa-list">${convs.map(c => `<button type="button" class="wa-conv ${waState.selected === c.id ? 'active' : ''} ${c.unread ? 'unread' : ''}" onclick="waOpen('${c.id}')" aria-current="${waState.selected === c.id}">
+          <span class="wa-avatar" aria-hidden="true">${esc(waInitials(c))}</span>
+          <span class="wa-conv-main"><span class="wa-conv-top"><strong>${esc(c.contactName || ('+' + c.waId))}</strong><time>${esc(waTime(c.lastMessageAt || c.updatedAt))}</time></span>
+          <span class="wa-conv-preview">${esc(c.lastMessagePreview || 'Sem mensagem ainda')}</span>
+          <span class="wa-conv-tags">${c.needsHuman ? '<em>Precisa de pessoa</em>' : ''}${c.optOut ? '<em>Não quer divulgação</em>' : ''}</span></span>
+          ${c.unread ? `<span class="wa-unread" aria-label="${c.unread} mensagens não lidas">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
+        </button>`).join('') || `<div class="wa-empty-inline"><strong>${all.length ? 'Nada encontrado' : 'Nenhuma conversa ainda'}</strong><p>${all.length ? 'Tente outro nome ou limpe o filtro.' : 'Quando alguém chamar a clínica no WhatsApp, a conversa aparece aqui.'}</p>${all.length ? '<button class="btn" type="button" onclick="waClearFilters()">Limpar busca e filtro</button>' : ''}</div>`}</div>
+      </section>${detail}
+    </div></div>`;
+}
+window.waSyncHistory = async () => {
+  try { const r = await api('/api/admin/whatsapp/sync', { method:'POST', body:'{}' }); const errs=(r.results||[]).filter(x=>!x.ok).map(x=>x.error).filter(Boolean); toast(r.ok ? 'Sincronização pedida à Meta. As conversas vão aparecer aos poucos.' : (/only available to WhatsApp Business App|131000\/10/i.test(errs[0]||'') ? 'Histórico antigo indisponível neste número. Mensagens novas aparecem aqui normalmente.' : ('Não foi possível sincronizar: '+(errs[0]||'erro sem detalhe')))); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+};
+window.waOpen = (id) => { waState.selected = id; adminDashboard('whatsapp'); };
+window.waBack = () => { waState.selected = null; adminDashboard('whatsapp'); };
+window.waSetFilter = (value) => { waState.filter = value; adminDashboard('whatsapp'); };
+window.waClearFilters = () => { waState.query = ''; waState.filter = 'all'; adminDashboard('whatsapp'); };
+let waSearchTimer = null;
+window.waSearch = (value) => {
+  waState.query = value;
+  clearTimeout(waSearchTimer);
+  waSearchTimer = setTimeout(async () => {
+    await adminDashboard('whatsapp');
+    const input = document.getElementById('waSearch');
+    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+  }, 350);
+};
+window.waToggleAuto = async (id, value) => {
+  try { await api(`/api/admin/whatsapp/conversations/${id}`, { method: 'PATCH', body: JSON.stringify({ autoReply: value }) }); toast(value ? 'Resposta automática ligada.' : 'Resposta automática desligada.'); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+};
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'waReplyForm') return;
+  e.preventDefault();
+  const button = e.target.querySelector('[type="submit"]');
+  const text = new FormData(e.target).get('text');
+  if (button) { button.disabled = true; button.textContent = 'Enviando…'; }
+  try { await api(`/api/admin/whatsapp/conversations/${waState.selected}/reply`, { method: 'POST', body: JSON.stringify({ text }) }); toast('Mensagem enviada.'); }
+  catch (err) { toast(err.message); }
+  adminDashboard('whatsapp');
+});
+
 const ADMIN_TABS_META = {
-  overview: { label: 'Dashboard', icon: '⌂', group: 'Operação', desc: 'Resumo do dia e pendências.' },
-  appointments: { label: 'Agendamentos', icon: '▦', group: 'Operação', desc: 'Consultas do dia e próximos horários.' },
+  overview: { label: 'Visão geral', icon: '⌂', group: 'Empresa', desc: 'O coração da empresa: hoje, dinheiro, clientes entrando e o que precisa de você.' },
+  appointments: { label: 'Agenda', icon: '▦', group: 'Empresa', desc: 'Consultas de hoje e dos próximos dias. Toque numa consulta para ver os detalhes.' },
   psychAgenda: { label: 'Minha agenda', icon: '◐', group: 'Psicóloga/o', desc: 'Somente suas consultas atribuídas, link, presença e anotações clínicas próprias.' },
-  clients: { label: 'Clientes', icon: '☰', group: 'Operação', desc: 'Site e cadastro manual numa lista só.' },
-  companies: { label: 'Empresas', icon: '▤', group: 'Gestão', desc: 'Empresas parceiras, funcionários, relatórios e faturas do convênio.' },
-  finance: { label: 'Financeiro', icon: '◈', group: 'Gestão', desc: 'A receber, a pagar e fluxo de caixa.' },
-  team: { label: 'RH / Funcionários', icon: '◎', group: 'Gestão', desc: 'Funcionários, perfis e notificações do RH.' },
-  marketing: { label: 'Marketing', icon: '✦', group: 'Gestão', desc: 'Ideias de conteúdo com checklist CRP/CFP (somente admin).' },
-  settings: { label: 'Configurações', icon: '⚙', group: 'Sistema', desc: 'Clínica, e-mail automático, regras, lembretes, backup e limpeza de testes.' },
-  notifications: { label: 'Notificações', icon: '◔', group: 'Operação', desc: 'Agendamentos, reagendamentos e mensagens do RH numa lista só.' },
-  audit: { label: 'Auditoria', icon: '☷', group: 'Sistema', desc: 'Registro administrativo, sem conteúdo clínico e sem senhas.' },
+  clients: { label: 'Pacientes', icon: '☰', group: 'Empresa', desc: 'Todo mundo numa lista só: quem veio pelo site e quem foi cadastrado à mão.' },
+  companies: { label: 'Empresas parceiras', icon: '▤', group: 'Empresa', desc: 'Convênios, funcionários, relatórios de uso e faturas.' },
+  finance: { label: 'Financeiro', icon: '◈', group: 'Empresa', desc: 'Quanto entrou, quanto falta receber e o que vence.' },
+  team: { label: 'Equipe', icon: '◎', group: 'Gestão', desc: 'Quem trabalha na clínica e o que cada pessoa pode ver.' },
+  marketing: { label: 'Conteúdo / Instagram', icon: '✦', group: 'Captação', desc: 'Ideias de posts com a conferência das regras do CRP/CFP.' },
+  settings: { label: 'Configurações', icon: '⚙', group: 'Sistema', desc: 'Dados da clínica, e-mails automáticos, campanha para empresas e backup.' },
+  whatsapp: { label: 'WhatsApp', icon: '✆', group: 'Captação', desc: 'Conversas da clínica. Responda você mesmo ou deixe a resposta automática.' },
+  notifications: { label: 'Avisos', icon: '◔', group: 'Dia a dia', desc: 'Novos agendamentos, reagendamentos e mensagens numa lista só.' },
+  audit: { label: 'Registro do sistema', icon: '☷', group: 'Sistema', desc: 'Quem fez o quê no painel. Sem conteúdo clínico e sem senhas.' },
 };
 function adminOverviewQuery(tab) {
   // Só a lista da tela atual, paginada/buscável no servidor (escala 500+).
@@ -4733,12 +5093,14 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   const isAdmin = hasRoleUi('administrador_geral');
   const canReception = hasAnyRoleUi(['administrador_geral', 'recepcao']);
   const canAdminFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
-  const tabs = [['overview', 'Dashboard']];
-  if (canReception) tabs.push(['appointments', 'Agendamentos'], ['clients', 'Clientes']);
+  const tabs = [['overview', 'Visão geral']];
+  if (canReception) tabs.push(['appointments', 'Agenda'], ['clients', 'Pacientes']);
   if (hasRoleUi('psicologo')) tabs.push(['psychAgenda', 'Minha agenda']);
-  if (canAdminFinance) tabs.push(['companies', 'Empresas'], ['finance', 'Financeiro']);
-  if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'RH / Funcionários']);
-  if (isAdmin) tabs.push(['marketing', 'Marketing'], ['settings', 'Configurações'], ['audit', 'Auditoria']);
+  if (canAdminFinance) tabs.push(['finance', 'Financeiro'], ['companies', 'Empresas parceiras']);
+  if (canReception) tabs.push(['whatsapp', 'WhatsApp']);
+  if (isAdmin) tabs.push(['marketing', 'Conteúdo / Instagram']);
+  if (hasAnyRoleUi(['administrador_geral', 'rh'])) tabs.push(['team', 'Equipe']);
+  if (isAdmin) tabs.push(['settings', 'Configurações'], ['audit', 'Registro do sistema']);
   if (tab === 'psychAgenda' && hasRoleUi('psicologo')) return psychologistDashboard('agenda');
   if (tab !== 'notifications' && !tabs.some(([v]) => v === tab)) tab = adminState.tab = 'overview';
   let data;
@@ -4757,6 +5119,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   else if (tab === 'settings') body = await adminSettings(data);
   else if (tab === 'audit') body = adminAudit(data);
   else if (tab === 'notifications') body = await notificationsPageHtml();
+  else if (tab === 'whatsapp') body = await adminWhatsapp();
   } catch (e) { body = emptyState('Não foi possível carregar esta tela', e.message); }
   if (seq !== adminRenderSeq) return;
 
@@ -4771,7 +5134,8 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   navItems.push({ group: 'Conta' },
     ['profile', 'Minha conta', '◉', { nav: 'profile' }],
     ['logout', 'Sair', '↩', { nav: 'logout' }]);
-  app.innerHTML = `<div class="ux-shell ux-admin admin-shell">
+  document.body.dataset.adminTab = tab;
+  app.innerHTML = `<div class="ux-shell ux-admin admin-shell ${tab === 'whatsapp' ? 'is-whatsapp' : ''}">
     ${uxSideNav({ label: 'Áreas do painel', items: navItems,
       foot: `Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168<br>Administração não vê anotações clínicas.` })}
     <div class="ux-main">
@@ -4791,6 +5155,7 @@ async function adminDashboard(tab = adminState.tab || 'overview') {
   </div>`;
   bindAdminForms(data);
   if (tab === 'clients') bindManualPatients();
+  if (tab === 'whatsapp') { const box = document.getElementById('waMessages'); if (box) box.scrollTop = box.scrollHeight; }
   window.scrollTo({ top: 0 });
 }
 window.adminPage = (kind, page) => {
@@ -4909,6 +5274,134 @@ function funnelHtml(data) {
   </section>`;
 }
 window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDashboard('overview'); };
+
+/* Gráficos do dono (v152): SVG leve, sem biblioteca. Valor no title (passar/tocar). */
+const chartDayLabel = (key) => { const [, m, d] = String(key).split('-'); return `${d}/${m}`; };
+function barChartSvg(series, { format = (v) => String(v), color = '#1f6355', label = '' } = {}) {
+  const data = (series || []).map(x => ({ label: x.label, value: Number(x.value || 0) }));
+  if (!data.length || data.every(x => !x.value)) return emptyState('Sem dados ainda', 'Quando houver movimento, o gráfico aparece aqui.');
+  const w = 560, h = 190, padB = 26, padT = 22, max = Math.max(...data.map(x => x.value));
+  const slot = w / data.length, bw = Math.max(3, Math.min(34, slot * 0.62));
+  const step = data.length > 14 ? 5 : data.length > 8 ? 2 : 1;
+  const bars = data.map((x, i) => {
+    const bh = x.value ? Math.max(3, (x.value / max) * (h - padB - padT)) : 0;
+    const bx = i * slot + (slot - bw) / 2, by = h - padB - bh;
+    const showVal = data.length <= 8 && x.value;
+    return `<g><title>${esc(x.label)}: ${esc(format(x.value))}</title>
+      <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}"></rect>
+      ${showVal ? `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" class="chart-val">${esc(format(x.value))}</text>` : ''}
+      ${i % step === 0 || i === data.length - 1 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" class="chart-axis">${esc(x.short || x.label)}</text>` : ''}</g>`;
+  }).join('');
+  return `<svg class="owner-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}: ${esc(data.map(x => `${x.label} ${format(x.value)}`).join(', '))}" preserveAspectRatio="none">${bars}
+    <line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" class="chart-base"></line></svg>`;
+}
+function hBarChart(rows, { format = (v) => String(v) } = {}) {
+  const data = (rows || []).filter(r => r.value !== null && r.value !== undefined);
+  if (!data.length || data.every(r => !Number(r.value))) return emptyState('Sem dados ainda', 'Quando houver movimento, o gráfico aparece aqui.');
+  const max = Math.max(1, ...data.map(r => Number(r.value || 0)));
+  return `<div class="hbar-chart">${data.map(r => `<div class="hbar-row">
+    <span class="hbar-label">${esc(r.label)}</span>
+    <span class="hbar-track"><span class="hbar-fill" style="width:${Number(r.value) ? Math.max(3, Number(r.value) / max * 100) : 0}%;background:${r.color || '#1f6355'}"></span></span>
+    <strong class="hbar-value">${esc(format(Number(r.value || 0)))}</strong></div>`).join('')}</div>`;
+}
+window.setRevenueDays = (days) => { adminState.revenueDays = days; adminDashboard('overview'); };
+function ownerChartsHtml(data) {
+  const o = data.ownerSummary; const c = o?.charts;
+  if (!c) return '';
+  const days = adminState.revenueDays === 7 ? 7 : 30;
+  const rev = (c.revenueDaily || []).slice(-days);
+  const revTotal = rev.reduce((sum, x) => sum + x.value, 0);
+  const done30 = (c.appointmentsDone30 || []).reduce((sum, x) => sum + x.value, 0);
+  return `<div class="grid two-cols owner-charts">
+    <section class="card" aria-label="Receita por dia">
+      <div class="section-head"><div><h3>Receita por dia</h3>
+      <p class="muted small">Total ${money(revTotal)} · média ${money(rev.length ? revTotal / rev.length : 0)}/dia</p></div>
+      <div class="row-actions chart-toggle" role="group" aria-label="Período da receita">
+        ${[7, 30].map(d => `<button type="button" class="btn ${days === d ? 'primary' : ''}" aria-pressed="${days === d}" onclick="setRevenueDays(${d})">${d} dias</button>`).join('')}
+      </div></div>
+      ${barChartSvg(rev.map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { format: money, label: `Receita dos últimos ${days} dias` })}
+    </section>
+    <section class="card" aria-label="Consultas nos próximos 7 dias">
+      <div class="section-head"><div><h3>Consultas · próximos 7 dias</h3>
+      <p class="muted small">Confirmadas e reservadas · ${done30} realizadas/faltas nos últimos 30 dias</p></div>
+      <button type="button" class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
+      ${barChartSvg((c.appointmentsNext7 || []).map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { color: '#4f7f72', label: 'Consultas nos próximos 7 dias' })}
+    </section>
+  </div>`;
+}
+function ownerSummaryHtml(data) {
+  const o = data.ownerSummary;
+  if (!o) return '';
+  const s = data.stats;
+  const alerts = data.alerts || [];
+  const delta = o.newClientsWeek - o.newClientsPrevWeek;
+  const deltaTxt = o.newClientsPrevWeek || o.newClientsWeek
+    ? `${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta)} vs semana anterior (${o.newClientsPrevWeek})`
+    : 'sem base de comparação ainda';
+  const stat = (label, value, hint, tab) => `<button type="button" class="card kpi" onclick="adminTab('${tab}')"><span class="muted">${label}</span><strong>${value}</strong><small>${hint}</small></button>`;
+  return `
+  <section class="card owner-needs" aria-label="Precisa de você">
+    <div class="section-head"><div><h2>Precisa de você</h2>
+    <p class="muted small">Só o que pede decisão ou ação sua agora.</p></div></div>
+    ${alerts.length ? `<div class="grid ux-alert-grid">${alerts.map(a => `<button type="button" class="card alert-card ${esc(a.level)}" onclick="adminTab('${esc(a.tab)}')"><strong>${esc(a.title)}</strong><span>${esc(a.detail)}</span></button>`).join('')}</div>`
+      : emptyState('Nada travado', 'Nenhum pagamento, consulta ou campanha pedindo decisão agora.')}
+  </section>
+  <section aria-label="Como está a empresa hoje"><h2 class="owner-h">Como está a empresa hoje</h2>
+    <div class="grid ux-kpi-grid">
+      ${stat('Consultas hoje', s.appointmentsToday, `${s.appointmentsUpcoming} próximas no total`, 'appointments')}
+      ${stat('Receita de hoje', money(o.revenueToday), `Mês: ${money(o.revenueMonth)}`, 'finance')}
+      ${stat('A receber vencido', money(o.receivableOverdueAmount), `${o.receivableOverdueCount} conta(s) · próximos 7 dias: ${money(o.receivableDueWeekAmount)}`, 'finance')}
+      ${stat('Pagamentos pendentes', s.paymentsPending, `${money(s.paymentsPendingAmount)} aguardando · ${o.paymentsInReview} em revisão`, 'finance')}
+    </div>
+  </section>
+  ${ownerChartsHtml(data)}
+  <section aria-label="Está entrando cliente"><h2 class="owner-h">Está entrando cliente?</h2>
+    <div class="grid ux-kpi-grid">
+      ${stat('Novos pacientes (7 dias)', o.newClientsWeek, deltaTxt, 'clients')}
+      ${stat('Primeiras consultas (7 dias)', o.firstAppointmentsWeek, 'primeira vez de cada paciente', 'appointments')}
+      ${stat('Sem próxima consulta', o.clientsWithoutNext, 'já consultaram e não têm retorno marcado', 'clients')}
+      ${stat('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance')}
+    </div>
+  </section>
+  <section class="card" aria-label="Captação">
+    <div class="section-head"><div><h2>Captação: enviado × respondido</h2>
+    <p class="muted small">Fila não é envio. Resposta de e-mail de empresa ainda não é rastreada pelo sistema.</p></div></div>
+    <div class="owner-capture">
+      <div><strong>E-mails para empresas</strong><span>${o.outreach.sent} enviados (${o.outreach.sentWeek} nos últimos 7 dias) · ${o.outreach.queued} na fila · ${o.outreach.errors} com erro · ${o.outreach.optedOut} cancelaram</span>
+      <button type="button" class="btn" onclick="adminTab('settings')">Ver campanha</button></div>
+      <div><strong>WhatsApp da clínica</strong><span>${o.whatsapp.sentWeek} enviadas e ${o.whatsapp.receivedWeek} recebidas (7 dias) · ${o.whatsapp.needsHuman} conversa(s) esperando pessoa · ${o.whatsapp.unread} não lida(s)</span>
+      <button type="button" class="btn" onclick="adminTab('whatsapp')">Abrir conversas</button></div>
+      <div><strong>Instagram</strong><span>DMs e posts não são medidos dentro deste painel ainda.</span>
+      <button type="button" class="btn" onclick="adminTab('marketing')">Ver conteúdo</button></div>
+    </div>
+  </section>
+  <div class="grid two-cols owner-charts">
+    <section class="card" aria-label="Novos pacientes por semana">
+      <div class="section-head"><div><h3>Novos pacientes por semana</h3>
+      <p class="muted small">Últimas 8 semanas (cadastros de pacientes)</p></div></div>
+      ${barChartSvg(((o.charts||{}).newClientsWeekly || []).map(x => ({ label: 'semana de ' + chartDayLabel(x.weekStart), short: chartDayLabel(x.weekStart), value: x.value })), { color: '#4f7f72', label: 'Novos pacientes por semana' })}
+    </section>
+    <section class="card" aria-label="Captação em gráfico">
+      <div class="section-head"><div><h3>Captação · últimos 7 dias</h3>
+      <p class="muted small">Enviado × respondido. Resposta de e-mail e Instagram ainda não são medidos.</p></div></div>
+      ${hBarChart([
+        { label: 'E-mails enviados', value: o.outreach.sentWeek, color: '#1f6355' },
+        { label: 'WhatsApp enviadas', value: o.whatsapp.sentWeek, color: '#2e8b6e' },
+        { label: 'WhatsApp recebidas', value: o.whatsapp.receivedWeek, color: '#d99a16' },
+      ])}
+    </section>
+  </div>
+  ${funnelHtml(data)}
+  <section class="card owner-health" aria-label="Saúde do sistema">
+    <div class="section-head"><div><h2>Saúde do sistema</h2></div></div>
+    <ul class="owner-health-list">
+      <li><span class="health-dot ok"></span>Site e painel no ar · versão ${esc(o.version || '')}</li>
+      <li><span class="health-dot ${data.mercadoPagoConfigured ? 'ok' : 'warn'}"></span>Mercado Pago ${data.mercadoPagoConfigured ? 'configurado' : 'aguardando token'}</li>
+      <li><span class="health-dot ${o.emailQueueFailed ? 'warn' : 'ok'}"></span>E-mails automáticos: ${o.emailQueuePending} na fila · ${o.emailQueueFailed} com falha</li>
+      <li><span class="health-dot ${o.whatsapp.needsHuman ? 'warn' : 'ok'}"></span>WhatsApp: ${o.whatsapp.needsHuman ? `${o.whatsapp.needsHuman} conversa(s) esperando pessoa` : 'nenhuma conversa esperando pessoa'}</li>
+    </ul>
+  </section>`;
+}
 function adminOverview(data) {
   const s = data.stats;
   const canFinance = hasAnyRoleUi(['administrador_geral', 'administrativo']);
@@ -4922,20 +5415,17 @@ function adminOverview(data) {
     <div class="psych-row-badges">${badge(statusLabel(a.status), a.status)}${a.sessionLink ? badge('Link salvo', 'active') : badge('Sem link', 'pending')}</div>
   </div>`;
   const alerts = data.alerts || [];
-  return `
-  <div class="grid ux-kpi-grid">
-    ${canReception ? kpiCard('Consultas hoje', s.appointmentsToday, 'Operação do dia', 'appointments') : ''}
-    ${canReception ? kpiCard('Próximas consultas', s.appointmentsUpcoming, `${s.appointmentsHeld} reserva(s) aguardando pagamento`, 'appointments') : ''}
-    ${canFinance ? kpiCard('Pagamentos pendentes', s.paymentsPending, money(s.paymentsPendingAmount), 'finance') : ''}
-    ${canFinance ? kpiCard('Receita do mês', money(s.revenueMonth), `Total confirmado: ${money(s.revenuePaid)}`, 'finance') : ''}
-  </div>
-  <div class="grid ux-kpi-grid ux-kpi-secondary">
-    ${canReception ? kpiCard('Clientes', s.clients, `Site + manual · ${money(s.manualPendingAmount || 0)} a receber (manuais futuros)`, 'clients') : ''}
-    ${canFinance ? kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance') : ''}
-    ${hasAnyRoleUi(['administrador_geral','rh']) ? kpiCard('Equipe ativa', s.staffActive, `${s.staffPending} aguardando ativação · ${s.psychologistsBookable} psicóloga(s) agendável(is)`, 'team') : ''}
-  </div>
-  ${funnelHtml(data)}
-  ${notificationsHtml(data.notifications)}
+  return `${ownerSummaryHtml(data)}
+  ${canReception ? `<div class="grid two-cols ux-overview-cols">
+    <section class="card ux-list-card"><div class="section-head"><h2>Agenda de hoje</h2><button class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
+      ${(data.operationToday || []).length ? `<div class="psych-timeline">${data.operationToday.map(a => apptLine(a)).join('')}</div>`
+        : emptyState('Nenhuma consulta hoje', 'A agenda de hoje está livre ou ainda sem confirmações.')}
+    </section>
+    <section class="card ux-list-card"><div class="section-head"><h2>Próximas consultas</h2><button class="btn" onclick="adminTab('appointments')">Ver todas</button></div>
+      ${(data.upcoming || []).length ? `<div class="psych-timeline">${data.upcoming.slice(0, 8).map(a => apptLine(a, true)).join('')}</div>`
+        : emptyState('Nenhuma consulta futura', 'Quando houver agendamentos, eles aparecem aqui.')}
+    </section>
+  </div>` : ''}
   ${scheduleRequests.length ? `<section class="card ux-list-card"><div class="section-head"><div><h2>Solicitações de alteração de horário</h2>
     <p class="muted small">Pedidos aguardando autorização e reagendamentos autorizados aguardando contato com o paciente. Você não decide solicitação feita por você.</p></div></div>
     ${scheduleRequests.map(r => `<article class="psych-row"><div class="psych-row-main">
@@ -4948,6 +5438,12 @@ function adminOverview(data) {
         ${r.patientContactStatus !== 'done' ? `<button type="button" class="btn primary" onclick="registerPatientContact('${r.id}','done')">Registrar contato feito</button>` : `<button type="button" class="btn" onclick="registerPatientContact('${r.id}','pending')">Marcar contato pendente</button>`}`}
       </div></article>`).join('')}
   </section>` : ''}
+  ${notificationsHtml(data.notifications)}
+  <div class="grid ux-kpi-grid ux-kpi-secondary">
+    ${canReception ? kpiCard('Clientes', s.clients, `Site + manual · ${money(s.manualPendingAmount || 0)} a receber (manuais futuros)`, 'clients') : ''}
+    ${canFinance ? kpiCard('Planos ativos', s.activePlans, `${s.creditsOutstanding} crédito(s) em aberto`, 'finance') : ''}
+    ${hasAnyRoleUi(['administrador_geral','rh']) ? kpiCard('Equipe ativa', s.staffActive, `${s.staffPending} aguardando ativação · ${s.psychologistsBookable} psicóloga(s) agendável(is)`, 'team') : ''}
+  </div>
   ${canReception ? `<section class="card ux-list-card"><div class="section-head"><div><h2>Lista de espera</h2>
     <p class="muted small">Contatos administrativos aguardando horário. Sem conteúdo clínico.</p></div>
     <button type="button" class="btn primary" onclick="toggleWaitlistForm(true)">+ Adicionar à lista</button></div>
@@ -4972,21 +5468,6 @@ function adminOverview(data) {
       </div></article>`).join('') : emptyState('Lista de espera vazia', 'Adicione pelo botão acima quando alguém aguardar horário.')}
   </section>` : ''}
   ${roleMatrixHtml(data.roleMatrix)}
-  <section class="card ux-list-card"><div class="section-head"><div><h2>Pendências</h2>
-    <p class="muted small">O que precisa de ação agora. Toque para ir direto à tela.</p></div></div>
-    ${alerts.length ? `<div class="grid ux-alert-grid">${alerts.map(a => `<button type="button" class="card alert-card ${esc(a.level)}" onclick="adminTab('${esc(a.tab)}')"><strong>${esc(a.title)}</strong><span>${esc(a.detail)}</span></button>`).join('')}</div>`
-      : emptyState('Tudo certo por aqui', 'Nenhuma pendência operacional no momento.')}
-  </section>
-  ${canReception ? `<div class="grid two-cols ux-overview-cols">
-    <section class="card ux-list-card"><div class="section-head"><h2>Agenda de hoje</h2><button class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
-      ${(data.operationToday || []).length ? `<div class="psych-timeline">${data.operationToday.map(a => apptLine(a)).join('')}</div>`
-        : emptyState('Nenhuma consulta hoje', 'A agenda de hoje está livre ou ainda sem confirmações.')}
-    </section>
-    <section class="card ux-list-card"><div class="section-head"><h2>Próximas consultas</h2><button class="btn" onclick="adminTab('appointments')">Ver todas</button></div>
-      ${(data.upcoming || []).length ? `<div class="psych-timeline">${data.upcoming.slice(0, 8).map(a => apptLine(a, true)).join('')}</div>`
-        : emptyState('Nenhuma consulta futura', 'Quando houver agendamentos, eles aparecem aqui.')}
-    </section>
-  </div>` : ''}
   <p class="muted small">Banco: ${esc(data.store)} · Mercado Pago: ${data.mercadoPagoConfigured ? 'configurado' : 'aguardando token'} · Sigilo: anotações clínicas ficam somente com a psicóloga responsável.</p>`;
 }
 function adminAppointments(data) {
@@ -5409,7 +5890,7 @@ function adminFinance(data) {
     : emptyState('Ainda sem movimento', 'Quando entrar ou sair dinheiro, o gráfico dos últimos 6 meses aparece aqui.');
   const categoriesHtml = report.categories?.length ? `<div class="finance-categories">${report.categories.map(c => { const max = Math.max(1, ...report.categories.map(x=>x.total)); return `<div class="finance-category"><div><strong>${esc(c.name)}</strong><small>${c.count} lançamento(s) · pago ${money(c.paid)} · pendente ${money(c.pending)}</small></div><div class="finance-category-track"><span style="width:${Math.max(2,c.total/max*100)}%"></span></div><strong>${money(c.total)}</strong></div>`; }).join('')}</div>` : emptyState('Sem categorias ainda', 'Categorize as despesas para enxergar para onde o dinheiro está indo.');
   const dueBadge = (item) => item.dueState === 'overdue' ? badge('Vencido','cancelled') : item.dueState === 'due7' ? badge('Vence em até 7 dias','pending') : badge('Futuro','active');
-  const itemRows = (items) => (items || []).filter(item => !adminState.financeItemQ || `${item.title} ${item.category}`.toLowerCase().includes(adminState.financeItemQ.toLowerCase())).map(item => `<tr>${td('Selecionar', item.kind === 'entry' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${item.id}" data-type="${tab === 'receivable' ? 'revenue' : 'expense'}" aria-label="Selecionar ${esc(item.title)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(item.dueDate))}${td('Descrição', `<strong>${esc(item.title)}</strong><br><span class="muted small">${esc(item.category)}</span>`)}${td('Valor', `<strong>${money(item.amount)}</strong>`)}${td('Situação', dueBadge(item))}${td('Ações', item.kind === 'entry' ? `<button class="btn" onclick="setFinanceEntryStatus('${item.id}','paid')">Baixar como pago</button>` : item.kind === 'refund' ? `<button class="btn" onclick="financeTab('refunds')">Abrir reembolsos</button>` : item.kind === 'manual' && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<button class="btn" onclick="adminTab('clients')">Abrir cliente</button>` : '<span class="muted">Aguardando pagamento</span>')}</tr>`);
+  const itemRows = (items) => (items || []).filter(item => !adminState.financeItemQ || `${item.title} ${item.category}`.toLowerCase().includes(adminState.financeItemQ.toLowerCase())).map(item => `<tr>${td('Selecionar', item.kind === 'entry' ? `<label class="check"><input type="checkbox" class="finance-bulk-check" value="${item.id}" data-type="${tab === 'receivable' ? 'revenue' : 'expense'}" aria-label="Selecionar ${esc(item.title)}"></label>` : '—')}${td('Vencimento', fmtDateOnly(item.dueDate))}${td('Descrição', `<strong>${esc(item.title)}</strong><br><span class="muted small">${esc(item.category)}</span>`)}${td('Valor', `<strong>${money(item.amount)}</strong>`)}${td('Situação', dueBadge(item))}${td('Ações', item.kind === 'entry' ? `<div class="row-actions"><button class="btn" onclick="setFinanceEntryStatus('${item.id}','paid')">Baixar como pago</button>${tab === 'receivable' ? `<button class="btn" onclick="correctReceivableAmount('${item.id}', ${Number(item.amount || 0)}, ${Number(item.appointmentPaidAmount || 0)})">Editar valor / baixar corrigido</button>` : ''}</div>` : item.kind === 'refund' ? `<button class="btn" onclick="financeTab('refunds')">Abrir reembolsos</button>` : (item.kind === 'manual' || item.kind === 'balance') && hasAnyRoleUi(['administrador_geral', 'recepcao']) ? `<div class="row-actions"><button class="btn" onclick="editAppointmentPrice('${esc(item.id)}', ${Number(item.appointmentPrice ?? item.amount ?? 0)}, ${Number(item.appointmentPaidAmount || 0)})">Editar valor</button><button class="btn" onclick="adminTab('clients')">Abrir cliente</button></div>` : '<span class="muted">Aguardando pagamento</span>')}</tr>`);
   const periodSelect = `<label class="finance-period">Período<select id="financePeriod" onchange="applyFinancePeriod()">${[30,90,180,365].map(d => `<option value="${d}" ${Number(adminState.financePeriod)===d?'selected':''}>Últimos ${d} dias</option>`).join('')}</select></label>`;
   const saiuMes = Math.round(100 * ((report.dre.refunds || 0) + (report.dre.expenses || 0))) / 100;
   const dueRel = (dateKey) => {
@@ -5462,6 +5943,23 @@ function adminFinance(data) {
       </button>
     </div>
     <p class="fin-forecast">Se tudo que está a receber e a pagar se confirmar, o saldo fica em <strong>${money(Math.round(100 * ((report.balance ?? 0) + report.health.projectedNet)) / 100)}</strong>.</p>
+    <section class="card" aria-label="Mês e vencimentos em gráfico">
+      <div class="section-head"><div><h3>Este mês e o que vem</h3>
+      <p class="muted small">Entrou × saiu no mês e contas a receber por vencimento.</p></div></div>
+      <div class="grid two-cols owner-charts">
+        <div><h4 class="chart-sub">Entrou × saiu (mês)</h4>
+        ${hBarChart([
+          { label: 'Entrou', value: report.dre.revenue, color: '#1f6355' },
+          { label: 'Saiu', value: saiuMes, color: '#c0564b' },
+        ], { format: money })}</div>
+        <div><h4 class="chart-sub">A receber por vencimento</h4>
+        ${hBarChart([
+          { label: 'Vencido', value: report.receivable.overdue, color: '#c0564b' },
+          { label: 'Próximos 7 dias', value: report.receivable.due7, color: '#d99a16' },
+          { label: 'Depois', value: Math.max(0, Math.round(100 * (report.receivable.total - report.receivable.overdue - report.receivable.due7)) / 100), color: '#4f7f72' },
+        ], { format: money })}</div>
+      </div>
+    </section>
     <div class="grid two-cols finance-panels fin-panels">
       <section class="card"><div class="section-head"><div><h3>Entrou × saiu</h3><p class="muted small">Últimos 6 meses, só valores realizados.</p></div><button class="btn" onclick="financeTab('cashflow')">Fluxo completo</button></div>${chartHtml}</section>
       <section class="card"><div class="section-head"><div><h3>Próximos vencimentos</h3><p class="muted small">O que vence primeiro, a receber e a pagar juntos.</p></div></div>
@@ -5778,7 +6276,7 @@ async function adminMarketing() {
   if (adminState.marketingStatus) params.set('status', adminState.marketingStatus);
   const [m, outreach] = await Promise.all([api(`/api/admin/marketing?${params}`), api('/api/admin/company-outreach').catch(() => null)]);
   const ideas = m.ideas;
-  const outreachHtml = outreach ? `<section class="card"><div class="section-head"><h3>Parcerias com empresas</h3><span class="tag">máx. ${outreach.dailyLimit}/dia</span></div><p class="muted small">Campanha individual com apresentação em PDF pelo e-mail corporativo. Lotes em 24/12, 28/12 e 29/12, a partir das 9h nos dias úteis. Total ${outreach.total} · enviados ${outreach.byStatus.sent || 0} · na fila ${outreach.byStatus.queued || 0} · erros ${outreach.byStatus.error || 0} · incertos ${outreach.byStatus.uncertain || 0} · opt-out ${outreach.byStatus.opted_out || 0}.</p><p class="small">${Object.entries(outreach.byDate || {}).map(([d,n])=>`${esc(d.split('-').reverse().join('/'))}: ${n}`).join(' · ')}</p><details><summary>Ver empresas e status</summary><div class="table-wrap"><table><thead><tr><th>Empresa</th><th>Cidade</th><th>E-mail</th><th>Data</th><th>Status</th></tr></thead><tbody>${(outreach.rows || []).map(r=>`<tr>${td('Empresa',esc(r.company))}${td('Cidade',esc(r.city))}${td('E-mail',esc(r.email))}${td('Data',esc(String(r.scheduledDate||'').split('-').reverse().join('/')))}${td('Status',badge(statusLabel(r.status),r.status))}</tr>`).join('')}</tbody></table></div></details></section>` : '';
+  const outreachHtml = outreach ? `<section class="card"><div class="section-head"><h3>Parcerias com empresas</h3><span class="tag">máx. ${outreach.dailyLimit}/dia</span></div><p class="muted small">Campanha individual com apresentação em PDF pelo e-mail corporativo. Envios espaçados de 5 em 5 minutos (50/dia; em 25/12 a janela vai até as 23h, nos dias úteis das 9h às 17h). Total ${outreach.total} · enviados ${outreach.byStatus.sent || 0} · na fila ${outreach.byStatus.queued || 0} · erros ${outreach.byStatus.error || 0} · incertos ${outreach.byStatus.uncertain || 0} · opt-out ${outreach.byStatus.opted_out || 0}.</p><p class="small">${Object.entries(outreach.byDate || {}).map(([d,n])=>`${esc(d.split('-').reverse().join('/'))}: ${n}`).join(' · ')}</p><details><summary>Ver empresas e status</summary><div class="table-wrap"><table><thead><tr><th>Empresa</th><th>Cidade</th><th>E-mail</th><th>Data</th><th>Status</th></tr></thead><tbody>${(outreach.rows || []).map(r=>`<tr>${td('Empresa',esc(r.company))}${td('Cidade',esc(r.city))}${td('E-mail',esc(r.email))}${td('Data',esc(String(r.scheduledDate||'').split('-').reverse().join('/')))}${td('Status',badge(statusLabel(r.status),r.status))}</tr>`).join('')}</tbody></table></div></details></section>` : '';
   return `<section aria-label="Marketing">${outreachHtml}<p class="muted small">Antes de publicar: identificar Bruna Rafaela Vieira Rocha, psicóloga, CRP 04/87168; sem preço como chamariz, promoção ou promessa de resultado.</p>
   ${adminState.marketingFormOpen ? `<section class="card form-panel" id="ideaFormCard"><div class="section-head"><h3>Nova ideia</h3><button type="button" class="btn" onclick="toggleMarketingForm(false)">Fechar</button></div><form id="ideaForm" class="form-grid">
     <label>Título<input name="title" required></label>
@@ -6481,7 +6979,8 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
     <button type="button" class="btn" id="pfClose" data-modal-own-close>Fechar</button></div>
     <div id="pfList"><p class="muted">Carregando arquivos…</p></div>
     <form id="pfForm" class="form-grid form-panel">
-      <label>Tipo<select name="category">
+      <label>Tipo<select name="category" required>
+        <option value="">Selecione o tipo</option>
         <option value="administrative">Administrativo</option>
         ${hasRoleUi('psicologo') ? '<option value="clinical">Clínico (só psicóloga/o atribuída/o)</option>' : ''}
       </select></label>
@@ -6501,11 +7000,14 @@ window.openPatientFiles = async (patientId, patientName = 'Paciente') => {
         <div class="psych-row-main"><strong>${esc(f.filename)}</strong>
         <span class="muted small">${f.category === 'clinical' ? 'Clínico' : 'Administrativo'} · ${Math.ceil((f.size || 0) / 1024)} KB · ${fmtDate(f.createdAt)}${f.description ? ' · ' + esc(f.description) : ''}</span></div>
         <div class="row-actions"><a class="btn" href="/api/patient-files/${encodeURIComponent(f.id)}/download" download>Baixar</a>
-        <button type="button" class="btn danger-outline" data-pf-delete="${esc(f.id)}">Excluir</button></div></article>`).join('')
+        <button type="button" class="btn danger-outline" data-pf-delete="${esc(f.id)}" data-pf-category="${esc(f.category)}">${f.category === 'clinical' ? 'Arquivar' : 'Excluir'}</button></div></article>`).join('')
         : emptyState('Nenhum arquivo visível', 'Envie pelo formulário abaixo, conforme seu perfil.');
       overlay.querySelectorAll('[data-pf-delete]').forEach(btn => btn.addEventListener('click', async () => {
-        if (!await confirmModal('Excluir este arquivo do paciente?')) return;
-        try { await api(`/api/patient-files/${btn.dataset.pfDelete}`, { method: 'DELETE' }); toast('Arquivo excluído.'); load(); }
+        const clinical = btn.dataset.pfCategory === 'clinical';
+        const reason = clinical ? window.prompt('Motivo para arquivar o arquivo clínico:') : '';
+        if (clinical && (!reason || reason.trim().length < 5)) return;
+        if (!clinical && !await confirmModal('Excluir este arquivo do paciente?')) return;
+        try { const out = await api(`/api/patient-files/${btn.dataset.pfDelete}`, { method: 'DELETE', body: JSON.stringify({ reason: reason || '' }) }); toast(out.message || 'Arquivo excluído.'); load(); }
         catch (e) { toast(e.message); }
       }));
     } catch (e) { overlay.querySelector('#pfList').innerHTML = emptyState('Sem acesso aos arquivos', e.message); }
@@ -6624,6 +7126,25 @@ window.applyPlansFilter = () => { adminState.plansQ = document.getElementById('p
 window.applyFinancePeriod = () => { adminState.financePeriod = Number(document.getElementById('financePeriod').value); adminDashboard('finance'); };
 window.applyFinanceItemFilter = () => { adminState.financeItemQ = document.getElementById('financeItemQ').value; adminDashboard('finance'); };
 window.setFinanceEntryStatus = async (id, status) => { try { const out = await api(`/api/admin/finance-entries/${id}`, { method:'PATCH', body: JSON.stringify({ status }) }); toast(out.message); adminDashboard('finance'); } catch(e) { toast(e.message); } };
+window.correctReceivableAmount = async (id, currentAmount = 0, paidAmount = 0) => {
+  const raw = await promptModal({
+    title: 'Corrigir valor a receber',
+    label: `Valor correto a baixar (R$)${paidAmount > 0 ? ` · já pago nesta consulta: ${money(paidAmount)}` : ''}`,
+    inputType: 'number', required: true, confirmLabel: 'Salvar valor corrigido',
+    initialValue: Number(currentAmount || 0).toFixed(2),
+  });
+  if (raw === null || raw === '') return;
+  const amount = Number(String(raw).replace(',', '.'));
+  if (!Number.isFinite(amount) || amount < 0.01) return toast('Informe um valor válido de pelo menos R$ 0,01.');
+  const settle = await confirmModal(`Salvar ${money(amount)} como valor correto desta conta e já baixar como pago?\n\nA consulta será sincronizada para esse valor, sem deixar saldo residual.`, { confirmLabel: 'Corrigir e baixar como pago', cancelLabel: 'Só corrigir, baixar depois' });
+  try {
+    const out = await api(`/api/admin/finance-entries/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: JSON.stringify(settle ? { amount, status: 'paid' } : { amount }),
+    });
+    toast(out.message || 'Valor corrigido.');
+    adminDashboard('finance');
+  } catch (e) { toast(e.message); }
+};
 window.bulkFinanceStatus = async (type = '') => {
   const checks = [...document.querySelectorAll('.finance-bulk-check:checked')].filter(c => !type || c.dataset.type === type);
   if (!checks.length) return toast('Selecione pelo menos um lançamento pendente.');
@@ -6749,6 +7270,11 @@ async function openRefundModal(btn) {
         manualReference: String(data.manualReference || '').trim(),
         note: String(data.note || '').trim(), idempotencyKey: btn.dataset.idempotencyKey }),
     });
+    if (out.pending) {
+      submitBtn.disabled = false; submitBtn.textContent = 'Executar / registrar';
+      errorEl.textContent = out.error || 'Reembolso aguardando confirmação do Mercado Pago. Não repita: o sistema reconcilia automaticamente.';
+      return;
+    }
     unmountModal(overlay);
     toast(out.message || `Reembolso de ${money(value)} registrado.`);
     adminDashboard('finance');
@@ -6887,7 +7413,7 @@ views.companies = () => {
   <section class="companies-public">
     <div class="page-head">
       <p class="eyebrow">Para empresas</p>
-      <h1>Psicologia online para a sua equipe, com sigilo absoluto.</h1>
+      <h1>Psicologia online para a sua equipe, com sigilo clínico.</h1>
       <p class="lead">A PSI Social oferece convênio para empresas que querem apoiar a saúde mental dos funcionários sem acessar qualquer informação clínica.</p>
       <p class="who-line">Quem atende: <strong>Bruna Rafaela Vieira Rocha</strong>, psicóloga · CRP 04/87168 · sessões online de 50 minutos, em dias úteis, das 8h às 19h, horário de Brasília.</p>
       <div class="row-actions">
@@ -6912,8 +7438,8 @@ views.companies = () => {
         <p class="muted small">As condições comerciais são apresentadas na proposta para a empresa e definidas em contrato. Teto mensal de subsídio pode ser definido em contrato. Familiares indicados pelo funcionário têm conta própria, sem subsídio e sem relatório à empresa.</p></article>
       <article class="card"><h2>Relatório e fatura</h2>
         <ul class="company-list">
-          <li>Relatório semanal ao RH somente com nome, quantidade de sessões e valor do subsídio.</li>
-          <li>Fatura do subsídio a cada 15 dias, com vencimento 15 dias após a emissão.</li>
+          <li>Toda segunda-feira, quando houve utilização na semana anterior, o RH recebe relatório somente com nome, quantidade de sessões e valor do subsídio.</li>
+          <li>O boleto do subsídio vai junto, com vencimento em 7 dias. Sem utilização, nenhum relatório é enviado.</li>
           <li>Falta e cancelamento com menos de 24h contam no limite e geram a cobrança prevista.</li>
         </ul></article>
       <article class="card company-privacy-card"><h2>Privacidade clínica</h2>
@@ -6954,22 +7480,22 @@ async function companyPortal() {
     </div>
     <div class="grid ux-quick-grid company-kpis">
       <article class="card"><span class="muted small">Funcionários ativos</span><strong class="stat">${active}</strong><small class="muted">${pending} aguardando aceite</small></article>
-      <article class="card"><span class="muted small">Sessões nesta semana</span><strong class="stat">${data.usage.totalSessions}</strong><small class="muted">subsídio ${money(data.usage.totalSubsidy)}</small></article>
+      <article class="card"><span class="muted small">Sessões na semana anterior</span><strong class="stat">${data.usage.totalSessions}</strong><small class="muted">subsídio ${money(data.usage.totalSubsidy)}</small></article>
       <article class="card"><span class="muted small">Subsídio do mês</span><strong class="stat">${money(c.monthSubsidy || 0)}</strong><small class="muted">${c.monthlyCap !== null && c.monthlyCap !== undefined ? `teto ${money(c.monthlyCap)}` : 'sem teto definido'}</small></article>
       <article class="card"><span class="muted small">Faturas pendentes</span><strong class="stat">${c.pendingInvoices || 0}</strong><small class="muted">${money(c.pendingInvoiceAmount || 0)}</small></article>
     </div>
     <section class="card ux-list-card">
       <div class="section-head"><h2>Funcionários cadastrados</h2><span class="muted small">${data.employees.length} registro(s)</span></div>
-      <label class="company-search">Buscar funcionário<input id="companyEmployeeSearch" type="search" placeholder="Nome, e-mail ou CPF mascarado" autocomplete="off"></label>
+      <label class="company-search">Buscar funcionário<input id="companyEmployeeSearch" type="search" placeholder="Nome do funcionário" autocomplete="off"></label>
       <div class="list-rows" id="companyEmployeeRows"></div>
     </section>
     <section class="card ux-list-card">
-      <div class="section-head"><h2>Utilização desta semana</h2>
+      <div class="section-head"><h2>Utilização da semana anterior</h2>
       <button type="button" class="btn" onclick="companySendReport()">Enviar relatório da semana anterior</button></div>
       <p class="muted small">Somente nome, quantidade de sessões e valor do subsídio. Sem conteúdo clínico, diagnóstico, tipo de atendimento ou data/horário detalhado.</p>
       ${data.usage.rows.length ? `<div class="table-wrap"><table class="responsive-table"><thead><tr><th>Funcionário</th><th>Sessões</th><th>Subsídio</th></tr></thead><tbody>
         ${data.usage.rows.map(r => `<tr><td data-label="Funcionário"><strong>${esc(r.name)}</strong></td><td data-label="Sessões">${r.sessions}</td><td data-label="Subsídio">${money(r.subsidy)}</td></tr>`).join('')}
-      </tbody></table></div>` : '<p class="muted">Nenhuma sessão faturável nesta semana até agora.</p>'}
+      </tbody></table></div>` : '<p class="muted">Nenhuma sessão faturável na semana anterior.</p>'}
     </section>
     <section class="card ux-list-card">
       <h2>Relatórios enviados</h2>
@@ -6984,16 +7510,15 @@ async function companyPortal() {
   const rowsEl = document.getElementById('companyEmployeeRows');
   const renderRows = (q = '') => {
     const term = q.trim().toLowerCase();
-    const rows = data.employees.filter(e => !term || `${e.name} ${e.email} ${e.cpfMasked}`.toLowerCase().includes(term)).slice(0, 100);
+    const rows = data.employees.filter(e => !term || `${e.name}`.toLowerCase().includes(term)).slice(0, 100);
     rowsEl.innerHTML = rows.length ? rows.map(e => `
       <div class="list-row company-employee-row">
         <div><strong>${esc(e.name)}</strong> ${badge(statusLabel(e.status), e.status)}
-        <span class="muted small">${esc(e.email)} · ${esc(fmtPhone(e.phone))} · CPF ${esc(e.cpfMasked)}</span>
-        <span class="muted small">Uso: ${e.usageWeek}/1 nesta semana · ${e.usageMonth}/4 neste mês${e.status === 'pending_invite' ? ` · convite até ${fmtDateOnly(e.inviteExpiresAt)}` : ''}</span></div>
+        <span class="muted small">${e.status === 'pending_invite' ? `Convite aguardando aceite${e.inviteExpiresAt ? ` até ${fmtDateOnly(e.inviteExpiresAt)}` : ''}` : 'Dados de contato não são exibidos neste painel.'}</span></div>
         <div class="row-actions">
           ${e.status === 'pending_invite' ? `<button type="button" class="btn" onclick="companyResendInvite('${e.id}')">Reenviar convite</button>` : ''}
           ${e.status === 'active' ? `<button type="button" class="btn danger-outline" onclick="companyEmployeeStatus('${e.id}','inactive')">Desligar do convênio</button>` : ''}
-          ${e.status === 'inactive' && e.consentAt ? `<button type="button" class="btn" onclick="companyEmployeeStatus('${e.id}','active')">Reativar</button>` : ''}
+          ${e.status === 'inactive' ? `<button type="button" class="btn" onclick="companyEmployeeStatus('${e.id}','active')">Reenviar convite</button>` : ''}
         </div>
       </div>`).join('') : '<div class="empty-state"><strong>Nenhum funcionário encontrado</strong><p class="muted">Cadastre o primeiro funcionário para enviar o convite individual.</p></div>';
   };
@@ -7011,7 +7536,7 @@ window.openCompanyEmployeeForm = () => {
       <label>CPF<input name="cpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
       <label>Telefone / WhatsApp<input name="phone" required inputmode="tel" maxlength="20" placeholder="(31) 99999-9999"></label>
       <label class="span-2">E-mail do funcionário<input name="email" type="email" required maxlength="160" autocomplete="email" placeholder="funcionario@empresa.com.br"></label>
-      <p class="muted small span-2">O CPF é usado para evitar duplicidade e aparece mascarado no painel. A empresa não recebe conteúdo clínico.</p>
+      <p class="muted small span-2">O CPF é usado para evitar duplicidade e não aparece no painel. A empresa não recebe conteúdo clínico.</p>
       <p class="error small span-2" id="companyEmployeeError" role="alert"></p>
       <div class="modal-actions span-2"><button type="button" class="btn" onclick="closeCompanyModal()">Cancelar</button>
       <button type="submit" class="btn primary">Cadastrar e enviar convite</button></div>
@@ -7038,14 +7563,14 @@ window.companyResendInvite = async (id) => {
 window.companyEmployeeStatus = async (id, status) => {
   const ok = await confirmModal(status === 'inactive'
     ? 'Desligar este funcionário do convênio? Novos agendamentos pelo convênio e o benefício de familiares ficam inativos. Consultas já confirmadas continuam valendo.'
-    : 'Reativar este funcionário no convênio?', { danger: status === 'inactive', confirmLabel: status === 'inactive' ? 'Desligar' : 'Reativar' });
+    : 'Enviar novo convite? O benefício só reativa após o funcionário aceitar novamente o consentimento.', { danger: status === 'inactive', confirmLabel: status === 'inactive' ? 'Desligar' : 'Enviar convite' });
   if (!ok) return;
   try { const out = await api(`/api/company/employees/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }); toast(out.message); await companyPortal(); }
   catch (e) { toast(e.message); }
 };
 window.companySendReport = async () => {
   if (!await confirmModal('Enviar agora o relatório da semana anterior para o e-mail do RH? Ele contém somente nome, quantidade de sessões e valor do subsídio.')) return;
-  try { const out = await api('/api/company/report', { method: 'POST', body: JSON.stringify({ force: true }) }); toast(out.message); await companyPortal(); }
+  try { const out = await api('/api/company/report', { method: 'POST', body: JSON.stringify({}) }); toast(out.message); await companyPortal(); }
   catch (e) { toast(e.message); }
 };
 
@@ -7071,7 +7596,7 @@ async function companyInviteForm(token) {
         : `<label>Crie sua senha<input name="password" type="password" required minlength="10" autocomplete="new-password" placeholder="Mínimo 10 caracteres, com letra e número"></label>
            <label>Confirmar senha<input name="confirmPassword" type="password" required minlength="10" autocomplete="new-password"></label>`}
       <label class="check"><input type="checkbox" name="consent" required><span>${esc(invite.consentText)}</span></label>
-      <label class="check"><input type="checkbox" name="termsAccepted" required><span>Li e aceito os <button type="button" class="link-btn" data-nav="terms">Termos e a política de privacidade</button>.</span></label>
+      <label class="check"><input type="checkbox" name="termsAccepted" required><span>Li e aceito os <button type="button" class="link-btn" data-open-terms>Termos e a política de privacidade</button>.</span></label>
       <p class="error small" id="companyInviteError" role="alert"></p>
       <button type="submit" class="btn primary btn-block" id="companyInviteSubmit">Aceitar e ativar benefício</button>
       <p class="muted small">Link pessoal, de uso único, válido até ${fmtDateOnly(invite.expiresAt)}. Não compartilhe.</p>
@@ -7375,7 +7900,7 @@ window.openCompanyDetail = async (id) => {
         .then(out => { toast(out.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'); if (me && isPureClientUi()) views.clientArea(); })
         .catch(err => toast(err.message || 'Retorno do pagamento recebido. Confira seu e-mail; não pague duas vezes.'));
     } else {
-      toast(q === 'sucesso' ? 'Pagamento retornou como aprovado. Confira seu e-mail; não pague duas vezes.' : 'Retorno do pagamento recebido. Não pague novamente sem conferir seu e-mail ou falar com a clínica.');
+      toast('Retorno do pagamento recebido. Estamos conferindo a confirmação; confira seu e-mail e não pague novamente sem falar com a clínica.');
     }
   }
   const activationToken = new URLSearchParams(location.search).get('ativar');

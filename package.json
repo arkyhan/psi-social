@@ -1,10 +1,10 @@
 {
   "dependencies": {
-    "express": "^4.19.2",
-    "mysql2": "^3.11.0",
-    "nodemailer": "^10.6.11"
+    "express": "^4.22.3",
+    "mysql2": "^3.27.0",
+    "nodemailer": "^11.4.1"
   },
-  "description": "PSI Social - clínica de psicologia online (produção Hostinger Node.js)",
+  "description": "PSI Social - cl\u00ednica de psicologia online (produ\u00e7\u00e3o Hostinger Node.js)",
   "engines": {
     "node": ">=18"
   },
@@ -13,7 +13,8 @@
   "private": true,
   "scripts": {
     "dev": "node server.js",
-    "start": "UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2} NODE_OPTIONS=--max-old-space-size=256 node server.js"
+    "start": "UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2} NODE_OPTIONS=--max-old-space-size=256 node server.js",
+    "test": "node tests/payment-criticos.test.js && node tests/pacote-quinzenal.test.js && node tests/company-outreach.test.js && node tests/contas-receber-valor.test.js && node --test tests/cache-assets.test.js && node tests/whatsapp-api.test.js"
   },
-  "version": "1.0.1"
+  "version": "1.0.2"
 }
