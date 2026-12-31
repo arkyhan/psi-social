@@ -4928,3 +4928,23 @@ body.panel-mode .owner-capture span{color:var(--pn-muted);flex:1 1 320px}
 body.panel-mode .owner-health-list{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
 body.panel-mode .health-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:.55rem;background:#2e8b6e}
 body.panel-mode .health-dot.warn{background:#d99a16}
+
+/* ===== Gráficos do dono (v152) — só painel ===== */
+body.panel-mode .owner-charts{align-items:stretch;margin:.2rem 0 1rem}
+body.panel-mode .owner-chart{width:100%;height:190px;display:block}
+body.panel-mode .chart-axis{font-size:11px;fill:var(--pn-muted,#5a6d69)}
+body.panel-mode .chart-val{font-size:12px;font-weight:700;fill:var(--pn-ink,#17322f)}
+body.panel-mode .chart-base{stroke:var(--pn-line,#e3eae7);stroke-width:1}
+body.panel-mode .chart-toggle .btn{min-height:36px;padding:.4rem .8rem}
+body.panel-mode .chart-sub{margin:.2rem 0 .7rem;font-size:.95rem}
+body.panel-mode .hbar-chart{display:grid;gap:.65rem}
+body.panel-mode .hbar-row{display:grid;grid-template-columns:minmax(110px,150px) 1fr auto;gap:.7rem;align-items:center}
+body.panel-mode .hbar-label{font-size:.9rem;color:var(--pn-muted,#5a6d69)}
+body.panel-mode .hbar-track{height:16px;border-radius:999px;background:var(--pn-soft,#eef4f1);overflow:hidden}
+body.panel-mode .hbar-fill{display:block;height:100%;border-radius:999px;min-width:0}
+body.panel-mode .hbar-value{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:760px){
+  body.panel-mode .owner-chart{height:160px}
+  body.panel-mode .hbar-row{grid-template-columns:96px 1fr auto;gap:.5rem}
+  body.panel-mode .hbar-label{font-size:.82rem}
+}

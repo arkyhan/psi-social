@@ -13,7 +13,7 @@ const { emailTemplate: buildEmailTemplate } = require('./lib/email-template');
 const companyOutreach = require('./lib/company-outreach');
 const { createSchedulerLockGate } = require('./lib/scheduler-gate');
 const whatsapp = require('./lib/whatsapp');
-const APP_VERSION = 'v151';
+const APP_VERSION = 'v152';
 const { assertProductionSecrets, sessionSecret, isProductionEnv } = require('./lib/secrets');
 // Falha fechado: produção sem SESSION_SECRET não sobe (sem chave reserva).
 assertProductionSecrets();
@@ -8149,6 +8149,33 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
   const firstApptsWeek = [...clientIdsWithAppt.values()].filter(a => inRange(a.createdAt || a.slot, weekAgo, now)).length;
   const noNext = clients.filter(c => c.appointmentsCount > 0 && !c.upcomingCount && !c.archived).length;
   const receivablePending = financeEntries.filter(e => e.type === 'revenue' && e.status === 'pending');
+  // Séries dos gráficos do dono (v152): só coleções existentes, zero honesto.
+  const daySeries = (days, offset, valueOf) => Array.from({ length: days }, (_, i) => {
+    const date = addDaysToKey(todayKey, offset + i);
+    return { date, value: valueOf(date) };
+  });
+  const revenueByDay = new Map();
+  for (const pay of paid) { const k = clinicDayKey(pay.paidAt || pay.createdAt); revenueByDay.set(k, roundMoney((revenueByDay.get(k) || 0) + pay.amount)); }
+  for (const e of paidEntries.filter(x => x.type === 'revenue')) { const k = entryRealizedKey(e); if (k) revenueByDay.set(k, roundMoney((revenueByDay.get(k) || 0) + e.amount)); }
+  const apptByDay = (statuses) => { const m = new Map(); for (const a of appointments) { if (!statuses.includes(a.status)) continue; const k = clinicDayKey(a.slot); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const upcomingByDay = apptByDay(['confirmed', 'held']);
+  const doneByDay = apptByDay(['completed', 'no_show']);
+  const ownerCharts = {
+    revenueDaily: daySeries(30, -29, d => revenueByDay.get(d) || 0),
+    appointmentsNext7: daySeries(7, 0, d => upcomingByDay.get(d) || 0),
+    appointmentsDone30: daySeries(30, -29, d => doneByDay.get(d) || 0),
+    newClientsWeekly: Array.from({ length: 8 }, (_, i) => {
+      const end = new Date(now.getTime() - (7 - i) * 7 * 86400e3);
+      const start = new Date(end.getTime() - 7 * 86400e3);
+      return { weekStart: clinicDayKey(start), value: clientsRaw.filter(u => inRange(u.createdAt, start, end)).length };
+    }),
+    financeMonth: { inflow: dreRevenue, outflow: roundMoney(dreExpenses + dreRefunds) },
+    receivableBuckets: {
+      overdue: sumItems(receivableItems, 'overdue'),
+      due7: sumItems(receivableItems, 'due7'),
+      future: sumItems(receivableItems, 'future'),
+    },
+  };
   const ownerSummary = {
     revenueToday: roundMoney(paid.filter(pay => clinicDayKey(pay.paidAt || pay.createdAt) === todayKey).reduce((sum, pay) => sum + pay.amount, 0)),
     revenueMonth: roundMoney(paid.filter(pay => clinicMonthKey(pay.paidAt || pay.createdAt) === monthKey).reduce((sum, pay) => sum + pay.amount, 0)),
@@ -8177,6 +8204,7 @@ app.get('/api/admin/overview', requireAuth(['administrador_geral', 'administrati
     emailQueuePending: emailQueue.filter(e => ['queued', 'pending', 'sending'].includes(e.status)).length,
     emailQueueFailed: emailQueue.filter(e => ['failed', 'error'].includes(e.status)).length,
     version: APP_VERSION,
+    charts: ownerCharts,
   };
   res.json({
     // Admin/equipe NUNCA recebem anotações clínicas aqui.

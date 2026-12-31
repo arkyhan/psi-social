@@ -5274,6 +5274,61 @@ function funnelHtml(data) {
   </section>`;
 }
 window.setFunnelPeriod = (period) => { adminState.funnelPeriod = period; adminDashboard('overview'); };
+
+/* Gráficos do dono (v152): SVG leve, sem biblioteca. Valor no title (passar/tocar). */
+const chartDayLabel = (key) => { const [, m, d] = String(key).split('-'); return `${d}/${m}`; };
+function barChartSvg(series, { format = (v) => String(v), color = '#1f6355', label = '' } = {}) {
+  const data = (series || []).map(x => ({ label: x.label, value: Number(x.value || 0) }));
+  if (!data.length || data.every(x => !x.value)) return emptyState('Sem dados ainda', 'Quando houver movimento, o gráfico aparece aqui.');
+  const w = 560, h = 190, padB = 26, padT = 22, max = Math.max(...data.map(x => x.value));
+  const slot = w / data.length, bw = Math.max(3, Math.min(34, slot * 0.62));
+  const step = data.length > 14 ? 5 : data.length > 8 ? 2 : 1;
+  const bars = data.map((x, i) => {
+    const bh = x.value ? Math.max(3, (x.value / max) * (h - padB - padT)) : 0;
+    const bx = i * slot + (slot - bw) / 2, by = h - padB - bh;
+    const showVal = data.length <= 8 && x.value;
+    return `<g><title>${esc(x.label)}: ${esc(format(x.value))}</title>
+      <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${color}"></rect>
+      ${showVal ? `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 5).toFixed(1)}" text-anchor="middle" class="chart-val">${esc(format(x.value))}</text>` : ''}
+      ${i % step === 0 || i === data.length - 1 ? `<text x="${(i * slot + slot / 2).toFixed(1)}" y="${h - 8}" text-anchor="middle" class="chart-axis">${esc(x.short || x.label)}</text>` : ''}</g>`;
+  }).join('');
+  return `<svg class="owner-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}: ${esc(data.map(x => `${x.label} ${format(x.value)}`).join(', '))}" preserveAspectRatio="none">${bars}
+    <line x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" class="chart-base"></line></svg>`;
+}
+function hBarChart(rows, { format = (v) => String(v) } = {}) {
+  const data = (rows || []).filter(r => r.value !== null && r.value !== undefined);
+  if (!data.length || data.every(r => !Number(r.value))) return emptyState('Sem dados ainda', 'Quando houver movimento, o gráfico aparece aqui.');
+  const max = Math.max(1, ...data.map(r => Number(r.value || 0)));
+  return `<div class="hbar-chart">${data.map(r => `<div class="hbar-row">
+    <span class="hbar-label">${esc(r.label)}</span>
+    <span class="hbar-track"><span class="hbar-fill" style="width:${Number(r.value) ? Math.max(3, Number(r.value) / max * 100) : 0}%;background:${r.color || '#1f6355'}"></span></span>
+    <strong class="hbar-value">${esc(format(Number(r.value || 0)))}</strong></div>`).join('')}</div>`;
+}
+window.setRevenueDays = (days) => { adminState.revenueDays = days; adminDashboard('overview'); };
+function ownerChartsHtml(data) {
+  const o = data.ownerSummary; const c = o?.charts;
+  if (!c) return '';
+  const days = adminState.revenueDays === 7 ? 7 : 30;
+  const rev = (c.revenueDaily || []).slice(-days);
+  const revTotal = rev.reduce((sum, x) => sum + x.value, 0);
+  const done30 = (c.appointmentsDone30 || []).reduce((sum, x) => sum + x.value, 0);
+  return `<div class="grid two-cols owner-charts">
+    <section class="card" aria-label="Receita por dia">
+      <div class="section-head"><div><h3>Receita por dia</h3>
+      <p class="muted small">Total ${money(revTotal)} · média ${money(rev.length ? revTotal / rev.length : 0)}/dia</p></div>
+      <div class="row-actions chart-toggle" role="group" aria-label="Período da receita">
+        ${[7, 30].map(d => `<button type="button" class="btn ${days === d ? 'primary' : ''}" aria-pressed="${days === d}" onclick="setRevenueDays(${d})">${d} dias</button>`).join('')}
+      </div></div>
+      ${barChartSvg(rev.map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { format: money, label: `Receita dos últimos ${days} dias` })}
+    </section>
+    <section class="card" aria-label="Consultas nos próximos 7 dias">
+      <div class="section-head"><div><h3>Consultas · próximos 7 dias</h3>
+      <p class="muted small">Confirmadas e reservadas · ${done30} realizadas/faltas nos últimos 30 dias</p></div>
+      <button type="button" class="btn" onclick="adminTab('appointments')">Abrir agenda</button></div>
+      ${barChartSvg((c.appointmentsNext7 || []).map(x => ({ label: chartDayLabel(x.date), short: chartDayLabel(x.date), value: x.value })), { color: '#4f7f72', label: 'Consultas nos próximos 7 dias' })}
+    </section>
+  </div>`;
+}
 function ownerSummaryHtml(data) {
   const o = data.ownerSummary;
   if (!o) return '';
@@ -5299,6 +5354,7 @@ function ownerSummaryHtml(data) {
       ${stat('Pagamentos pendentes', s.paymentsPending, `${money(s.paymentsPendingAmount)} aguardando · ${o.paymentsInReview} em revisão`, 'finance')}
     </div>
   </section>
+  ${ownerChartsHtml(data)}
   <section aria-label="Está entrando cliente"><h2 class="owner-h">Está entrando cliente?</h2>
     <div class="grid ux-kpi-grid">
       ${stat('Novos pacientes (7 dias)', o.newClientsWeek, deltaTxt, 'clients')}
@@ -5319,6 +5375,23 @@ function ownerSummaryHtml(data) {
       <button type="button" class="btn" onclick="adminTab('marketing')">Ver conteúdo</button></div>
     </div>
   </section>
+  <div class="grid two-cols owner-charts">
+    <section class="card" aria-label="Novos pacientes por semana">
+      <div class="section-head"><div><h3>Novos pacientes por semana</h3>
+      <p class="muted small">Últimas 8 semanas (cadastros de pacientes)</p></div></div>
+      ${barChartSvg(((o.charts||{}).newClientsWeekly || []).map(x => ({ label: 'semana de ' + chartDayLabel(x.weekStart), short: chartDayLabel(x.weekStart), value: x.value })), { color: '#4f7f72', label: 'Novos pacientes por semana' })}
+    </section>
+    <section class="card" aria-label="Captação em gráfico">
+      <div class="section-head"><div><h3>Captação · últimos 7 dias</h3>
+      <p class="muted small">Enviado × respondido. Resposta de e-mail e Instagram ainda não são medidos.</p></div></div>
+      ${hBarChart([
+        { label: 'E-mails enviados', value: o.outreach.sentWeek, color: '#1f6355' },
+        { label: 'WhatsApp enviadas', value: o.whatsapp.sentWeek, color: '#2e8b6e' },
+        { label: 'WhatsApp recebidas', value: o.whatsapp.receivedWeek, color: '#d99a16' },
+      ])}
+    </section>
+  </div>
+  ${funnelHtml(data)}
   <section class="card owner-health" aria-label="Saúde do sistema">
     <div class="section-head"><div><h2>Saúde do sistema</h2></div></div>
     <ul class="owner-health-list">
@@ -5394,7 +5467,6 @@ function adminOverview(data) {
       <button type="button" class="btn danger-outline" onclick="updateWaitlist('${e.id}','cancelled')">Cancelar</button>` : ''}
       </div></article>`).join('') : emptyState('Lista de espera vazia', 'Adicione pelo botão acima quando alguém aguardar horário.')}
   </section>` : ''}
-  ${funnelHtml(data)}
   ${roleMatrixHtml(data.roleMatrix)}
   <p class="muted small">Banco: ${esc(data.store)} · Mercado Pago: ${data.mercadoPagoConfigured ? 'configurado' : 'aguardando token'} · Sigilo: anotações clínicas ficam somente com a psicóloga responsável.</p>`;
 }
@@ -5871,6 +5943,23 @@ function adminFinance(data) {
       </button>
     </div>
     <p class="fin-forecast">Se tudo que está a receber e a pagar se confirmar, o saldo fica em <strong>${money(Math.round(100 * ((report.balance ?? 0) + report.health.projectedNet)) / 100)}</strong>.</p>
+    <section class="card" aria-label="Mês e vencimentos em gráfico">
+      <div class="section-head"><div><h3>Este mês e o que vem</h3>
+      <p class="muted small">Entrou × saiu no mês e contas a receber por vencimento.</p></div></div>
+      <div class="grid two-cols owner-charts">
+        <div><h4 class="chart-sub">Entrou × saiu (mês)</h4>
+        ${hBarChart([
+          { label: 'Entrou', value: report.dre.revenue, color: '#1f6355' },
+          { label: 'Saiu', value: saiuMes, color: '#c0564b' },
+        ], { format: money })}</div>
+        <div><h4 class="chart-sub">A receber por vencimento</h4>
+        ${hBarChart([
+          { label: 'Vencido', value: report.receivable.overdue, color: '#c0564b' },
+          { label: 'Próximos 7 dias', value: report.receivable.due7, color: '#d99a16' },
+          { label: 'Depois', value: Math.max(0, Math.round(100 * (report.receivable.total - report.receivable.overdue - report.receivable.due7)) / 100), color: '#4f7f72' },
+        ], { format: money })}</div>
+      </div>
+    </section>
     <div class="grid two-cols finance-panels fin-panels">
       <section class="card"><div class="section-head"><div><h3>Entrou × saiu</h3><p class="muted small">Últimos 6 meses, só valores realizados.</p></div><button class="btn" onclick="financeTab('cashflow')">Fluxo completo</button></div>${chartHtml}</section>
       <section class="card"><div class="section-head"><div><h3>Próximos vencimentos</h3><p class="muted small">O que vence primeiro, a receber e a pagar juntos.</p></div></div>
