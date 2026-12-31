@@ -603,7 +603,7 @@ function renderPanelBar() {
   if (!bar) return;
   if (!panelMode || !isStaff()) { bar.hidden = true; bar.innerHTML = ''; return; }
   bar.hidden = false;
-  bar.innerHTML = `<button type="button" class="panel-hamburger" aria-label="Abrir menu do painel" onclick="togglePanelSidebar()">☰</button><a class="panel-brand" href="#painel" aria-label="PSI Social — painel da equipe">
+  bar.innerHTML = `<button type="button" class="panel-hamburger" id="panelHamburger" aria-label="Abrir menu do painel" aria-expanded="false" aria-controls="panelSidebar" onclick="togglePanelSidebar()"><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><a class="panel-brand" href="#painel" aria-label="PSI Social — painel da equipe">
       <span class="brand-mark" aria-hidden="true">Ψ</span>
       <span>PSI Social<small>Painel da equipe</small></span></a>
     <span class="panel-user"><strong>${esc(me.name)}</strong><small>${esc(roleLabelUi())}</small></span>
@@ -612,9 +612,34 @@ function renderPanelBar() {
       <button type="button" class="panel-btn panel-back" aria-label="Voltar ao site público" onclick="backToPublicSite()"><span aria-hidden="true">←</span> <span class="panel-back-label">Voltar ao site público</span></button>
       <button type="button" class="panel-btn panel-logout" data-nav="logout">Sair</button>
     </nav>`;
+  syncPanelSidebar(document.documentElement.classList.contains('panel-nav-open'));
   bindNotificationPopup();
 }
-window.togglePanelSidebar = () => document.documentElement.classList.toggle('panel-nav-open');
+/* Menu do painel no celular (v155): hambúrguer abre a sidebar como
+   drawer; fecha ao escolher um item, tocar fora, Esc ou ao voltar
+   para tela larga. aria-expanded sempre sincronizado. */
+function syncPanelSidebar(open) {
+  document.documentElement.classList.toggle('panel-nav-open', open);
+  const btn = document.getElementById('panelHamburger');
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Fechar menu do painel' : 'Abrir menu do painel');
+  }
+}
+window.closePanelSidebar = () => syncPanelSidebar(false);
+window.togglePanelSidebar = () => {
+  const open = !document.documentElement.classList.contains('panel-nav-open');
+  syncPanelSidebar(open);
+  if (open) document.querySelector('#panelSidebar .ux-nav-item')?.focus({ preventScroll: true });
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !document.documentElement.classList.contains('panel-nav-open')) return;
+  syncPanelSidebar(false);
+  document.getElementById('panelHamburger')?.focus({ preventScroll: true });
+});
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 760 && document.documentElement.classList.contains('panel-nav-open')) syncPanelSidebar(false);
+});
 document.addEventListener('click', (e) => {
   const notifPopup = document.getElementById('notificationPopup');
   if (notifPopup && !notifPopup.hidden && !e.target.closest('.notification-wrap')) {
@@ -622,8 +647,8 @@ document.addEventListener('click', (e) => {
     document.getElementById('notificationBell')?.setAttribute('aria-expanded', 'false');
   }
   if (!document.documentElement.classList.contains('panel-nav-open')) return;
-  if (e.target.closest('.ux-nav-item')) document.documentElement.classList.remove('panel-nav-open');
-  else if (!e.target.closest('.ux-side') && !e.target.closest('.panel-hamburger')) document.documentElement.classList.remove('panel-nav-open');
+  if (e.target.closest('.ux-nav-item')) syncPanelSidebar(false);
+  else if (!e.target.closest('.ux-side') && !e.target.closest('.panel-hamburger')) syncPanelSidebar(false);
 });
 let notificationPopupData = null;
 async function refreshNotificationPopup() {
@@ -818,7 +843,7 @@ function uxSideNav({ label, items, foot = '' }) {
     if (opts.onclick) return `<button type="button" class="ux-nav-item ${opts.active ? 'active' : ''}" ${opts.active ? 'aria-current="page"' : ''} onclick="${opts.onclick}"><span class="ux-nav-icon" aria-hidden="true">${icon}</span><span class="ux-nav-label">${text}</span>${opts.badge ? `<span class="ux-nav-badge">${esc(opts.badge)}</span>` : ''}</button>`;
     return `<button type="button" class="ux-nav-item ${opts.active ? 'active' : ''}" data-ux-tab="${id}" ${opts.active ? 'aria-current="page"' : ''} onclick="uxTab(this,'${id}')"><span class="ux-nav-icon" aria-hidden="true">${icon}</span><span class="ux-nav-label">${text}</span>${opts.badge ? `<span class="ux-nav-badge">${esc(opts.badge)}</span>` : ''}</button>`;
   };
-  return `<aside class="ux-side">
+  return `<aside class="ux-side" id="panelSidebar" aria-label="${esc(label)}">
     <div class="ux-side-user"><span class="ux-avatar" aria-hidden="true">${esc(uxInitials(me.name))}</span>
       <span class="ux-side-user-text"><strong>${esc(me.name)}</strong><small>${esc(roleLabelUi())}</small></span></div>
     <nav class="ux-nav" aria-label="${esc(label)}">${items.map(item => item.group

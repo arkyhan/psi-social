@@ -173,13 +173,13 @@ async function main() {
     try{
       let health=null;
       for(let i=0;i<60;i++){try{const r=await fetch(`http://127.0.0.1:${port}/api/health`);if(r.ok){health=await r.json();break;}}catch{}await new Promise(r=>setTimeout(r,200));}
-      assert(health&&health.ok&&health.version==='1.0.2 (v154)',`health expoe versao 1.0.2 (v154) (veio ${JSON.stringify(health)})`);
+      assert(health&&health.ok&&health.version==='1.0.3 (v155)',`health expoe versao 1.0.3 (v155) (veio ${JSON.stringify(health)})`);
       const db=JSON.parse(fs.readFileSync(path.join(tmp,'data','local.json'),'utf8'));
       const queued=byDate(db.company_outreach.filter(r=>r.status==='queued'));
       assert(!queued['2026-12-25']&&Object.values(queued).every(n=>n<=50)&&Object.values(queued).reduce((a,b)=>a+b,0)===300,
         `startup reagendou atrasados sem esperar tick: ${JSON.stringify(queued)}`);
       assert(db.company_outreach.filter(r=>r.status==='sent').length===25,'startup nao reenvia nem toca enviados');
-      assert(/\[campanha\] startup 1\.0\.2 \(v154\):/.test(logs),'log de startup da campanha presente');
+      assert(/\[campanha\] startup 1\.0\.3 \(v155\):/.test(logs),'log de startup da campanha presente');
     }finally{child.kill('SIGTERM');}
   }
   // 10) v135 hipotese do overdue=0: 40 queued de 25/12 com
